@@ -64,7 +64,7 @@ The app estimates difficulty by simulating both hands. The number of notes is no
 1. `core/src/pose.rs` finds how a hand of the player's span can hold a set of keys, and how close that brings its joints to their limits.
 2. `core/src/fingering.rs` scores how usual a choice of fingers is among pianists. Its weights were fitted to printed fingerings.
 3. `core/src/playing.rs` combines both. For each hand, dynamic programming finds the usual fingers that do not strain it. The effort of a chord or note is the largest share of a limit that it takes: opening the hand, moving in time, or striking again in time.
-4. `core/src/hand.rs` takes the hardest moment of each two-second window. The difficulty is the mean of the hardest 10% of the windows, where 10 is the limit of the hand.
+4. `core/src/hand.rs` takes the hardest moment of each two-second window. The difficulty is the mean of the hardest 10% of the windows, scaled to at most 20. The limits in the model are those of amateurs, and 20 stands for 1.36 times these, which one professional tremolo reached.
 
 To see the hands play in 3D, run the following command and open the page that it writes. The page loads three.js from the internet.
 
@@ -74,7 +74,7 @@ cargo run --release -p scoregen-core --example hand
 
 ### Making a song easier
 
-`core/src/ease.rs` makes the **A little easier** arrangement with the same model. It aims at one point less than the difficulty of the song, within 6 and 7.5. It changes only what is above that, and the same way in every bar with that rhythm. The tune and the first bass note of each bar stay.
+`core/src/ease.rs` makes the **A little easier** arrangement with the same model. It aims at an effort that is 0.1 below that of the song, within 0.6 and 0.75 of the limits. It changes only what is above that, and the same way in every bar with that rhythm. The tune and the first bass note of each bar stay.
 
 Of the changes that help enough, it takes the one that is heard least:
 

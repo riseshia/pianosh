@@ -42,11 +42,23 @@ pub fn attacks(notes: &[crate::note::Note], seconds_per_beat: f64) -> Vec<Attack
         .collect()
 }
 
-/// How close the hands come to their limit in the hardest tenth of the time, because a piece is as hard as its hard
-/// parts. 10 is the limit.
+/// From 0 to 20. Songs lie close together, and out of 10 the versions of one would hardly differ.
+pub fn difficulty(
+    hands: (&[crate::note::Note], &[crate::note::Note]),
+    seconds_per_beat: f64,
+    duration: f64,
+    size: Size,
+) -> f64 {
+    /// The limits of the model are those of amateurs. A professional tremolo came to this much of them.
+    const PROFESSIONAL: f64 = 1.36;
+    const MOST: f64 = 20.0;
+    (MOST * crate::hand::effort(hands, seconds_per_beat, duration, size) / PROFESSIONAL).min(MOST)
+}
+
+/// The effort in the hardest tenth of the time, as in `playing::Effort`, because a piece is as hard as its hard parts.
 ///
 /// Of each window only the hardest attack counts. A mean over the attacks would rise when easy notes are left out.
-pub fn difficulty(
+pub fn effort(
     (right, left): (&[crate::note::Note], &[crate::note::Note]),
     seconds_per_beat: f64,
     duration: f64,
@@ -72,5 +84,5 @@ pub fn difficulty(
     let mut windows: Vec<f64> = (0..count).map(|i| hardest(i as f64 * STEP_SECONDS)).collect();
     windows.sort_by(|a, b| b.total_cmp(a));
     windows.truncate(windows.len().div_ceil(10));
-    10.0 * crate::sum::sum(windows.iter().copied()) / windows.len() as f64
+    crate::sum::sum(windows.iter().copied()) / windows.len() as f64
 }

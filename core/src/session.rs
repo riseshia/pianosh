@@ -234,7 +234,7 @@ impl Session {
         let player = crate::ease::Player {
             size,
             seconds_per_beat: song.seconds_per_beat,
-            aim: crate::ease::a_little_below(crate::hand::difficulty(
+            aim: crate::ease::a_little_below(crate::hand::effort(
                 (&right, &left),
                 song.seconds_per_beat,
                 song.duration,

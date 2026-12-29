@@ -26,12 +26,12 @@ pub struct Player {
     pub aim: f64,
 }
 
-/// The effort to stay below for a version that is a little easier than a song of this difficulty.
+/// The effort to stay below for a version that is a little easier than a song that takes this effort.
 ///
 /// Whoever asks for it wants it easier than the song is, so a fixed aim would do nothing for most songs. Below the
 /// range even octaves have to go, and above it a song is still hard.
-pub fn a_little_below(difficulty: f64) -> f64 {
-    (difficulty / 10.0 - 0.1).clamp(0.6, 0.75)
+pub fn a_little_below(effort: f64) -> f64 {
+    (effort - 0.1).clamp(0.6, 0.75)
 }
 
 /// Chords up to a sixth lie in the hand whatever the aim is. Taking them apart would cost the harmony and spare nothing.
