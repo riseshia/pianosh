@@ -16,6 +16,12 @@ pub struct Lead<T = f64> {
     pub sections: Vec<(f64, f64, String)>,
     pub bass_onsets: Vec<f64>,
     pub loudness: Vec<T>,
+    /// How loud the singer alone is, by beat.
+    #[serde(default = "Vec::new")]
+    pub voice: Vec<T>,
+    /// How loud the band is without its drums, by beat.
+    #[serde(default = "Vec::new")]
+    pub backing: Vec<T>,
     /// What the band plays in the `rests`. It is heard in another way than the rest, and later.
     #[serde(default)]
     pub fills: Vec<crate::quantize::PerformedNote>,

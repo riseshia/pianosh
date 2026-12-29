@@ -390,6 +390,65 @@ fn accompany(
     notes
 }
 
+/// Plays the accompaniment as far below the tune as the band is below the singer.
+fn balance<T: crate::lead::Loudness>(
+    notes: &mut [crate::note::Note],
+    lead: &crate::lead::Lead<T>,
+    bars: &[crate::note::Bar],
+    line: &[crate::note::Note],
+    fills: &[crate::note::Note],
+) {
+    /// In decibels. Two hands of accompaniment are together as loud as one line, even where a band is louder than its
+    /// singer. With more than the most, the harmony is lost.
+    const LEAST: f64 = 4.0;
+    const MOST: f64 = 10.0;
+    /// Synthesizers play a note with a tenth of the velocity this many decibels quieter.
+    const TENTH: f64 = 40.0;
+    let tune: std::collections::BTreeSet<_> = line.iter().map(|n| (n.start, n.pitch)).collect();
+    let filled: std::collections::BTreeSet<_> = fills.iter().map(|n| n.start).collect();
+    let decibels = |levels: &[T]| {
+        let level: f64 = if levels.is_empty() { 0.0 } else { T::mean(levels).into() };
+        20.0 * level.max(1e-5).log10()
+    };
+    let within = |levels: &'_ [T], from: i32, to: i32| {
+        let at = |tick: i32| ((tick / TICKS).max(0) as usize).min(levels.len());
+        decibels(&levels[at(from)..at(to)])
+    };
+    let is_sung = !lead.vocal.is_empty();
+    for (i, bar) in bars.iter().enumerate() {
+        let end = bar.start + bar.beats * TICKS;
+        // The singer is as present in a bar of rest between two lines as in the lines.
+        let near = &bars[i.saturating_sub(1)..(i + 2).min(bars.len())];
+        let voice = near
+            .iter()
+            .map(|b| within(&lead.voice, b.start, b.start + b.beats * TICKS))
+            .fold(f64::MIN, f64::max);
+        let above = |from: i32, to: i32| {
+            if is_sung {
+                voice - within(&lead.backing, from, to)
+            } else {
+                0.0
+            }
+        };
+        let has_tune = line.iter().any(|n| n.start < end && n.start + n.duration > bar.start);
+        let whole = above(bar.start, end).clamp(if has_tune { LEAST } else { 0.0 }, MOST);
+        let first = notes.partition_point(|n| n.start < bar.start);
+        let last = notes.partition_point(|n| n.start < end);
+        for n in &mut notes[first..last] {
+            if tune.contains(&(n.start, n.pitch)) {
+                continue;
+            }
+            let beat = n.start / TICKS * TICKS;
+            let quieter = if filled.contains(&n.start) {
+                above(beat, beat + TICKS).clamp(0.0, MOST)
+            } else {
+                whole
+            };
+            n.velocity = (f64::from(n.velocity) * 10_f64.powf(-quieter / TENTH)).round() as i32;
+        }
+    }
+}
+
 /// Adds the bass that comes after each stop. Where no chord is known, it is that of a stop with the same after it, or
 /// else the lowest note there.
 fn with_basses(stops: &[(i32, i32)], spans: &[Span<'_>], fills: &[crate::note::Note]) -> Vec<(i32, i32, Option<i32>)> {
@@ -552,8 +611,10 @@ pub fn compose<T: crate::lead::Loudness>(lead: &crate::lead::Lead<T>) -> Option<
             notes.entry((n.start, n.pitch)).or_insert(n);
         }
     }
+    let mut notes: Vec<_> = notes.into_values().collect();
+    balance(&mut notes, lead, &bars, &line, &between);
     Some(crate::quantize::Quantized {
-        notes: notes.into_values().collect(),
+        notes,
         bars,
         meter,
         beats,
@@ -619,6 +680,8 @@ mod tests {
             sections: vec![(0.0, 8.0, "verse".to_string())],
             bass_onsets: vec![],
             loudness: vec![0.5; 8],
+            voice: vec![],
+            backing: vec![],
             stops: vec![],
             fills: vec![
                 heard(2.0, 84),
@@ -641,6 +704,45 @@ mod tests {
         assert_eq!(high(3 * super::TICKS + super::HALF), [71]);
         // A chord far below its top note comes up to it.
         assert_eq!(high(2 * super::TICKS), [72, 76, 84]);
+    }
+
+    #[test]
+    fn the_accompaniment_is_as_loud_as_the_band_beside_the_singer() {
+        let lead = |voice: f64, backing: f64| crate::lead::Lead {
+            vocal: vec![(0.0, 2.0, 72), (4.0, 6.0, 72)],
+            instrumental: vec![],
+            chords: vec![],
+            beats: (0..8).map(f64::from).collect(),
+            downbeats: vec![0.0, 4.0],
+            sections: vec![],
+            bass_onsets: vec![],
+            loudness: vec![0.1; 8],
+            voice: vec![voice; 8],
+            backing: vec![backing; 8],
+            fills: vec![],
+            stops: vec![],
+        };
+        let low = |start| crate::note::Note {
+            pitch: 40,
+            velocity: 80,
+            ..sung(start)
+        };
+        let bars = [BAR, crate::note::Bar { start: 96, beats: 4 }];
+        let played = |voice, backing| -> Vec<i32> {
+            let mut notes = [sung(0), low(24), low(72), low(96)];
+            super::balance(
+                &mut notes,
+                &lead(voice, backing),
+                &bars,
+                &[sung(0), sung(96)],
+                &[low(72)],
+            );
+            notes.iter().map(|n| n.velocity).collect()
+        };
+        assert_eq!(played(0.1, 0.01), [96, 45, 45, 45]);
+        assert_eq!(played(0.1, 0.05), [96, 57, 57, 57]);
+        // What the band plays by itself is as loud as it was, but accompaniment stays below the tune.
+        assert_eq!(played(0.1, 0.2), [96, 64, 80, 64]);
     }
 
     #[test]
