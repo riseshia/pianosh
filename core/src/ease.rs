@@ -33,6 +33,7 @@ impl Player {
             .filter(|(_, g)| !g.is_empty())
             .map(|(s, g)| crate::hand::Attack {
                 time: f64::from(*s) * self.seconds_per_beat / f64::from(crate::note::TICKS),
+                end: 0.0,
                 pitches: g.iter().map(|n| n.pitch).collect(),
             })
             .collect();

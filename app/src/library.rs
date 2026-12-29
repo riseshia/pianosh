@@ -468,7 +468,7 @@ impl Library {
                 let opened = std::sync::Arc::new(std::sync::Mutex::new(scoregen_core::session::Session::new(
                     song,
                     saved,
-                    self.hand().into(),
+                    self.hand(),
                 )));
                 // Somebody may have opened it in the meantime.
                 lock(&self.sessions).entry(key).or_insert(opened).clone()

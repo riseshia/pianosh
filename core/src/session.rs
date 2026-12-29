@@ -160,7 +160,7 @@ struct Proposal {
 }
 
 pub struct Session {
-    reach: crate::hand::Reach,
+    size: crate::hand::Size,
     song: crate::session::Song,
     stages: Vec<crate::arrange::HandPair>,
     stage_difficulties: Vec<Vec<f64>>,
@@ -216,11 +216,7 @@ impl Session {
     /// # Panics
     ///
     /// The song needs bars, and its sections have to cover them.
-    pub fn new(
-        mut song: crate::session::Song,
-        saved: Option<crate::session::Saved>,
-        reach: crate::hand::Reach,
-    ) -> Self {
+    pub fn new(mut song: crate::session::Song, saved: Option<crate::session::Saved>, size: crate::hand::Size) -> Self {
         assert!(!song.bars.is_empty(), "a song needs bars");
         let count = song.bars.len();
         if song.sections.is_empty() {
@@ -236,7 +232,7 @@ impl Session {
         let melody = crate::arrange::melody_of(&right, song.tune.as_ref());
         let ranges: Vec<(usize, usize)> = song.sections.iter().map(|s| (s.first, s.stop)).collect();
         let player = crate::ease::Player {
-            reach,
+            reach: size.into(),
             seconds_per_beat: song.seconds_per_beat,
         };
         let stages = crate::session::at_once(STAGES, |stage| {
@@ -280,7 +276,7 @@ impl Session {
             taken: 0,
             history: vec![],
             undone: vec![],
-            reach,
+            size,
             song,
         };
         session.stage_difficulties = crate::session::at_once(sections, |s| {
@@ -769,12 +765,12 @@ impl Session {
         let spb = self.song.seconds_per_beat;
         let duration = f64::from((range.end - range.start) / TICKS) * spb;
         let (right, left) = (cut(&hands.0), cut(&hands.1));
-        crate::session::rounded(crate::hand::difficulty((&right, &left), spb, duration, self.reach))
+        crate::session::rounded(crate::hand::difficulty((&right, &left), spb, duration, self.size))
     }
 
     fn difficulty(&self, hands: &crate::arrange::HandPair) -> f64 {
         let song = &self.song;
-        crate::hand::difficulty((&hands.0, &hands.1), song.seconds_per_beat, song.duration, self.reach)
+        crate::hand::difficulty((&hands.0, &hands.1), song.seconds_per_beat, song.duration, self.size)
     }
 
     pub fn state(&self) -> crate::session::State {

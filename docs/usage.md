@@ -75,7 +75,7 @@ Changes to the original are saved as a new version. To switch versions, use the 
 | Oom-pah | Same as Easy | Alternating bass and chord |
 | Broken | Same as Easy | Broken chords |
 
-The number next to each arrangement is its estimated difficulty. Higher is harder.
+The number next to each arrangement is its estimated difficulty. Higher is harder, and 10 is about the limit of your hands. Use it to compare versions of the same song.
 
 ## Change a single section
 

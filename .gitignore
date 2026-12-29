@@ -6,9 +6,14 @@
 *.flac
 *.m4a
 *.ogg
+*.aac
+*.opus
+*.wma
 *.mid
 *.midi
 *.musicxml
+*.mxl
+*.pdf
 # The first version, in Python
 /src/
 /tests/

@@ -39,6 +39,8 @@ impl From<Size> for Reach {
 pub struct Attack {
     /// In seconds.
     pub time: f64,
+    /// When the last of them ends.
+    pub end: f64,
     pub pitches: Vec<i32>,
 }
 
@@ -233,37 +235,44 @@ pub fn attacks(notes: &[crate::note::Note], seconds_per_beat: f64) -> Vec<Attack
         .into_iter()
         .map(|(start, group)| Attack {
             time: f64::from(start) * seconds_per_beat / f64::from(crate::note::TICKS),
+            end: f64::from(group.iter().map(|n| n.start + n.duration).max().unwrap_or(start)) * seconds_per_beat
+                / f64::from(crate::note::TICKS),
             pitches: group.iter().map(|n| n.pitch).collect(),
         })
         .collect()
 }
 
-/// Strain per second in the hardest tenth of the time, because a piece is as hard as its hard parts.
+/// How close the hands come to their limit in the hardest tenth of the time, because a piece is as hard as its hard
+/// parts. 10 is the limit.
+///
+/// Of each window only the hardest attack counts. A mean over the attacks would rise when easy notes are left out.
 pub fn difficulty(
     (right, left): (&[crate::note::Note], &[crate::note::Note]),
     seconds_per_beat: f64,
     duration: f64,
-    reach: Reach,
+    size: Size,
 ) -> f64 {
     let hands = [(right, crate::note::Hand::Right), (left, crate::note::Hand::Left)].map(|(notes, hand)| {
         let attacks = attacks(notes, seconds_per_beat);
-        let strains = play(&attacks, hand, reach);
-        let inside = |start: f64| {
-            let from = attacks.partition_point(|a| a.time < start);
-            let to = attacks.partition_point(|a| a.time < start + WINDOW_SECONDS);
-            crate::sum::sum(strains[from..to].iter().map(Strain::total)) / WINDOW_SECONDS
-        };
-        let count = ((duration - WINDOW_SECONDS).max(0.0) / STEP_SECONDS) as usize + 1;
-        (0..count).map(|i| inside(i as f64 * STEP_SECONDS)).collect::<Vec<_>>()
+        let grips = crate::playing::play(&attacks, hand, size);
+        let efforts: Vec<f64> = grips.iter().map(|g| g.effort.most()).collect();
+        (attacks, efforts)
     });
-    let mut both: Vec<f64> = hands[0]
-        .iter()
-        .zip(&hands[1])
-        .map(|(r, l)| r.max(*l) + 0.5 * r.min(*l))
-        .collect();
-    both.sort_by(|a, b| b.total_cmp(a));
-    both.truncate(both.len().div_ceil(10));
-    crate::sum::sum(both.iter().copied()) / both.len() as f64
+    let hardest = |start: f64| {
+        hands
+            .iter()
+            .flat_map(|(attacks, efforts)| {
+                let from = attacks.partition_point(|a| a.time < start);
+                let to = attacks.partition_point(|a| a.time < start + WINDOW_SECONDS);
+                efforts[from..to].iter().copied()
+            })
+            .fold(0.0, f64::max)
+    };
+    let count = ((duration - WINDOW_SECONDS).max(0.0) / STEP_SECONDS) as usize + 1;
+    let mut windows: Vec<f64> = (0..count).map(|i| hardest(i as f64 * STEP_SECONDS)).collect();
+    windows.sort_by(|a, b| b.total_cmp(a));
+    windows.truncate(windows.len().div_ceil(10));
+    10.0 * crate::sum::sum(windows.iter().copied()) / windows.len() as f64
 }
 
 #[cfg(test)]
@@ -275,6 +284,7 @@ mod tests {
             .iter()
             .map(|(time, pitches)| Attack {
                 time: *time,
+                end: *time,
                 pitches: pitches.to_vec(),
             })
             .collect();

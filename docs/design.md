@@ -59,20 +59,31 @@ The rules follow these constraints:
 
 ## Difficulty
 
-`core/src/hand.rs` estimates difficulty by simulating a hand. The number of notes is not used as the measure, because a three-note chord within the hand is about as easy as a two-note one, while an octave or a fast leap can be hard.
+The app estimates difficulty by simulating both hands. The number of notes is not used as the measure, because a three-note chord within the hand is about as easy as a two-note one, while an octave or a fast leap can be hard.
 
-1. For each hand, dynamic programming finds the fingering with the lowest total cost.
-2. The cost of each chord or note combines the stretch between fingers, the distance the hand travels relative to the available time, and the repeated use of a finger.
-3. Costs are summed over two-second windows. The harder hand counts fully and the other hand counts half.
-4. The difficulty is the mean of the hardest 10% of the windows.
+1. `core/src/pose.rs` finds how a hand of the player's span can hold a set of keys, and how close that brings its joints to their limits.
+2. `core/src/fingering.rs` scores how usual a choice of fingers is among pianists. Its weights were fitted to printed fingerings.
+3. `core/src/playing.rs` combines both. For each hand, dynamic programming finds the usual fingers that do not strain it. The effort of a chord or note is the largest share of a limit that it takes: opening the hand, moving in time, or striking again in time.
+4. `core/src/hand.rs` takes the hardest moment of each two-second window. The difficulty is the mean of the hardest 10% of the windows, where 10 is the limit of the hand.
 
-The hand span sets the comfortable reach. A span of 20 cm corresponds to 11 semitones, one less than an octave. Other spans are scaled by the width of the keys.
+To see the hands play in 3D, run the following command and open the page that it writes. The page loads three.js from the internet.
+
+```sh
+cargo run --release -p scoregen-core --example hand
+```
+
+### What has been checked
+
+- The model starts to reach an octave, a ninth and a tenth at the hand spans that Boyle et al. report. One constant was set for this.
+- On music that was not used for fitting, 73% of the fingers match the printed ones.
+- For 45 synthetic songs, the plain, easy and very easy versions never came out harder than the original.
 
 ### Limitations
 
-- The weights are estimates and have not been calibrated with players.
-- Coordination between the hands is not modelled beyond step 3.
-- Fatigue is not modelled.
+- The limits for moving the hand, the resting position of the joints and the strike rate of the thumb are estimates.
+- On 19 pieces with published grades, the rank correlation was 0.66. The widest chord alone did as well, so do not compare different pieces by this number. It is meant for versions of the same song.
+- Coordination between the hands, fatigue and keys that are held down are not modelled.
+- The **A little easier** arrangement (`ease`) still uses an older and simpler model in `core/src/hand.rs`.
 
 ## User interface
 
@@ -103,3 +114,17 @@ Songs and settings are stored in the app data folder (`%APPDATA%\dev.scoregen.ap
 | `core/tests/golden/` | Regression data generated from synthetic songs |
 | `core/tests/ease.rs` | Vocal notes are kept, and grips fit the hand |
 | `core/tests/texts.rs` | Localization |
+
+## References
+
+The hand model is built on these measurements:
+
+- Buryanov, A., & Kotiuk, V. (2010). [Proportions of Hand Segments](https://doi.org/10.4067/S0717-95022010000300015). *International Journal of Morphology*. Lengths of the bones.
+- Barakat, M. J., Field, J., & Taylor, J. (2013). [The range of movement of the thumb](https://doi.org/10.1007/s11552-013-9492-y). *Hand*.
+- Latz, D., et al. (2019). [Influence of Wrist Position on the Metacarpophalangeal Joint Motion of the Index Through Small Finger](https://doi.org/10.1177/1558944717736823). *Hand*. How far the fingers spread.
+- B K, M. I., et al. (2024). [The Normal Active Range of Motion of the Index, Middle, Ring, and Little Fingers in a Sample of Indian Population](https://doi.org/10.1055/s-0044-1788593). *Indian Journal of Plastic Surgery*. How far the fingers bend.
+- Lendner, N., et al. (2019). [Utility of the iPhone 4 Gyroscope Application in the Measurement of Wrist Motion](https://doi.org/10.1177/1558944717730604). *Hand*. How far the wrist turns.
+- Mentzel, M., et al. (2011). [The dynamics of motion sequences of the finger joints during fist closure](https://doi.org/10.1055/s-0031-1271804). *Handchirurgie, Mikrochirurgie, Plastische Chirurgie*. How the last two joints of a finger bend together.
+- Kimoto, Y., Oku, T., & Furuya, S. (2019). [Neuromuscular and biomechanical functions subserving finger dexterity in musicians](https://doi.org/10.1038/s41598-019-48718-9). *Scientific Reports*. Strike rate of each finger, read from a figure.
+- Furuya, S., Oku, T., Miyazaki, F., & Kinoshita, H. (2015). [Secrets of virtuoso: neuromuscular attributes of motor virtuosity in expert musicians](https://doi.org/10.1038/srep15750). *Scientific Reports*. Strike rate of chords.
+- Boyle, R., Boyle, R., & Booker, E. (2015). [Pianist Hand Spans: Gender and Ethnic Differences and Implications for Piano Playing](https://paskpiano.org/wp-content/uploads/2023/10/Boyle-Boyle-Booker-_APPCA-2015_Dec-2015.pdf). *12th Australasian Piano Pedagogy Conference*. Which intervals a hand span reaches.
