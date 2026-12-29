@@ -1,6 +1,6 @@
-# What scoregen is made with
+# Third-party licenses
 
-| Part | What it does | Licence |
+| Component | Purpose | License |
 |---|---|---|
 | [Verovio](https://www.verovio.org) | Draws the scores | LGPL 3.0 |
 | [Leipzig](https://github.com/rism-digital/leipzig) | Font of the notes | SIL OFL 1.1 |
@@ -13,7 +13,7 @@
 | [DirectML](https://www.nuget.org/packages/Microsoft.AI.DirectML) | Runs them on graphics cards in Windows | Microsoft, may be passed on with apps |
 | [Tauri](https://tauri.app) and other Rust libraries | The app itself | MIT or Apache 2.0, Symphonia MPL 2.0 |
 
-## Downloaded by each user
+## Downloaded at run time
 
 [SheetSage2](https://huggingface.co/m-a-p/SheetSage2) and
 [MERT-v2-FullSong](https://huggingface.co/m-a-p/MERT-v2-FullSong) by m-a-p hear melody, chords and sections of songs. Their
