@@ -19,6 +19,9 @@ pub struct Lead<T = f64> {
     /// What the band plays in the `rests`. It is heard in another way than the rest, and later.
     #[serde(default)]
     pub fills: Vec<crate::quantize::PerformedNote>,
+    /// Where the whole band falls silent for a moment, in seconds.
+    #[serde(default)]
+    pub stops: Vec<(f64, f64)>,
 }
 
 impl<T> Lead<T> {

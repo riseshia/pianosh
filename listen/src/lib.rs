@@ -56,6 +56,7 @@ pub fn lead(
     let heard = |sound: &audio::Sound| sound.mono().at_rate(onsets::RATE, &audio::FINE).channels.remove(0);
     let volume = onsets::loudness(&heard(sound));
     let times: Vec<_> = (0..volume.len()).map(onsets::frame_time).collect();
+    let stops = onsets::stops(&volume, &sheet.beats);
     Ok(scoregen_core::lead::Lead {
         loudness: scoregen_core::lead::loudness(&sheet.beats, &times, &volume),
         bass_onsets: onsets::onsets(&heard(&bass)),
@@ -65,6 +66,7 @@ pub fn lead(
         beats: sheet.beats,
         downbeats: sheet.downbeats,
         sections: sheet.sections,
+        stops,
         fills: vec![],
     })
 }
@@ -75,18 +77,21 @@ pub fn passages(
     sound: &audio::Sound,
     spans: &[(f64, f64)],
 ) -> Result<Vec<scoregen_core::quantize::PerformedNote>, scoregen_core::message::Message> {
-    /// Seconds before and after, for the networks to hear what a note comes from.
-    const AROUND: f64 = 4.0;
+    /// Seconds before and after. With less, the networks put more notes into the wrong octave.
+    const AROUND: f64 = 16.0;
+    /// Seconds between the beginnings of a note that is heard twice.
+    const SAME: f64 = 0.07;
     if spans.is_empty() {
         return Ok(vec![]);
     }
     let sound = instruments::ready(sound);
     let rate = f64::from(instruments::RATE);
     let mut separator = instruments::Separator::new(models)?;
-    let mut joined = audio::Sound {
+    let mut separated = audio::Sound {
         rate: instruments::RATE,
         channels: vec![vec![], vec![]],
     };
+    let mut whole = separated.clone();
     let mut places = vec![];
     for &(from, to) in spans {
         let first = ((from - AROUND).max(0.0) * rate) as usize;
@@ -100,16 +105,23 @@ pub fn passages(
         };
         let mut found = separator.separate(&part, &[instruments::Part::Rest])?;
         // The time in the song less that in what is joined.
-        places.push((from, to, (first as f64 - joined.channels[0].len() as f64) / rate));
-        for (channel, new) in joined
-            .channels
-            .iter_mut()
-            .zip(found.pop().expect("one part was asked for"))
-        {
-            channel.extend(new);
+        places.push((from, to, (first as f64 - whole.channels[0].len() as f64) / rate));
+        let rest = found.pop().expect("one part was asked for");
+        for (joined, new) in [(&mut separated, rest.as_slice()), (&mut whole, &part.channels)] {
+            for (channel, new) in joined.channels.iter_mut().zip(new) {
+                channel.extend(new);
+            }
         }
     }
-    let notes = piano::listen(models, &joined)?;
+    let mut notes = piano::listen(models, &separated)?;
+    // Separation takes some notes away with the voice, drums and bass.
+    for n in piano::listen(models, &whole)? {
+        let is_same =
+            |m: &scoregen_core::quantize::PerformedNote| m.pitch == n.pitch && (m.onset - n.onset).abs() < SAME;
+        if !notes.iter().any(is_same) {
+            notes.push(n);
+        }
+    }
     let moved = |(from, to, by): (f64, f64, f64)| {
         notes
             .iter()

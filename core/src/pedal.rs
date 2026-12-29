@@ -29,5 +29,26 @@ pub fn pedal_changes(right: &[crate::note::Note], left: &[crate::note::Note], ba
             previous = (bass, classes);
         }
     }
+    changes.extend(crate::note::silences(right, left).iter().map(|(from, _)| from));
+    changes.sort_unstable();
+    changes.dedup();
     changes
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_pedal_comes_up_where_both_hands_stop() {
+        let note = |start, duration| crate::note::Note {
+            start,
+            duration,
+            pitch: 48,
+            velocity: 80,
+            onset: 0.0,
+        };
+        let bars = [crate::note::Bar { start: 0, beats: 4 }];
+        let changes = |right: &[_], left: &[_]| super::pedal_changes(right, left, &bars);
+        assert_eq!(changes(&[note(0, 24)], &[note(0, 36), note(72, 24)]), [0, 36]);
+        assert_eq!(changes(&[note(36, 24)], &[note(0, 36), note(72, 24)]), [0]);
+    }
 }

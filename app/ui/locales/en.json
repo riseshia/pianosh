@@ -136,6 +136,8 @@
   "play.from-here": "Double-click to play from here",
   "play.stop": "Stop",
   "play.start": "Listen",
+  "play.from-bar": "Listen from bar {bar}",
+  "play.section": "Listen to {section}",
   "play.preparing": "Getting ready…",
   "save.musicxml": "Save MusicXML",
   "save.pdf": "Save PDF",

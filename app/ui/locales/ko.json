@@ -136,6 +136,8 @@
   "play.from-here": "두 번 누르면 여기부터 재생해요",
   "play.stop": "정지",
   "play.start": "듣기",
+  "play.from-bar": "{bar}마디부터 듣기",
+  "play.section": "{section} 듣기",
   "play.preparing": "준비 중…",
   "save.musicxml": "MusicXML 저장",
   "save.pdf": "PDF 저장",

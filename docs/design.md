@@ -35,7 +35,9 @@ flowchart LR
 
 **Songs are arranged, not transcribed.** A note-by-note transcription of a band contains more notes than two hands can play. The app extracts the melody and chords instead and generates an accompaniment (`core/src/compose.rs`).
 
-Where the melody rests for two beats or more, the band often plays something that belongs to the song. The app removes the voice, drums and bass from these places and listens to the remainder with the piano model. The right hand plays what is found there.
+Where the melody rests for two beats or more, the band often plays something that belongs to the song. The app removes the voice, drums and bass from these places and listens to the remainder with the piano model. It then listens to the original recording in the same way and adds the notes that the removal took away. The right hand plays what is found there.
+
+Sometimes the whole band falls silent for a moment. The app finds these stops where the recording is suddenly at least 15 decibels quieter than the music around it. Both hands and the pedal rest there, and a low note marks where the band comes back. Without the silence, a listener does not recognise the passage even if the notes after it are right.
 
 **Analysis results are cached.** Inference takes minutes and arranging takes about a second. The results are stored with the song, so it can be arranged again without repeating the inference.
 

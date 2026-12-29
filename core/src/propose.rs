@@ -1059,7 +1059,8 @@ impl Known {
         }
         right.sort_by_key(|n| (n.start, n.pitch));
         let (left, kept) = self.accompaniment(pattern, spec.color, &right);
-        let left = self.bass_line(left, &kept, spec.bass.unwrap_or(Bass::Plain));
+        let mut left = self.bass_line(left, &kept, spec.bass.unwrap_or(Bass::Plain));
+        crate::note::rest(&mut left, &crate::note::silences(&p.right, &p.left));
         crate::arrange::separate_hands(right, self.original.corrected(&left, &kept, LOW, HIGH))
     }
 

@@ -8,6 +8,8 @@ const player = $('player')
 let state, song, busy = false, proposing = false
 /** The bar last clicked, or null for the whole song. */
 let picked = null
+/** Whether its section was clicked and not the bar itself. */
+let asSection = false
 /** The stage or proposal that is shown in place of the current one until it is applied or left. */
 let trial = null, showNew = true
 /** Leaves other sections with the same phrase as they are. */
@@ -280,13 +282,14 @@ const playFrom = bar => play(bar, state.bars - bar).catch(fail)
 const ICONS = { play: 'M7 4.5v15L20 12z', stop: 'M6 6h12v12H6z' }
 function drawPlay() {
   $('play').innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[playing ? 'stop' : 'play']}"/></svg>`
-  $('play').append(t(preparing ? 'play.preparing' : playing ? 'play.stop' : 'play.start'))
+  $('play').append(t(preparing ? 'play.preparing' : playing ? 'play.stop' : picked == null ? 'play.start' : asSection ? 'play.section' : 'play.from-bar', { bar: picked + 1, section: picked == null ? '' : sectionTitle(state.sections[chosen()]) }))
 }
 $('all').onclick = () => playFrom(0)
 $('play').onclick = () => {
   if (playing) return stop()
-  const first = picked ?? 0, end = picked == null ? state.bars : state.sections[chosen()].end
-  play(first, end - first).catch(fail)
+  // What was clicked is what is heard.
+  if (picked != null && asSection) play(picked, state.sections[chosen()].end - picked).catch(fail)
+  else playFrom(picked ?? 0)
 }
 
 // Choosing
@@ -299,9 +302,11 @@ async function refresh() {
   await drawScore()
   await sound()
 }
-function pick(bar) {
+function pick(bar, section = false) {
   const same = bar != null && picked != null && sectionAt(bar) === chosen()
   picked = bar
+  asSection = section
+  drawPlay()
   if (same) return
   trial = null
   before = null
@@ -319,7 +324,7 @@ function drawMap() {
   const button = (section, name, about, title) => {
     const on = section == null ? picked == null : picked != null && concerned().includes(section)
     const b = element('button', { title, className: [on && 'on', section == null && 'whole', section != null && changed.includes(section) && 'changed'].filter(Boolean).join(' '), onclick: () => {
-      pick(section == null ? null : state.sections[section].first)
+      pick(section == null ? null : state.sections[section].first, section != null)
       if (section != null) hitAt(state.sections[section].first)?.scrollIntoView({ block: 'center', behavior: 'smooth' })
     } }, element('b', { textContent: name }), element('span', { textContent: about }))
     b.dataset.section = section ?? 'all'

@@ -425,12 +425,14 @@ pub fn restyle(
         return crate::arrange::separate_hands(thin(right, 2, HAND, true, &line), thin(left, 2, HAND, false, &keys));
     }
     if stage == BASS || CHORDS.contains(&stage) {
-        let (tune, written) = if stage == BASS {
+        let (tune, mut written) = if stage == BASS {
             (right.to_vec(), crate::ease::bass_line(right, left, bars, &keys))
         } else {
             let (tune, _) = restyle(right, left, bars, SPARSE, melody, sung, passages);
             (tune, write(stage, right, left, bars, &keys))
         };
+        // A figure would play on where the music stops for a moment.
+        crate::note::rest(&mut written, &crate::note::silences(right, left));
         let (a, b) = with_tune(
             tune,
             written,

@@ -10,6 +10,13 @@ fn rounded(time: f64, beats: &[f64], step: i32) -> i32 {
     (crate::quantize::ticks(time, beats) / step as f64).round_ties_even() as i32 * step
 }
 
+/// The first eighth from this time on.
+fn after(time: f64, beats: &[f64]) -> i32 {
+    /// In ticks.
+    const EARLY: f64 = 2.5;
+    ((crate::quantize::ticks(time, beats) - EARLY) / f64::from(HALF)).ceil() as i32 * HALF
+}
+
 fn melody(lead: &crate::lead::Lead<impl crate::lead::Loudness>, beats: &[f64]) -> Vec<crate::note::Note> {
     let tick = |t| rounded(t, beats, SIXTEENTH);
     let mut busy = vec![];
@@ -87,7 +94,6 @@ fn fills(
     lead: &crate::lead::Lead<impl crate::lead::Loudness>,
     beats: &[f64],
     line: &[crate::note::Note],
-    spans: &[Span<'_>],
 ) -> Vec<crate::note::Note> {
     /// Below, the left hand plays the chord already. Above, it is mostly bells and noise.
     const RANGE: std::ops::RangeInclusive<i32> = 58..=91;
@@ -129,17 +135,16 @@ fn fills(
         let next = starts[starts.partition_point(|s| *s <= start)..].first();
         let tune = line.get(line.partition_point(|n| n.start < start)).map(|n| n.start);
         let until = next.copied().into_iter().chain(tune).min().unwrap_or(i32::MAX);
-        let chord = spans.iter().find(|&&(a, b, _)| a <= start && start < b);
         let (top, end, _) = group[0];
         // A stab is heard as shorter than it is meant.
         let duration = (end - start).max(HALF).min(until - start);
-        let under = group[1..]
-            .iter()
-            .map(|n| n.0)
-            // Low notes that are not of the chord are often heard wrong.
-            .filter(|p| top - p <= 12 && chord.is_none_or(|(_, _, c)| c.tones.contains(&p.rem_euclid(12))))
-            .take(MOST - 1);
-        for (pitch, velocity) in std::iter::once((top, 84)).chain(under.map(|p| (p, 74))) {
+        // The hand cannot hold a chord far below its top note, but the chord belongs to the sound.
+        let raised = |p: i32| p + 12 * ((top - 12 - p).max(0) + 11).div_euclid(12);
+        let mut under: Vec<_> = group[1..].iter().map(|n| raised(n.0)).filter(|p| *p < top).collect();
+        under.sort_unstable_by(|a, b| b.cmp(a));
+        under.dedup();
+        under.truncate(MOST - 1);
+        for (pitch, velocity) in std::iter::once((top, 84)).chain(under.into_iter().map(|p| (p, 74))) {
             notes.push(crate::note::Note {
                 start,
                 duration,
@@ -385,6 +390,61 @@ fn accompany(
     notes
 }
 
+/// Adds the bass that comes after each stop. Where no chord is known, it is that of a stop with the same after it, or
+/// else the lowest note there.
+fn with_basses(stops: &[(i32, i32)], spans: &[Span<'_>], fills: &[crate::note::Note]) -> Vec<(i32, i32, Option<i32>)> {
+    let known = |at: i32| {
+        spans
+            .iter()
+            .find(|(a, b, _)| *a <= at && at < *b)
+            .map(|(_, _, c)| c.bass)
+    };
+    let after = |at: i32| -> Vec<i32> { fills.iter().filter(|n| n.start == at).map(|n| n.pitch).collect() };
+    let bass = |to: i32| {
+        let played = after(to);
+        let lowest = played.first()? % 12;
+        let same = stops.iter().filter(|(_, other)| after(*other) == played);
+        same.filter_map(|(_, other)| known(*other)).next().or(Some(lowest))
+    };
+    stops
+        .iter()
+        .map(|&(from, to)| (from, to, known(to).or_else(|| bass(to))))
+        .collect()
+}
+
+/// Nothing but the tune is played while the band is silent, and one low note marks where it comes back.
+fn with_stops(
+    mut notes: Vec<crate::note::Note>,
+    bar: crate::note::Bar,
+    melody: &[crate::note::Note],
+    stops: &[(i32, i32, Option<i32>)],
+) -> Vec<crate::note::Note> {
+    let is_tune = |n: &crate::note::Note| melody.iter().any(|m| (m.start, m.pitch) == (n.start, n.pitch));
+    let end = bar.start + bar.beats * TICKS;
+    for &(from, to, bass) in stops {
+        notes.retain(|n| is_tune(n) || !(from..to).contains(&n.start));
+        for n in notes.iter_mut().filter(|n| n.start < from && !is_tune(n)) {
+            n.duration = n.duration.min(from - n.start);
+        }
+        // At the start of a bar the accompaniment begins with its bass anyway.
+        if bar.start < to && to < end {
+            let again = to..(to + TICKS).min(end);
+            notes.retain(|n| is_tune(n) || n.pitch >= 58 || !again.contains(&n.start));
+            let Some(bass) = bass.map(|bass| above(bass, 36)) else {
+                continue;
+            };
+            notes.extend([bass, bass + 12].map(|pitch| crate::note::Note {
+                start: to,
+                duration: again.end - to,
+                pitch,
+                velocity: 84,
+                onset: 0.0,
+            }));
+        }
+    }
+    notes
+}
+
 pub fn compose<T: crate::lead::Loudness>(lead: &crate::lead::Lead<T>) -> Option<crate::quantize::Quantized> {
     let beats = crate::lead::edges(&lead.beats)?;
     if lead.chords.iter().any(|c| c.tones.len() < 2) || lead.loudness.len() < lead.beats.len() {
@@ -409,7 +469,15 @@ pub fn compose<T: crate::lead::Loudness>(lead: &crate::lead::Lead<T>) -> Option<
         .iter()
         .map(|c| (rounded(c.start, &beats, HALF), rounded(c.end, &beats, HALF), c))
         .collect();
-    let between = as_heard_best(&fills(lead, &beats, &line, &spans), &bars, &line);
+    let between = as_heard_best(&fills(lead, &beats, &line), &bars, &line);
+    let stops: Vec<_> = lead
+        .stops
+        .iter()
+        // A sound dies away after it is let go, so a silence that begins right after a stroke leaves the stroke alone.
+        .map(|&(a, b)| (after(a, &beats), rounded(b, &beats, HALF)))
+        .filter(|(a, b)| b - a >= HALF)
+        .collect();
+    let stops = with_basses(&stops, &spans, &between);
     let onsets: Vec<_> = lead
         .bass_onsets
         .iter()
@@ -479,7 +547,8 @@ pub fn compose<T: crate::lead::Loudness>(lead: &crate::lead::Lead<T>) -> Option<
             .collect();
         let own = |n: &&crate::note::Note| (bar.start..end).contains(&n.start);
         let filled: Vec<_> = between.iter().filter(own).copied().collect();
-        for n in accompany(bar, inside, &filled, sounding_until, &here, energy, &grooves[&s]) {
+        let played = accompany(bar, inside, &filled, sounding_until, &here, energy, &grooves[&s]);
+        for n in with_stops(played, bar, inside, &stops) {
             notes.entry((n.start, n.pitch)).or_insert(n);
         }
     }
@@ -550,7 +619,11 @@ mod tests {
             sections: vec![(0.0, 8.0, "verse".to_string())],
             bass_onsets: vec![],
             loudness: vec![0.5; 8],
+            stops: vec![],
             fills: vec![
+                heard(2.0, 84),
+                heard(2.0, 64),
+                heard(2.0, 60),
                 heard(3.01, 67),
                 heard(3.0, 64),
                 heard(3.0, 61),
@@ -564,8 +637,21 @@ mod tests {
             let there = score.notes.iter().filter(|n| n.start == start && n.pitch >= 58);
             there.map(|n| n.pitch).collect()
         };
-        assert_eq!(high(3 * super::TICKS), [64, 67]);
+        assert_eq!(high(3 * super::TICKS), [61, 64, 67]);
         assert_eq!(high(3 * super::TICKS + super::HALF), [71]);
+        // A chord far below its top note comes up to it.
+        assert_eq!(high(2 * super::TICKS), [72, 76, 84]);
+    }
+
+    #[test]
+    fn the_accompaniment_stops_with_the_band() {
+        let melody = [sung(24)];
+        let notes = super::with_stops(accompanied(&melody, 0, 1), BAR, &melody, &[(12, 72, Some(0))]);
+        assert!(notes.iter().any(|n| (n.start, n.pitch) == (24, 72)));
+        let others = || notes.iter().filter(|n| n.pitch != 72);
+        assert!(others().all(|n| n.start + n.duration <= 12 || n.start >= 72));
+        let again: Vec<_> = others().filter(|n| n.start >= 72).map(|n| (n.start, n.pitch)).collect();
+        assert_eq!(again, [(72, 36), (72, 48)]);
     }
 
     #[test]

@@ -136,6 +136,8 @@
   "play.from-here": "ダブルクリックでここから再生",
   "play.stop": "停止",
   "play.start": "聴く",
+  "play.from-bar": "{bar}小節から聴く",
+  "play.section": "{section}を聴く",
   "play.preparing": "準備中…",
   "save.musicxml": "MusicXMLを保存",
   "save.pdf": "PDFを保存",

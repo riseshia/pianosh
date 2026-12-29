@@ -26,6 +26,7 @@ pub const FINE: Filter = Filter {
     beta: 12.6,
 };
 
+#[derive(Clone)]
 pub struct Sound {
     pub rate: u32,
     /// Samples of each channel, from -1 to 1.

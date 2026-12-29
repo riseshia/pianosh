@@ -21,6 +21,37 @@ pub fn loudness(samples: &[f32]) -> Vec<f32> {
     samples.windows(FFT).step_by(HOP).map(|f| mean(f).sqrt()).collect()
 }
 
+/// Where the music falls silent all at once, in seconds, from the `loudness` of each frame.
+pub fn stops(loudness: &[f32], beats: &[f64]) -> Vec<(f64, f64)> {
+    /// How much quieter than the music around it, as a share of its loudness. This is 15 decibels.
+    const QUIET: f32 = 0.178;
+    /// The music around is this many beats to either side.
+    const AROUND: f64 = 4.0;
+    /// In beats. Shorter ones are between two notes and not meant to be heard.
+    const SHORTEST: f64 = 0.4;
+    let [first, .., last] = beats[..] else {
+        return vec![];
+    };
+    let beat = (last - first) / (beats.len() - 1) as f64;
+    let reach = (AROUND * beat / frame_time(1)) as usize;
+    let is_quiet = |i: usize| {
+        let mut around = loudness[i.saturating_sub(reach)..(i + reach).min(loudness.len())].to_vec();
+        let usual = around.len() * 7 / 10;
+        loudness[i] < QUIET * *around.select_nth_unstable_by(usual, f32::total_cmp).1
+    };
+    let quiet: Vec<_> = (0..loudness.len()).map(is_quiet).collect();
+    let mut at = 0;
+    let mut stops = vec![];
+    for run in quiet.chunk_by(|a, b| a == b) {
+        let (from, to) = (frame_time(at), frame_time(at + run.len()));
+        if run[0] && from > first && to < last && to - from >= SHORTEST * beat {
+            stops.push((from, to));
+        }
+        at += run.len();
+    }
+    stops
+}
+
 /// How much louder the bands get from one frame to the next.
 fn attack(samples: &[f32]) -> Vec<f32> {
     let bank = crate::spectrum::MelBank::new(
@@ -78,6 +109,23 @@ pub fn onsets(samples: &[f32]) -> Vec<f64> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_stop_is_a_silence_with_music_around_it() {
+        let beats: Vec<_> = (0..12).map(|b| f64::from(b) * 0.5).collect();
+        let frame = |seconds: f64| (seconds / super::frame_time(1)) as usize;
+        let mut loudness = vec![0.3_f32; frame(6.0)];
+        loudness[frame(2.0)..frame(2.5)].fill(0.01);
+        // Between two notes.
+        loudness[frame(4.0)..frame(4.1)].fill(0.01);
+        let found = super::stops(&loudness, &beats);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(
+            (found[0].0 - 2.0).abs() < 0.05 && (found[0].1 - 2.5).abs() < 0.05,
+            "{found:?}"
+        );
+        assert!(super::stops(&vec![0.0; frame(6.0)], &beats).is_empty());
+    }
+
     #[test]
     fn strokes_are_found_where_they_are() {
         let mut samples = vec![0.0_f32; 3 * super::RATE as usize];
