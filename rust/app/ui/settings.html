@@ -5,29 +5,28 @@
 <link rel="stylesheet" href="home.css">
 <body>
 <div class="wrap">
-  <p><a class="button" href="index.html">← 곡 목록</a></p>
-  <h1>설정</h1>
-  <h2 id="language">언어</h2>
+  <p><a class="button" href="index.html" data-text="common.back"></a></p>
+  <h1 data-text="settings.title"></h1>
+  <h2 id="language" data-text="settings.language"></h2>
   <div class="card"><select id="locale" aria-labelledby="language"></select></div>
-  <h2 id="hand">손 크기</h2>
+  <h2 id="hand" data-text="hand.title"></h2>
   <div class="card">
     <select id="reach" aria-labelledby="hand"></select>
-    <p class="small soft last">한 손으로 편하게 잡히는 가장 넓은 폭을 고르세요. 난이도와 '조금 쉽게' 편곡이 여기에 맞춰져요.</p>
+    <p class="small soft last" data-text="hand.about"></p>
   </div>
-  <h2 id="arranger-title">편곡자 이름</h2>
+  <h2 id="arranger-title" data-text="settings.arranger"></h2>
   <div class="card">
     <input id="arranger" maxlength="150" aria-labelledby="arranger-title">
-    <p class="small soft last">악보의 편곡자 칸에 기본으로 들어가요. 곡마다 따로 바꿀 수도 있어요.</p>
+    <p class="small soft last" data-text="settings.arranger-about"></p>
   </div>
-  <h2>노래를 듣는 모델</h2>
+  <h2 data-text="model.title"></h2>
   <div class="card">
     <p class="first"><b id="model"></b></p>
-    <p class="small soft">노래나 밴드 곡을 넣을 때만 써요. 지워도 이미 분석한 곡은 그대로 열리고, 다음에 필요할 때 다시 물어보고 받아요.</p>
-    <div class="buttons"><button id="folder">모델 폴더 열기</button><button id="delete" disabled>모델 삭제하기</button></div>
+    <p class="small soft" data-text="model.about"></p>
+    <div class="buttons"><button id="folder" data-text="model.folder"></button><button id="delete" disabled data-text="model.delete"></button></div>
     <p class="small" id="done" role="status" hidden></p>
     <p class="bad" id="error" role="alert" hidden></p>
   </div>
 </div>
-<script src="text.js"></script>
-<script src="settings.js"></script>
+<script type="module" src="settings.js"></script>
 </html>

@@ -5,54 +5,52 @@
 <link rel="stylesheet" href="editor.css">
 <body>
 <header>
-  <a class="button" href="index.html">← 곡 목록</a>
-  <h1 id="name">악보를 여는 중…</h1>
+  <a class="button" href="index.html" data-text="common.back"></a>
+  <h1 id="name" data-text="editor.opening"></h1>
   <select id="arrangement"></select>
-  <button id="more" class="icon" title="더 보기" popovertarget="menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10h4v4H4zM10 10h4v4h-4zM16 10h4v4h-4z"/></svg></button>
-  <button id="undo" class="icon" title="실행 취소" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4v4h5a6 6 0 0 1 0 12H8v-2.4h6a3.6 3.6 0 0 0 0-7.2H9v4L3 9.200z"/></svg></button>
-  <button id="redo" class="icon" title="다시 실행" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4v4h-5a6 6 0 0 0 0 12h6v-2.4h-6a3.6 3.6 0 0 1 0-7.2h5v4l6-5.200z"/></svg></button>
-  <button id="pdf">PDF 저장</button>
+  <button id="more" class="icon" data-title="editor.more" popovertarget="menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10h4v4H4zM10 10h4v4h-4zM16 10h4v4h-4z"/></svg></button>
+  <button id="undo" class="icon" data-title="editor.undo" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4v4h5a6 6 0 0 1 0 12H8v-2.4h6a3.6 3.6 0 0 0 0-7.2H9v4L3 9.200z"/></svg></button>
+  <button id="redo" class="icon" data-title="editor.redo" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4v4h-5a6 6 0 0 0 0 12h6v-2.4h-6a3.6 3.6 0 0 1 0-7.2h5v4l6-5.200z"/></svg></button>
+  <button id="pdf" data-text="save.pdf"></button>
 </header>
 <nav id="map"></nav>
 <main id="score"></main>
 <aside>
   <div id="side"></div>
   <footer>
-    <button id="all" class="icon" title="처음부터 재생"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h3v14H5zM20 5v14L9 12z"/></svg></button>
+    <button id="all" class="icon" data-title="play.all"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h3v14H5zM20 5v14L9 12z"/></svg></button>
     <button id="play"></button>
-    <div id="compare"><button id="old">지금</button><button id="new">바꾸면</button></div>
+    <div id="compare"><button id="old" data-text="editor.now"></button><button id="new" data-text="editor.after"></button></div>
     <button id="apply" class="main"></button>
   </footer>
 </aside>
 <div id="menu" popover>
-  <button id="details">곡 정보</button>
-  <button id="rename">버전 이름 바꾸기</button>
-  <button id="copy">버전 복사</button>
-  <button id="delete">버전 삭제</button>
-  <button id="musicxml">MusicXML 저장</button>
+  <button id="details" data-text="credits.title"></button>
+  <button id="rename" data-text="version.rename"></button>
+  <button id="copy" data-text="version.copy"></button>
+  <button id="delete" data-text="version.delete"></button>
+  <button id="musicxml" data-text="save.musicxml"></button>
 </div>
-<div id="toast" role="status"><span></span><button hidden>실행 취소</button></div>
+<div id="toast" role="status"><span></span><button hidden data-text="editor.undo"></button></div>
 <dialog id="credits" aria-labelledby="credits-title">
   <form method="dialog">
-    <h2 id="credits-title">곡 정보</h2>
-    <label class="field"><span>곡명</span><input id="title" required maxlength="150"></label>
-    <label class="field"><span>작곡자</span><input id="composer" maxlength="150"></label>
-    <label class="field"><span>편곡자</span><input id="arranger" maxlength="150"></label>
-    <p class="note">악보 첫 장과 저장한 파일에 들어가요. 비워 두면 안 써요.</p>
-    <div class="buttons"><button type="button">취소</button><button class="main" value="save">저장</button></div>
+    <h2 id="credits-title" data-text="credits.title"></h2>
+    <label class="field"><span data-text="credits.song"></span><input id="title" required maxlength="150"></label>
+    <label class="field"><span data-text="credits.composer"></span><input id="composer" maxlength="150"></label>
+    <label class="field"><span data-text="credits.arranger"></span><input id="arranger" maxlength="150"></label>
+    <p class="note" data-text="credits.about"></p>
+    <div class="buttons"><button type="button" data-text="common.cancel"></button><button class="main" value="save" data-text="common.save"></button></div>
   </form>
 </dialog>
 <dialog id="naming" aria-labelledby="naming-title">
   <form method="dialog">
-    <h2 id="naming-title">버전 이름</h2>
+    <h2 id="naming-title" data-text="version.name"></h2>
     <label class="field"><input id="called" aria-labelledby="naming-title" maxlength="60"></label>
-    <p class="note">비워 두면 자동으로 붙인 이름을 써요.</p>
-    <div class="buttons"><button type="button">취소</button><button class="main" value="save">저장</button></div>
+    <p class="note" data-text="version.name-about"></p>
+    <div class="buttons"><button type="button" data-text="common.cancel"></button><button class="main" value="save" data-text="common.save"></button></div>
   </form>
 </dialog>
 <audio id="player"></audio>
 <script src="verovio-toolkit-wasm.js"></script>
-<script src="text.js"></script>
-<script src="engrave.js"></script>
-<script src="editor.js"></script>
+<script type="module" src="editor.js"></script>
 </html>

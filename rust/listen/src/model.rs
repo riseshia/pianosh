@@ -32,13 +32,17 @@ pub struct Network<'a> {
     device: Device,
 }
 
-fn words(error: impl std::fmt::Display) -> String {
-    format!("분석 모델을 쓰지 못했어요: {error}")
+fn words(error: impl std::fmt::Display) -> scoregen_core::message::Message {
+    scoregen_core::message::Message::with("error.use-model", error)
 }
 
 impl Models {
     /// There can be one in a process. Without `graphics` everything runs on the processor.
-    pub fn new(library: &std::path::Path, folders: Vec<std::path::PathBuf>, graphics: bool) -> Result<Self, String> {
+    pub fn new(
+        library: &std::path::Path,
+        folders: Vec<std::path::PathBuf>,
+        graphics: bool,
+    ) -> Result<Self, scoregen_core::message::Message> {
         let environment = ort::init_from(library)
             .map_err(words)?
             .with_telemetry(false)
@@ -56,7 +60,7 @@ impl Models {
         paths.find(|p| p.exists()).unwrap_or_else(|| name.into())
     }
 
-    pub fn open(&self, name: &str, device: Device) -> Result<Network<'_>, String> {
+    pub fn open(&self, name: &str, device: Device) -> Result<Network<'_>, scoregen_core::message::Message> {
         let path = self.path(name);
         // Not every card can run every network, and the processor always can.
         let on_card =
@@ -74,9 +78,9 @@ impl Models {
     }
 
     /// For large networks that are written for a card and slow elsewhere.
-    pub fn only_on_card(&self, name: &str) -> Result<Network<'_>, String> {
+    pub fn only_on_card(&self, name: &str) -> Result<Network<'_>, scoregen_core::message::Message> {
         if !self.graphics {
-            return Err("그래픽 카드를 쓰지 않아요.".to_string());
+            return Err("error.no-card".into());
         }
         Ok(Network {
             session: self.on_graphics_card(&self.path(name), Operations::Single)?,
@@ -86,7 +90,7 @@ impl Models {
         })
     }
 
-    fn on_processor(&self, path: &std::path::Path) -> Result<ort::session::Session, String> {
+    fn on_processor(&self, path: &std::path::Path) -> Result<ort::session::Session, scoregen_core::message::Message> {
         let mut builder = ort::session::Session::builder(&self.environment).map_err(words)?;
         builder.commit_from_file(path).map_err(words)
     }
@@ -95,7 +99,7 @@ impl Models {
         &self,
         path: &std::path::Path,
         operations: Operations,
-    ) -> Result<ort::session::Session, String> {
+    ) -> Result<ort::session::Session, scoregen_core::message::Message> {
         #[cfg(windows)]
         let provider = ort::ep::DirectML::default()
             .with_performance_preference(ort::ep::directml::PerformancePreference::HighPerformance)
@@ -122,13 +126,15 @@ impl Models {
 pub fn tensor<T: ort::value::PrimitiveTensorElementType + std::fmt::Debug + Clone + 'static>(
     shape: &[usize],
     values: Vec<T>,
-) -> Result<ort::value::DynValue, String> {
+) -> Result<ort::value::DynValue, scoregen_core::message::Message> {
     Ok(ort::value::Tensor::from_array((shape.to_vec(), values))
         .map_err(words)?
         .into_dyn())
 }
 
-pub fn values<T: ort::value::PrimitiveTensorElementType>(value: &ort::value::DynValue) -> Result<&[T], String> {
+pub fn values<T: ort::value::PrimitiveTensorElementType>(
+    value: &ort::value::DynValue,
+) -> Result<&[T], scoregen_core::message::Message> {
     value.try_extract_tensor::<T>().map(|(_, values)| values).map_err(words)
 }
 
@@ -141,7 +147,7 @@ impl Network<'_> {
     pub fn run<const N: usize>(
         &mut self,
         inputs: [&ort::value::DynValue; N],
-    ) -> Result<Vec<ort::value::DynValue>, String> {
+    ) -> Result<Vec<ort::value::DynValue>, scoregen_core::message::Message> {
         let result = self.attempt(inputs);
         let (Err(_), Device::Graphics, Some(spare)) = (&result, self.device, &self.spare) else {
             return result;
@@ -155,7 +161,7 @@ impl Network<'_> {
     fn attempt<const N: usize>(
         &mut self,
         inputs: [&ort::value::DynValue; N],
-    ) -> Result<Vec<ort::value::DynValue>, String> {
+    ) -> Result<Vec<ort::value::DynValue>, scoregen_core::message::Message> {
         let outputs = self
             .session
             .run(inputs.map(ort::session::SessionInputValue::from))
@@ -180,9 +186,9 @@ impl Loop {
         name: &str,
         constant: (&str, &ort::value::DynValue),
         first: (&str, &ort::value::DynValue),
-    ) -> Result<Self, String> {
+    ) -> Result<Self, scoregen_core::message::Message> {
         if !cfg!(windows) || !models.graphics {
-            return Err("그래픽 카드를 쓰지 않아요.".to_string());
+            return Err("error.no-card".into());
         }
         let session = models.on_graphics_card(&models.path(name), Operations::Joined)?;
         let mut binding = session.create_binding().map_err(words)?;
@@ -208,7 +214,7 @@ impl Loop {
         answer: &str,
         (kept, next): (&str, &str),
         take: impl FnOnce(&[f32]) -> T,
-    ) -> Result<T, String> {
+    ) -> Result<T, scoregen_core::message::Message> {
         for (name, value) in inputs {
             self.binding.bind_input(*name, value).map_err(words)?;
         }
@@ -219,7 +225,7 @@ impl Loop {
             .map_err(words)?;
         let mut outputs = self.session.run_binding(&self.binding).map_err(words)?;
         let found = take(outputs[answer].try_extract_tensor::<f32>().map_err(words)?.1);
-        let state = outputs.remove(kept).ok_or("분석 모델의 답이 비어 있어요.")?;
+        let state = outputs.remove(kept).ok_or("error.no-answer")?;
         drop(outputs);
         self.binding.bind_input(next, &state).map_err(words)?;
         Ok(found)

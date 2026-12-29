@@ -25,7 +25,7 @@ pub enum Kind {
 pub fn transcribe(
     models: &model::Models,
     sound: &audio::Sound,
-) -> Result<scoregen_core::quantize::Transcription, String> {
+) -> Result<scoregen_core::quantize::Transcription, scoregen_core::message::Message> {
     let evidence = beats::listen(models, sound)?;
     Ok(scoregen_core::quantize::Transcription {
         notes: piano::listen(models, sound)?,
@@ -39,10 +39,10 @@ pub fn lead(
     models: &model::Models,
     sound: &audio::Sound,
     report: impl FnMut(f64),
-) -> Result<scoregen_core::lead::Lead<f32>, String> {
+) -> Result<scoregen_core::lead::Lead<f32>, scoregen_core::message::Message> {
     let sheet = song::listen(models, sound, report)?;
     if sheet.beats.len() < 2 {
-        return Err("박자를 찾지 못한 곡이에요.".to_string());
+        return Err("error.no-beat".into());
     }
     let mut separator = instruments::Separator::new(models)?;
     let [left, right] = separator

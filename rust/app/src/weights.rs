@@ -27,13 +27,13 @@ const PIECE: usize = 1 << 20;
 /// Lies beside the files, so that whoever deletes them is asked again.
 const AGREEMENT: &str = "agreed";
 
-fn prepare(folder: &std::path::Path) -> Result<(), String> {
-    std::fs::create_dir_all(folder).map_err(|e| format!("모델을 둘 폴더를 만들지 못했어요: {e}"))
+fn prepare(folder: &std::path::Path) -> Result<(), scoregen_core::message::Message> {
+    std::fs::create_dir_all(folder).map_err(|e| scoregen_core::message::Message::with("error.model-folder", e))
 }
 
-pub fn agree(folder: &std::path::Path) -> Result<(), String> {
+pub fn agree(folder: &std::path::Path) -> Result<(), scoregen_core::message::Message> {
     prepare(folder)?;
-    std::fs::write(folder.join(AGREEMENT), "").map_err(|e| format!("저장하지 못했어요: {e}"))
+    std::fs::write(folder.join(AGREEMENT), "").map_err(|e| scoregen_core::message::Message::with("error.save", e))
 }
 
 pub fn agreed(folder: &std::path::Path) -> bool {
@@ -44,7 +44,7 @@ pub fn missing(folder: &std::path::Path) -> bool {
     FILES.iter().any(|f| !folder.join(f.name).exists())
 }
 
-pub fn folder(folder: &std::path::Path) -> Result<&std::path::Path, String> {
+pub fn folder(folder: &std::path::Path) -> Result<&std::path::Path, scoregen_core::message::Message> {
     prepare(folder).map(|()| folder)
 }
 
@@ -62,13 +62,15 @@ pub fn bytes(folder: &std::path::Path) -> u64 {
 }
 
 /// Also takes back the agreement.
-pub fn delete(folder: &std::path::Path) -> Result<(), String> {
+pub fn delete(folder: &std::path::Path) -> Result<(), scoregen_core::message::Message> {
     let files = FILES
         .iter()
         .flat_map(|f| [folder.join(f.name), partial(folder, f.name)]);
     for path in files.chain([folder.join(AGREEMENT)]) {
         match std::fs::remove_file(path) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(format!("지우지 못했어요: {e}")),
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                return Err(scoregen_core::message::Message::with("error.delete", e));
+            }
             _ => {}
         }
     }
@@ -76,7 +78,7 @@ pub fn delete(folder: &std::path::Path) -> Result<(), String> {
 }
 
 /// `report` gets the share that is there.
-pub fn fetch(folder: &std::path::Path, mut report: impl FnMut(f64)) -> Result<(), String> {
+pub fn fetch(folder: &std::path::Path, mut report: impl FnMut(f64)) -> Result<(), scoregen_core::message::Message> {
     prepare(folder)?;
     let all: u64 = FILES.iter().map(|f| f.bytes).sum();
     let mut before = 0;
@@ -90,12 +92,17 @@ pub fn fetch(folder: &std::path::Path, mut report: impl FnMut(f64)) -> Result<()
 }
 
 impl File {
-    fn fetch(&self, folder: &std::path::Path, mut report: impl FnMut(u64)) -> Result<(), String> {
+    fn fetch(
+        &self,
+        folder: &std::path::Path,
+        mut report: impl FnMut(u64),
+    ) -> Result<(), scoregen_core::message::Message> {
         use sha2::Digest;
         use std::io::{Read, Write};
 
-        let failed = |e: String| format!("분석 모델을 받지 못했어요. 인터넷 연결을 확인하고 다시 시도해 주세요. ({e})");
-        let unwritable = |e: std::io::Error| format!("분석 모델을 저장하지 못했어요: {e}");
+        let failed = |e: String| scoregen_core::message::Message::with("error.download", e);
+        let broken = |reason: &'static str| scoregen_core::message::Message::because("error.download", reason.into());
+        let unwritable = |e: std::io::Error| scoregen_core::message::Message::with("error.save-model", e);
         // Kept when the download breaks off, to go on from there the next time.
         let partial = partial(folder, self.name);
         let mut hash = sha2::Sha256::new();
@@ -145,12 +152,12 @@ impl File {
             }
         }
         if done < self.bytes {
-            return Err(failed("도중에 끊겼어요".to_string()));
+            return Err(broken("error.download-broken"));
         }
         let found: String = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
         if found != self.sha256 {
             let _ = std::fs::remove_file(&partial);
-            return Err(failed("받은 파일이 원본과 달라요".to_string()));
+            return Err(broken("error.download-different"));
         }
         std::fs::rename(&partial, folder.join(self.name)).map_err(unwritable)
     }

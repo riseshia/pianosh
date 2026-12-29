@@ -6,10 +6,10 @@ pub enum Figure {
     Repeat,
 }
 pub const FIGURES: [(&str, Figure); 4] = [
-    ("번갈아 치는 두 음, 아래만", Figure::Lower),
-    ("번갈아 치는 두 음, 위만", Figure::Upper),
-    ("번갈아 치는 두 음을 같이, 한 박에 한 번", Figure::Together),
-    ("반복되는 화음을 한 박에 한 번", Figure::Repeat),
+    ("figure.lower", Figure::Lower),
+    ("figure.upper", Figure::Upper),
+    ("figure.struck-together", Figure::Together),
+    ("figure.repeated", Figure::Repeat),
 ];
 
 impl Figure {

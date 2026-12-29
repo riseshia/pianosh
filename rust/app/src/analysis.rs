@@ -14,25 +14,19 @@ pub struct Listener {
     shipped: std::path::PathBuf,
     /// Where the rest is downloaded to.
     fetched: std::path::PathBuf,
-    models: std::sync::OnceLock<Result<scoregen_listen::model::Models, String>>,
+    models: std::sync::OnceLock<Result<scoregen_listen::model::Models, scoregen_core::message::Message>>,
 }
 
 /// Why an analysis did not come to an end.
 pub enum Halt {
     /// The user has to agree to the download first.
     Unagreed,
-    Failed(String),
+    Failed(scoregen_core::message::Message),
 }
 
-impl From<String> for Halt {
-    fn from(error: String) -> Self {
-        Self::Failed(error)
-    }
-}
-
-impl From<&str> for Halt {
-    fn from(error: &str) -> Self {
-        Self::Failed(error.to_string())
+impl<T: Into<scoregen_core::message::Message>> From<T> for Halt {
+    fn from(error: T) -> Self {
+        Self::Failed(error.into())
     }
 }
 
@@ -107,7 +101,7 @@ impl Listener {
     }
 
     /// Where the downloaded model is or will be.
-    pub fn folder(&self) -> Result<&std::path::Path, String> {
+    pub fn folder(&self) -> Result<&std::path::Path, scoregen_core::message::Message> {
         crate::weights::folder(&self.fetched)
     }
 
@@ -115,11 +109,11 @@ impl Listener {
         crate::weights::bytes(&self.fetched)
     }
 
-    pub fn delete(&self) -> Result<(), String> {
+    pub fn delete(&self) -> Result<(), scoregen_core::message::Message> {
         crate::weights::delete(&self.fetched)
     }
 
-    pub fn agree(&self) -> Result<(), String> {
+    pub fn agree(&self) -> Result<(), scoregen_core::message::Message> {
         crate::weights::agree(&self.fetched)
     }
 
@@ -127,7 +121,7 @@ impl Listener {
         crate::weights::agreed(&self.fetched)
     }
 
-    fn models(&self) -> Result<&scoregen_listen::model::Models, String> {
+    fn models(&self) -> Result<&scoregen_listen::model::Models, scoregen_core::message::Message> {
         let folders = vec![self.shipped.clone(), self.fetched.clone()];
         let open = || scoregen_listen::model::Models::new(&self.shipped.join(RUNTIME), folders, true);
         self.models.get_or_init(open).as_ref().map_err(Clone::clone)
@@ -136,48 +130,55 @@ impl Listener {
     fn lead(
         &self,
         sound: &scoregen_listen::audio::Sound,
-        report: &impl Fn(&str),
+        report: &impl Fn(scoregen_core::message::Message),
     ) -> Result<scoregen_core::lead::Lead<f32>, Halt> {
         if self.incomplete() && !self.agreed() {
             return Err(Halt::Unagreed);
         }
         crate::weights::fetch(&self.fetched, |share| {
-            report(&format!(
-                "노래를 듣는 모델을 받는 중 {:.0}% (2.8GB, 처음 한 번만)",
-                share * 100.0
+            report(scoregen_core::message::Message::with(
+                "step.download",
+                format!("{:.0}", share * 100.0),
             ));
         })?;
         for graph in song_graphs() {
             // A graph finds its weights only in its own folder. Copied each time, for the app may have been updated.
             std::fs::copy(self.shipped.join("song").join(&graph), self.fetched.join(&graph))
-                .map_err(|e| format!("분석 모델을 준비하지 못했어요: {e}"))?;
+                .map_err(|e| scoregen_core::message::Message::with("error.prepare-model", e))?;
         }
-        report("원곡에서 멜로디와 화음을 뽑는 중");
+        report("step.listening".into());
         let lead = scoregen_listen::lead(self.models()?, sound, |share| {
-            report(&format!("원곡에서 멜로디와 화음을 뽑는 중 {:.0}%", share * 100.0));
+            report(scoregen_core::message::Message::with(
+                "step.listening-share",
+                format!("{:.0}", share * 100.0),
+            ));
         })?;
         Ok(lead)
     }
 
-    /// `report` is told, in words for the user, what is being worked on.
-    pub fn analyse(&self, request: &Request, report: impl Fn(&str)) -> Result<Analysis, Halt> {
+    /// `report` is told what is being worked on.
+    pub fn analyse(
+        &self,
+        request: &Request,
+        report: impl Fn(scoregen_core::message::Message),
+    ) -> Result<Analysis, Halt> {
         let sound = || scoregen_listen::audio::read(request.audio);
         let kind = match request.kind {
             Some(kind) => kind,
             None => {
-                report("피아노곡인지 밴드곡인지 알아보는 중");
+                report("step.kind".into());
                 let mut separator = scoregen_listen::instruments::Separator::new(self.models()?)?;
                 scoregen_listen::instruments::kind(&mut separator, &scoregen_listen::instruments::ready(&sound()?))?
             }
         };
         let title = request.audio.file_stem().unwrap_or_default().to_string_lossy();
-        let shapeless = "박자를 찾지 못한 곡이에요.";
+        let shapeless = "error.no-beat";
         if kind == scoregen_listen::Kind::Piano {
             let heard = once(&request.audio.with_file_name("heard-piano.json"), || {
-                report("피아노 소리를 받아 적는 중");
+                report("step.transcribing".into());
                 Ok(scoregen_listen::transcribe(self.models()?, &sound()?)?)
             })?;
-            report("박자와 마디를 맞추는 중");
+            report("step.bars".into());
             return Ok(Analysis {
                 kind: name(kind).to_string(),
                 full: scoregen_core::build::from_transcription(&title, &heard).ok_or(shapeless)?,
@@ -187,7 +188,7 @@ impl Listener {
         let mut lead = once(&request.audio.with_file_name("heard-song.json"), || {
             self.lead(&sound()?, &report)
         })?;
-        report("피아노곡으로 편곡하는 중");
+        report("step.arranging".into());
         if !request.vocal {
             lead.vocal.clear();
         }
@@ -201,7 +202,8 @@ impl Listener {
     }
 }
 
-pub fn read(path: &std::path::Path) -> Result<Analysis, String> {
-    let text = std::fs::read_to_string(path).map_err(|e| format!("분석 결과를 읽지 못했어요: {e}"))?;
-    serde_json::from_str(&text).map_err(|e| format!("분석 결과를 읽지 못했어요: {e}"))
+pub fn read(path: &std::path::Path) -> Result<Analysis, scoregen_core::message::Message> {
+    let text =
+        std::fs::read_to_string(path).map_err(|e| scoregen_core::message::Message::with("error.read-analysis", e))?;
+    serde_json::from_str(&text).map_err(|e| scoregen_core::message::Message::with("error.read-analysis", e))
 }

@@ -25,13 +25,13 @@ enum Status {
     Ready,
     Waiting,
     Working {
-        step: String,
+        step: scoregen_core::message::Message,
         since: u64,
     },
     /// Until the user agrees to the download.
     Unagreed,
     Failed {
-        error: String,
+        error: scoregen_core::message::Message,
     },
 }
 
@@ -107,8 +107,8 @@ pub struct Library {
 
 /// How far the player's hand reaches.
 const HAND: &str = "hand.json";
-const GONE: &str = "목록에 없는 곡이에요.";
-const BUSY: &str = "분석이 끝난 다음에 할 수 있어요.";
+const GONE: &str = "error.no-such-song";
+const BUSY: &str = "error.busy";
 
 fn now() -> u64 {
     std::time::SystemTime::now()
@@ -121,22 +121,26 @@ fn lock<T>(mutex: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 }
 
 /// Replace a file in one step, so that a crash cannot leave half of it.
-pub fn write(path: &std::path::Path, value: &impl serde::Serialize) -> Result<(), String> {
-    let text = serde_json::to_string(value).map_err(|e| e.to_string())?;
+pub fn write(path: &std::path::Path, value: &impl serde::Serialize) -> Result<(), scoregen_core::message::Message> {
+    let text = serde_json::to_string(value).map_err(|e| scoregen_core::message::Message::with("error.other", e))?;
     let half = path.with_extension("part");
     std::fs::write(&half, text)
         .and_then(|()| std::fs::rename(&half, path))
-        .map_err(|e| format!("저장하지 못했어요: {e}"))
+        .map_err(|e| scoregen_core::message::Message::with("error.save", e))
 }
 
 impl Library {
     pub fn open(
         folder: std::path::PathBuf,
         listener: crate::analysis::Listener,
-    ) -> Result<std::sync::Arc<Self>, String> {
-        std::fs::create_dir_all(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+    ) -> Result<std::sync::Arc<Self>, scoregen_core::message::Message> {
+        std::fs::create_dir_all(&folder)
+            .map_err(|e| scoregen_core::message::Message::with("error.other", format!("{}: {e}", folder.display())))?;
         let mut songs = std::collections::HashMap::new();
-        for item in std::fs::read_dir(&folder).map_err(|e| e.to_string())?.flatten() {
+        for item in std::fs::read_dir(&folder)
+            .map_err(|e| scoregen_core::message::Message::with("error.other", e))?
+            .flatten()
+        {
             let text = std::fs::read_to_string(item.path().join("song.json")).unwrap_or_default();
             if let Ok(entry) = serde_json::from_str::<Entry>(&text) {
                 let status = if entry.ready { Status::Ready } else { Status::Waiting };
@@ -182,21 +186,21 @@ impl Library {
         }
     }
 
-    pub fn model_folder(&self) -> Result<&std::path::Path, String> {
+    pub fn model_folder(&self) -> Result<&std::path::Path, scoregen_core::message::Message> {
         self.listener.folder()
     }
 
-    pub fn delete_model(&self) -> Result<(), String> {
+    pub fn delete_model(&self) -> Result<(), scoregen_core::message::Message> {
         // Held to the end, so that no analysis begins in the meantime.
         let songs = lock(&self.songs);
         if songs.values().any(|s| matches!(s.status, Status::Working { .. })) {
-            return Err(BUSY.to_string());
+            return Err(BUSY.into());
         }
         self.listener.delete()
     }
 
     /// Lets the download begin, and goes on with the songs that need it.
-    pub fn agree(&self) -> Result<(), String> {
+    pub fn agree(&self) -> Result<(), scoregen_core::message::Message> {
         self.listener.agree()?;
         let songs = lock(&self.songs);
         let held = songs.iter().filter(|(_, s)| matches!(s.status, Status::Unagreed));
@@ -225,13 +229,13 @@ impl Library {
         all.into_iter().map(listed).collect()
     }
 
-    pub fn add(&self, source: &std::path::Path, vocal: bool) -> Result<(), String> {
+    pub fn add(&self, source: &std::path::Path, vocal: bool) -> Result<(), scoregen_core::message::Message> {
         let extension = source
             .extension()
             .map(|e| e.to_string_lossy().to_lowercase())
             .unwrap_or_default();
         if !["mp3", "wav", "flac", "m4a", "ogg"].contains(&extension.as_str()) {
-            return Err("mp3, wav, flac, m4a, ogg 파일만 넣을 수 있어요.".to_string());
+            return Err("error.file-type".into());
         }
         let title = source
             .file_stem()
@@ -240,7 +244,7 @@ impl Library {
         let audio = format!("audio.{extension}");
         let id = self.new_folder()?;
         std::fs::copy(source, self.folder.join(&id).join(&audio))
-            .map_err(|e| format!("파일을 가져오지 못했어요: {e}"))?;
+            .map_err(|e| scoregen_core::message::Message::with("error.import", e))?;
         let entry = Entry {
             title,
             composer: String::new(),
@@ -264,7 +268,7 @@ impl Library {
         Ok(())
     }
 
-    fn new_folder(&self) -> Result<String, String> {
+    fn new_folder(&self) -> Result<String, scoregen_core::message::Message> {
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_nanos());
@@ -273,10 +277,10 @@ impl Library {
             match std::fs::create_dir(self.folder.join(&id)) {
                 Ok(()) => return Ok(id),
                 Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
-                Err(e) => return Err(format!("저장할 폴더를 만들지 못했어요: {e}")),
+                Err(e) => return Err(scoregen_core::message::Message::with("error.new-folder-detail", e)),
             }
         }
-        Err("저장할 폴더를 만들지 못했어요.".to_string())
+        Err("error.new-folder".into())
     }
 
     fn enqueue(&self, id: &str) {
@@ -289,15 +293,15 @@ impl Library {
 
     /// Analyse again, as another kind or with or without the singer. Choices made so far belong to a score that will no
     /// longer exist.
-    pub fn analyse_as(&self, id: &str, kind: &str, vocal: bool) -> Result<(), String> {
+    pub fn analyse_as(&self, id: &str, kind: &str, vocal: bool) -> Result<(), scoregen_core::message::Message> {
         if crate::analysis::kind(kind).is_none() {
-            return Err("알 수 없는 종류예요.".to_string());
+            return Err("error.no-such-kind".into());
         }
         {
             let mut songs = lock(&self.songs);
             let song = songs.get_mut(id).ok_or(GONE)?;
             if !matches!(song.status, Status::Ready | Status::Failed { .. } | Status::Unagreed) {
-                return Err(BUSY.to_string());
+                return Err(BUSY.into());
             }
             let entry = Entry {
                 kind: Some(kind.to_string()),
@@ -323,12 +327,12 @@ impl Library {
         title: String,
         composer: String,
         arranger: Option<String>,
-    ) -> Result<(), String> {
+    ) -> Result<(), scoregen_core::message::Message> {
         let mut songs = lock(&self.songs);
         let song = songs.get_mut(id).ok_or(GONE)?;
         // An analysis writes the entry when it ends.
         if !matches!(song.status, Status::Ready) {
-            return Err(BUSY.to_string());
+            return Err(BUSY.into());
         }
         let entry = Entry {
             title,
@@ -342,25 +346,26 @@ impl Library {
         Ok(())
     }
 
-    pub fn retry(&self, id: &str) -> Result<(), String> {
+    pub fn retry(&self, id: &str) -> Result<(), scoregen_core::message::Message> {
         if !lock(&self.songs)
             .get(id)
             .is_some_and(|s| matches!(s.status, Status::Failed { .. }))
         {
-            return Err(BUSY.to_string());
+            return Err(BUSY.into());
         }
         self.enqueue(id);
         Ok(())
     }
 
-    pub fn remove(&self, id: &str) -> Result<(), String> {
+    pub fn remove(&self, id: &str) -> Result<(), scoregen_core::message::Message> {
         let mut songs = lock(&self.songs);
         match songs.get(id).ok_or(GONE)?.status {
-            Status::Working { .. } => return Err(BUSY.to_string()),
+            Status::Working { .. } => return Err(BUSY.into()),
             _ => songs.remove(id),
         };
         self.forget(id);
-        std::fs::remove_dir_all(self.folder.join(id)).map_err(|e| format!("지우지 못했어요: {e}"))
+        std::fs::remove_dir_all(self.folder.join(id))
+            .map_err(|e| scoregen_core::message::Message::with("error.delete", e))
     }
 
     fn forget(&self, id: &str) {
@@ -373,19 +378,19 @@ impl Library {
             // It may have been removed while it was waiting.
             let Some(song) = songs.get_mut(id) else { return };
             song.status = Status::Working {
-                step: "준비하는 중".to_string(),
+                step: "step.preparing".into(),
                 since: now(),
             };
             song.entry.clone()
         };
         let folder = self.folder.join(id);
-        let report = |now: &str| {
+        let report = |now: scoregen_core::message::Message| {
             if let Some(Song {
                 status: Status::Working { step, .. },
                 ..
             }) = lock(&self.songs).get_mut(id)
             {
-                *step = now.to_string();
+                *step = now;
             }
         };
         let request = crate::analysis::Request {
@@ -428,7 +433,7 @@ impl Library {
     }
 
     /// Songs are opened anew for the new hand.
-    pub fn set_reach(&self, reach: scoregen_core::hand::Reach) -> Result<(), String> {
+    pub fn set_reach(&self, reach: scoregen_core::hand::Reach) -> Result<(), scoregen_core::message::Message> {
         write(&self.folder.join(HAND), &reach)?;
         *lock(&self.reach) = reach;
         lock(&self.sessions).clear();
@@ -440,8 +445,8 @@ impl Library {
         &self,
         id: &str,
         version: crate::library::Version,
-        work: impl FnOnce(&mut scoregen_core::session::Session) -> Result<T, String>,
-    ) -> Result<T, String> {
+        work: impl FnOnce(&mut scoregen_core::session::Session) -> Result<T, scoregen_core::message::Message>,
+    ) -> Result<T, scoregen_core::message::Message> {
         let key = (id.to_string(), version);
         let known = lock(&self.sessions).get(&key).cloned();
         let session = match known {
@@ -452,7 +457,7 @@ impl Library {
                         entry,
                         status: Status::Ready,
                     }) => entry.title.clone(),
-                    _ => return Err(GONE.to_string()),
+                    _ => return Err(GONE.into()),
                 };
                 let found = crate::analysis::read(&self.folder.join(id).join("analysis.json"))?;
                 let mut song = match version {
@@ -484,8 +489,8 @@ impl Library {
         &self,
         id: &str,
         version: crate::library::Version,
-        work: impl FnOnce(&mut scoregen_core::session::Session) -> Result<(), String>,
-    ) -> Result<Opened, String> {
+        work: impl FnOnce(&mut scoregen_core::session::Session) -> Result<(), scoregen_core::message::Message>,
+    ) -> Result<Opened, scoregen_core::message::Message> {
         let taken = self.saved(id, version.other()).map_or(0, |s| s.highest_number());
         self.with(id, version, |session| {
             session.number_after(taken);

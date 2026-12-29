@@ -64,14 +64,14 @@ impl Sound {
     }
 }
 
-pub fn read(path: &std::path::Path) -> Result<Sound, String> {
-    let file = std::fs::File::open(path).map_err(|e| format!("파일을 열지 못했어요: {e}"))?;
+pub fn read(path: &std::path::Path) -> Result<Sound, scoregen_core::message::Message> {
+    let file = std::fs::File::open(path).map_err(|e| scoregen_core::message::Message::with("error.open-file", e))?;
     let stream = symphonia::core::io::MediaSourceStream::new(Box::new(file), Default::default());
     let mut hint = symphonia::core::formats::probe::Hint::new();
     if let Some(extension) = path.extension().and_then(|e| e.to_str()) {
         hint.with_extension(extension);
     }
-    let unreadable = |e: symphonia::core::errors::Error| format!("읽을 수 없는 음원이에요: {e}");
+    let unreadable = |e: symphonia::core::errors::Error| scoregen_core::message::Message::with("error.read-sound", e);
     let mut probe =
         symphonia::core::formats::probe::Probe::new_with_options(&symphonia::core::formats::probe::ProbeOptions {
             max_probe_depth: DEEPEST_START,
@@ -83,13 +83,13 @@ pub fn read(path: &std::path::Path) -> Result<Sound, String> {
         .map_err(unreadable)?;
     let track = format
         .default_track(symphonia::core::formats::TrackType::Audio)
-        .ok_or("소리가 들어 있지 않은 파일이에요.")?;
+        .ok_or("error.no-sound")?;
     let id = track.id;
     let parameters = track
         .codec_params
         .as_ref()
         .and_then(|p| p.audio())
-        .ok_or("알 수 없는 형식의 음원이에요.")?;
+        .ok_or("error.unknown-format")?;
     let mut decoder = symphonia::default::get_codecs()
         .make_audio_decoder(parameters, &Default::default())
         .map_err(unreadable)?;
@@ -120,7 +120,7 @@ pub fn read(path: &std::path::Path) -> Result<Sound, String> {
         }
     }
     if sound.channels.first().is_none_or(|c| c.len() < sound.rate as usize) {
-        return Err("너무 짧거나 소리가 없는 파일이에요.".to_string());
+        return Err("error.too-short".into());
     }
     Ok(sound)
 }

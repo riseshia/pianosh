@@ -1,6 +1,6 @@
 //! Prints what each part hears: hear <library> <models> <audio> <piano|beats|kind|parts|onsets|resampled|song> [cpu]
 
-fn main() -> Result<(), String> {
+fn main() -> Result<(), scoregen_core::message::Message> {
     let arguments: Vec<_> = std::env::args().collect();
     let models = scoregen_listen::model::Models::new(
         arguments[1].as_ref(),

@@ -5,7 +5,7 @@ static MUSIC_FONT: &[u8] = include_bytes!("../assets/Leipzig.ttf");
 /// A4 in points.
 const PAGE: (f32, f32) = (595.28, 841.89);
 
-pub fn from_pages(pages: &[String], title: &str, author: &str) -> Result<Vec<u8>, String> {
+pub fn from_pages(pages: &[String], title: &str, author: &str) -> Result<Vec<u8>, scoregen_core::message::Message> {
     let mut options = svg2pdf::usvg::Options::default();
     let fonts = options.fontdb_mut();
     fonts.load_system_fonts();
@@ -15,13 +15,13 @@ pub fn from_pages(pages: &[String], title: &str, author: &str) -> Result<Vec<u8>
     let mut pdf = pdf_writer::Pdf::new();
     let mut ids = vec![];
     for page in pages {
-        let drawing =
-            svg2pdf::usvg::Tree::from_str(page, &options).map_err(|e| format!("악보를 그리지 못했어요: {e}"))?;
+        let drawing = svg2pdf::usvg::Tree::from_str(page, &options)
+            .map_err(|e| scoregen_core::message::Message::with("error.draw-detail", e))?;
         let (chunk, drawn) = svg2pdf::to_chunk(&drawing, svg2pdf::ConversionOptions::default())
-            .map_err(|e| format!("PDF를 만들지 못했어요: {e}"))?;
+            .map_err(|e| scoregen_core::message::Message::with("error.pdf-detail", e))?;
         let mut numbers = std::collections::HashMap::new();
         let chunk = chunk.renumber(|old| *numbers.entry(old).or_insert_with(|| next.bump()));
-        let drawn = *numbers.get(&drawn).ok_or("PDF를 만들지 못했어요.")?;
+        let drawn = *numbers.get(&drawn).ok_or("error.pdf")?;
         let (id, content) = (next.bump(), next.bump());
         let mut entry = pdf.page(id);
         entry
@@ -47,7 +47,7 @@ pub fn from_pages(pages: &[String], title: &str, author: &str) -> Result<Vec<u8>
     info.creator(pdf_writer::TextStr("scoregen"));
     drop(info);
     pdf.catalog(catalog).pages(tree);
-    let count = i32::try_from(ids.len()).map_err(|e| e.to_string())?;
+    let count = i32::try_from(ids.len()).map_err(|e| scoregen_core::message::Message::with("error.other", e))?;
     pdf.pages(tree).kids(ids).count(count);
     Ok(pdf.finish())
 }

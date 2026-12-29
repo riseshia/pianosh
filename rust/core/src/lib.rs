@@ -14,6 +14,7 @@ pub mod key;
 pub mod layout;
 pub mod lead;
 pub mod lighten;
+pub mod message;
 pub mod note;
 pub mod pedal;
 pub mod phrases;

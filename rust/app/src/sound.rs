@@ -11,11 +11,12 @@ struct Event {
 }
 
 /// Sixteen bits, two channels, as a WAV file.
-pub fn wav(notes: &[scoregen_core::sound::Sounding]) -> Result<Vec<u8>, String> {
-    let font = rustysynth::SoundFont::new(&mut std::io::Cursor::new(PIANO)).map_err(|e| format!("{e:?}"))?;
+pub fn wav(notes: &[scoregen_core::sound::Sounding]) -> Result<Vec<u8>, scoregen_core::message::Message> {
+    let font = rustysynth::SoundFont::new(&mut std::io::Cursor::new(PIANO))
+        .map_err(|e| scoregen_core::message::Message::with("error.other", format!("{e:?}")))?;
     let settings = rustysynth::SynthesizerSettings::new(RATE);
-    let mut synthesizer =
-        rustysynth::Synthesizer::new(&std::sync::Arc::new(font), &settings).map_err(|e| format!("{e:?}"))?;
+    let mut synthesizer = rustysynth::Synthesizer::new(&std::sync::Arc::new(font), &settings)
+        .map_err(|e| scoregen_core::message::Message::with("error.other", format!("{e:?}")))?;
     let frame = |seconds: f64| (seconds * f64::from(RATE)).round() as usize;
     let mut events: Vec<Event> = notes
         .iter()

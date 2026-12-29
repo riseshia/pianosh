@@ -51,8 +51,9 @@ pub enum Ending {
 }
 #[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
 pub struct Spec {
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub name: String,
+    /// The keys of the texts that describe it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub name: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub figure: Option<String>,
     pub left: Pattern,
@@ -81,17 +82,16 @@ pub struct Passage {
 
 struct Idea {
     figure: String,
-    name: String,
+    name: Vec<String>,
     pattern: Pattern,
     common: f64,
 }
-fn name(parts: &[&str]) -> String {
+fn name(parts: &[&str]) -> Vec<String> {
     parts
         .iter()
-        .copied()
         .filter(|s| !s.is_empty())
-        .collect::<Vec<_>>()
-        .join(", ")
+        .map(ToString::to_string)
+        .collect()
 }
 fn describe_rhythm(attacks: &[Attack], beats: i32) -> &'static str {
     let gaps: Times = attacks
@@ -100,19 +100,19 @@ fn describe_rhythm(attacks: &[Attack], beats: i32) -> &'static str {
         .map(|(i, a)| attacks.get(i + 1).map_or(4 * beats, |b| b.at) - a.at)
         .collect();
     if gaps == Times::from([2]) {
-        "8분음표"
+        "rhythm.eighths"
     } else if gaps == Times::from([4]) {
-        "4분음표"
+        "rhythm.quarters"
     } else if gaps.iter().all(|&g| g >= 8) {
-        "길게"
+        "rhythm.held"
     } else if attacks.iter().any(|a| a.at % 2 != 0) {
-        "16분음표 섞어서"
+        "rhythm.sixteenths"
     } else if gaps.contains(&6) {
-        "점4분 리듬"
+        "rhythm.dotted"
     } else if attacks.len() <= beats as usize {
-        "드문드문"
+        "rhythm.sparse"
     } else if 3 * attacks.len() >= 5 * beats as usize {
-        "촘촘하게"
+        "rhythm.dense"
     } else {
         ""
     }
@@ -126,30 +126,30 @@ fn describe_figure(pattern: &Pattern) -> &'static str {
         .collect();
     if single.is_empty() {
         return if attacks.clone().all(|a| matches!(&a.tones[..],[0,t] if *t>=3)) {
-            "베이스와 옥타브"
+            "figure.bass-octave"
         } else {
-            "화음 같이 누르기"
+            "figure.chords"
         };
     }
     if attacks.clone().any(|a| a.tones.len() > 1) {
         return if pattern[0][0].tones.len() > 1 {
-            "화음 누르고 펼치기"
+            "figure.chord-then-broken"
         } else if single == [0] {
-            "베이스 뒤에 화음"
+            "figure.bass-then-chord"
         } else if single.iter().all(|&t| t == 0) {
-            "베이스와 화음 번갈아"
+            "figure.bass-and-chord"
         } else {
-            "펼침과 화음 섞기"
+            "figure.mixed"
         };
     }
     if single.iter().all(|&t| t <= 2) {
-        "좁은 펼침"
+        "figure.narrow"
     } else if single.is_sorted() {
-        "올라가는 펼침"
+        "figure.rising"
     } else if single[1..].iter().rev().is_sorted() {
-        "내려오는 펼침"
+        "figure.falling"
     } else {
-        "물결 펼침"
+        "figure.wave"
     }
 }
 fn rhythms(beats: i32) -> std::collections::BTreeSet<Vec<i32>> {
@@ -252,7 +252,7 @@ const FIGURES: &[Figure] = &[
 const GENRES: &[Genre] = &[
     Genre {
         beats: 4,
-        name: "3+3+2 리듬",
+        name: "genre.tresillo",
         bars: &[&[
             Strike(0, &[0], None),
             Strike(6, &[1, 2], None),
@@ -261,12 +261,12 @@ const GENRES: &[Genre] = &[
     },
     Genre {
         beats: 4,
-        name: "3+3+2로 펼치기",
+        name: "genre.broken-tresillo",
         bars: &[&[Strike(0, &[0], None), Strike(6, &[2], None), Strike(12, &[3], None)]],
     },
     Genre {
         beats: 4,
-        name: "하바네라",
+        name: "genre.habanera",
         bars: &[&[
             Strike(0, &[0], None),
             Strike(6, &[2], None),
@@ -276,12 +276,12 @@ const GENRES: &[Genre] = &[
     },
     Genre {
         beats: 4,
-        name: "찰스턴",
+        name: "genre.charleston",
         bars: &[&[Strike(0, &[0, 1, 2], None), Strike(6, &[0, 1, 2], None)]],
     },
     Genre {
         beats: 4,
-        name: "싱킬로",
+        name: "genre.cinquillo",
         bars: &[&[
             Strike(0, &[0], None),
             Strike(4, &[1, 2], None),
@@ -292,7 +292,7 @@ const GENRES: &[Genre] = &[
     },
     Genre {
         beats: 4,
-        name: "행진",
+        name: "genre.march",
         bars: &[&[
             Strike(0, &[0], None),
             Strike(4, &[1, 2], None),
@@ -302,7 +302,7 @@ const GENRES: &[Genre] = &[
     },
     Genre {
         beats: 4,
-        name: "뒷박 화음",
+        name: "genre.offbeat-chords",
         bars: &[&[
             Strike(0, &[0], None),
             Strike(4, &[1, 2], None),
@@ -311,7 +311,7 @@ const GENRES: &[Genre] = &[
     },
     Genre {
         beats: 4,
-        name: "당겨 치는 화음",
+        name: "genre.anticipated-chords",
         bars: &[&[
             Strike(0, &[0], None),
             Strike(4, &[1, 2], None),
@@ -321,7 +321,7 @@ const GENRES: &[Genre] = &[
     },
     Genre {
         beats: 4,
-        name: "록 저음 반복",
+        name: "genre.rock-bass",
         bars: &[&[
             Strike(0, &[0, 2], None),
             Strike(2, &[0], None),
@@ -335,7 +335,7 @@ const GENRES: &[Genre] = &[
     },
     Genre {
         beats: 4,
-        name: "록 리프",
+        name: "genre.rock-riff",
         bars: &[&[
             Strike(0, &[0, 2], None),
             Strike(2, &[0, 2], None),
@@ -349,7 +349,7 @@ const GENRES: &[Genre] = &[
     },
     Genre {
         beats: 4,
-        name: "엇박 화음",
+        name: "genre.syncopated-chords",
         bars: &[&[
             Strike(0, &[0], None),
             Strike(2, &[1, 2], None),
@@ -360,7 +360,7 @@ const GENRES: &[Genre] = &[
     },
     Genre {
         beats: 4,
-        name: "반복 음형",
+        name: "genre.ostinato",
         bars: &[&[
             Strike(0, &[0], None),
             Strike(2, &[2], None),
@@ -374,7 +374,7 @@ const GENRES: &[Genre] = &[
     },
     Genre {
         beats: 4,
-        name: "멈췄다 가기",
+        name: "genre.stop-and-go",
         bars: &[
             &[
                 Strike(0, &[0], None),
@@ -387,7 +387,7 @@ const GENRES: &[Genre] = &[
     },
     Genre {
         beats: 3,
-        name: "왈츠",
+        name: "genre.waltz",
         bars: &[&[
             Strike(0, &[0], None),
             Strike(4, &[1, 2], None),
@@ -396,7 +396,7 @@ const GENRES: &[Genre] = &[
     },
     Genre {
         beats: 3,
-        name: "펼친 왈츠",
+        name: "genre.broken-waltz",
         bars: &[&[
             Strike(0, &[0], None),
             Strike(4, &[2], None),
@@ -406,7 +406,7 @@ const GENRES: &[Genre] = &[
     },
     Genre {
         beats: 3,
-        name: "록 저음 반복",
+        name: "genre.rock-bass",
         bars: &[&[
             Strike(0, &[0, 2], None),
             Strike(2, &[0], None),
@@ -418,7 +418,7 @@ const GENRES: &[Genre] = &[
     },
     Genre {
         beats: 3,
-        name: "엇박 화음",
+        name: "genre.syncopated-chords",
         bars: &[&[
             Strike(0, &[0], None),
             Strike(2, &[1, 2], None),
@@ -428,7 +428,7 @@ const GENRES: &[Genre] = &[
     },
     Genre {
         beats: 3,
-        name: "멈췄다 가기",
+        name: "genre.stop-and-go",
         bars: &[
             &[
                 Strike(0, &[0], None),
@@ -440,7 +440,7 @@ const GENRES: &[Genre] = &[
     },
     Genre {
         beats: 3,
-        name: "두 마디 왈츠",
+        name: "genre.two-bar-waltz",
         bars: &[
             &[
                 Strike(0, &[0], None),
@@ -504,7 +504,7 @@ fn patterns(beats: i32) -> Vec<Idea> {
                 .collect();
             ideas.push(Idea {
                 figure: genre.name.into(),
-                name: name(&[genre.name, if short { "짧게" } else { "" }]),
+                name: name(&[genre.name, if short { "rhythm.short" } else { "" }]),
                 pattern,
                 common: 0.5,
             });
@@ -544,8 +544,8 @@ fn patterns(beats: i32) -> Vec<Idea> {
                     }
                 }
                 ideas.push(Idea {
-                    figure: format!("{figure} 짧게"),
-                    name: name(&[figure, rhythm, "짧게"]),
+                    figure: format!("{figure} short"),
+                    name: name(&[figure, rhythm, "rhythm.short"]),
                     pattern,
                     common: 0.3,
                 });
@@ -616,19 +616,15 @@ fn following(tune: &[crate::note::Note], bars: &[crate::note::Bar]) -> Vec<Idea>
                 .collect(),
         ));
     }
-    [
-        ("멜로디 틈새에 화음", gaps),
-        ("멜로디 리듬 따라가기", along),
-        ("반 박 늦게 답하기", late),
-    ]
-    .into_iter()
-    .map(|(name, pattern)| Idea {
-        figure: name.into(),
-        name: name.into(),
-        pattern,
-        common: 0.5,
-    })
-    .collect()
+    [("follow.gaps", gaps), ("follow.along", along), ("follow.late", late)]
+        .into_iter()
+        .map(|(name, pattern)| Idea {
+            figure: name.into(),
+            name: vec![name.into()],
+            pattern,
+            common: 0.5,
+        })
+        .collect()
 }
 
 fn overlaps(n: &crate::note::Note, start: i32, end: i32) -> bool {
@@ -1222,16 +1218,19 @@ enum Family {
     Chords,
 }
 fn family(figure: &str) -> Family {
-    if figure.contains("펼침") && !figure.contains("화음") {
+    if matches!(
+        figure,
+        "figure.narrow" | "figure.rising" | "figure.falling" | "figure.wave"
+    ) {
         Family::Broken
     } else if matches!(
-        figure.strip_suffix(" 짧게").unwrap_or(figure),
-        "베이스와 옥타브"
-            | "화음 같이 누르기"
-            | "화음 누르고 펼치기"
-            | "베이스 뒤에 화음"
-            | "베이스와 화음 번갈아"
-            | "펼침과 화음 섞기"
+        figure.strip_suffix(" short").unwrap_or(figure),
+        "figure.bass-octave"
+            | "figure.chords"
+            | "figure.chord-then-broken"
+            | "figure.bass-then-chord"
+            | "figure.bass-and-chord"
+            | "figure.mixed"
     ) {
         Family::Chords
     } else {
@@ -1278,7 +1277,7 @@ pub struct Pool {
 pub struct ProposalError;
 impl std::fmt::Display for ProposalError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("이 구간에서 보여 줄 수 있는 제안을 다 보여 드렸어요.")
+        f.write_str("everything that can be proposed here has been")
     }
 }
 impl std::error::Error for ProposalError {}
@@ -1513,7 +1512,7 @@ impl Pool {
                     _ => marks(&changed.1) != marks(&hands.1),
                 };
                 if works && self.manageable(&changed) {
-                    option.name = format!("{}, {label}", result.name);
+                    option.name.push(label.to_string());
                     result = option;
                     hands = changed;
                     break;
@@ -1521,20 +1520,20 @@ impl Pool {
             }
         };
         try_ideas(&[
-            ("9음", Variation::Color(Color::Ninth)),
-            ("이어지는 베이스", Variation::Bass(Bass::Walking)),
-            ("7화음", Variation::Color(Color::Seventh)),
-            ("머무는 베이스", Variation::Bass(Bass::Pedal)),
+            ("variation.ninth", Variation::Color(Color::Ninth)),
+            ("variation.walking", Variation::Bass(Bass::Walking)),
+            ("variation.seventh", Variation::Color(Color::Seventh)),
+            ("variation.pedal", Variation::Bass(Bass::Pedal)),
         ]);
         if level != 0 {
             try_ideas(&[
-                ("멜로디에 화음 한 음", Variation::Right(Right::TuneWithHarmony)),
-                ("멜로디 3도·6도 겹침", Variation::Right(Right::ThirdsAndSixths)),
-                ("멜로디 옥타브 겹침", Variation::Right(Right::Octaves)),
+                ("variation.tune-harmony", Variation::Right(Right::TuneWithHarmony)),
+                ("variation.thirds-sixths", Variation::Right(Right::ThirdsAndSixths)),
+                ("variation.octaves", Variation::Right(Right::Octaves)),
             ]);
         }
         if spec.left.len() == 1 && turn % 2 == 1 && self.known.passage.bars.len() >= 4 {
-            try_ideas(&[("네 마디마다 변화", Variation::Turn)]);
+            try_ideas(&[("variation.turn", Variation::Turn)]);
         }
         result
     }

@@ -101,7 +101,10 @@ enum Decoder<'a> {
 }
 
 impl<'a> Decoder<'a> {
-    fn on_processor(models: &'a crate::model::Models, memory: &'a ort::value::DynValue) -> Result<Self, String> {
+    fn on_processor(
+        models: &'a crate::model::Models,
+        memory: &'a ort::value::DynValue,
+    ) -> Result<Self, scoregen_core::message::Message> {
         Ok(Self::Processor {
             network: models.open("song_decoder.onnx", crate::model::Device::Processor)?,
             memory,
@@ -110,7 +113,10 @@ impl<'a> Decoder<'a> {
         })
     }
 
-    fn on_card(models: &crate::model::Models, memory: &ort::value::DynValue) -> Result<Self, String> {
+    fn on_card(
+        models: &crate::model::Models,
+        memory: &ort::value::DynValue,
+    ) -> Result<Self, scoregen_core::message::Message> {
         let size = KEPT.iter().product::<usize>() * MOST_TOKENS;
         let past = crate::model::tensor(&[KEPT[0], KEPT[1], MOST_TOKENS, KEPT[2]], vec![half::f16::ZERO; size])?;
         let network = crate::model::Loop::new(models, "song_decoder_card.onnx", ("memory", memory), ("past", &past))?;
@@ -120,7 +126,7 @@ impl<'a> Decoder<'a> {
         })
     }
 
-    fn read<T>(&mut self, new: &[u32], take: impl FnOnce(&[f32]) -> T) -> Result<T, String> {
+    fn read<T>(&mut self, new: &[u32], take: impl FnOnce(&[f32]) -> T) -> Result<T, scoregen_core::message::Message> {
         match self {
             Self::Processor {
                 network,
@@ -142,7 +148,7 @@ impl<'a> Decoder<'a> {
                     crate::model::tensor(&[1, 1, new.len(), all], (0..new.len() * all).map(hidden).collect())?,
                 ];
                 let mut outputs = network.run([&inputs[0], &inputs[1], &inputs[2], memory, past])?;
-                *past = outputs.pop().ok_or("분석 모델의 답이 비어 있어요.")?;
+                *past = outputs.pop().ok_or("error.no-answer")?;
                 *known = all;
                 Ok(take(crate::model::values(&outputs[0])?))
             }
@@ -155,13 +161,13 @@ impl<'a> Decoder<'a> {
                     *known += 1;
                     network.step(&inputs, "scores", ("kept", "past"), take)
                 };
-                let (last, earlier) = new.split_last().ok_or("쓸 말이 없어요.")?;
+                let (last, earlier) = new.split_last().ok_or("error.nothing-to-write")?;
                 for token in earlier {
                     step(*token, &mut |_| ())?;
                 }
                 let (mut take, mut found) = (Some(take), None);
                 step(*last, &mut |scores| found = take.take().map(|t| t(scores)))?;
-                found.ok_or_else(|| "분석 모델의 답이 비어 있어요.".to_string())
+                found.ok_or_else(|| "error.no-answer".into())
             }
         }
     }
@@ -173,7 +179,7 @@ fn answer(
     prefix: &[u32],
     stop: f64,
     report: &mut dyn FnMut(f64),
-) -> Result<Vec<u32>, String> {
+) -> Result<Vec<u32>, scoregen_core::message::Message> {
     let mut grammar = crate::tokens::Grammar::default();
     for &token in &prefix[crate::tokens::QUESTION.len()..] {
         grammar.take(token);
@@ -381,7 +387,7 @@ pub fn listen(
     models: &crate::model::Models,
     sound: &crate::audio::Sound,
     mut report: impl FnMut(f64),
-) -> Result<Sheet, String> {
+) -> Result<Sheet, scoregen_core::message::Message> {
     // The model minds the volume, and was trained on what ffmpeg makes of two channels.
     let volume = if sound.channels.len() > 1 {
         std::f32::consts::SQRT_2
@@ -409,12 +415,12 @@ fn encode(
     sound: &crate::audio::Sound,
     plan: &[Window],
     on_card: bool,
-) -> Result<Vec<ort::value::DynValue>, String> {
+) -> Result<Vec<ort::value::DynValue>, scoregen_core::message::Message> {
     let mel = |w: &Window| crate::model::tensor(&[1, FRAMES, BANDS], spectrogram(&sound.channels[0], w.start));
     let mut states = plan
         .iter()
         .map(|w| Ok(vec![mel(w)?]))
-        .collect::<Result<Vec<_>, String>>()?;
+        .collect::<Result<Vec<_>, scoregen_core::message::Message>>()?;
     for part in 0..ENCODER_PARTS {
         let mut network = if on_card {
             models.only_on_card(&format!("song_encoder_card_{part}.onnx"))?
@@ -425,7 +431,7 @@ fn encode(
             *state = match state.as_slice() {
                 [mel] => network.run([mel])?,
                 [hidden, total] => network.run([hidden, total])?,
-                _ => return Err("분석 모델의 답이 비어 있어요.".to_string()),
+                _ => return Err("error.no-answer".into()),
             };
         }
     }
@@ -437,7 +443,7 @@ fn write_down(
     sound: &crate::audio::Sound,
     on_card: bool,
     report: &mut dyn FnMut(f64),
-) -> Result<Vec<Placed>, String> {
+) -> Result<Vec<Placed>, scoregen_core::message::Message> {
     let duration = sound.seconds();
     let plan = windows(duration);
     let memories = encode(models, sound, &plan, on_card)?;

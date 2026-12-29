@@ -88,13 +88,17 @@ fn add_wave(spectrum: &[f32], window: &[f32], samples: &mut [f32]) {
 }
 
 impl<'a> Separator<'a> {
-    pub fn new(models: &'a crate::model::Models) -> Result<Self, String> {
+    pub fn new(models: &'a crate::model::Models) -> Result<Self, scoregen_core::message::Message> {
         let network = models.open("instruments.onnx", crate::model::Device::Graphics)?;
         Ok(Self { network })
     }
 
     /// Both channels of each wanted part, at 44.1 kHz.
-    pub fn separate(&mut self, sound: &crate::audio::Sound, wanted: &[Part]) -> Result<Vec<[Vec<f32>; 2]>, String> {
+    pub fn separate(
+        &mut self,
+        sound: &crate::audio::Sound,
+        wanted: &[Part],
+    ) -> Result<Vec<[Vec<f32>; 2]>, scoregen_core::message::Message> {
         let length = sound.channels[0].len();
         let window = crate::spectrum::hann(FFT);
         let mut found = vec![[vec![0.0_f32; length], vec![0.0_f32; length]]; wanted.len()];
@@ -160,7 +164,10 @@ const EXCERPTS: usize = 3;
 const LEAST_IN_A_SONG: f64 = 0.1;
 
 /// Tells a piano alone, a band without a singer and a song with one from each other. `sound` comes from `ready`.
-pub fn kind(separator: &mut Separator<'_>, sound: &crate::audio::Sound) -> Result<crate::Kind, String> {
+pub fn kind(
+    separator: &mut Separator<'_>,
+    sound: &crate::audio::Sound,
+) -> Result<crate::Kind, scoregen_core::message::Message> {
     let (mut singing, mut band) = (0.0_f64, 0.0_f64);
     let length = sound.channels[0].len();
     let excerpt = EXCERPT_SECONDS * RATE as usize;

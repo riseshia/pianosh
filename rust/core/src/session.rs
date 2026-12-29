@@ -140,7 +140,8 @@ pub struct SectionState {
 
 #[derive(Debug, PartialEq, serde::Deserialize, serde::Serialize)]
 pub struct ProposalState {
-    pub name: String,
+    /// The keys of the texts that describe it.
+    pub name: Vec<String>,
     pub difficulty: f64,
 }
 

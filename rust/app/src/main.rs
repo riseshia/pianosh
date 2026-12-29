@@ -8,7 +8,7 @@ mod weights;
 
 type Library<'a> = tauri::State<'a, std::sync::Arc<crate::library::Library>>;
 type Credits = scoregen_core::score::Credits;
-type Changed = Result<crate::library::Opened, String>;
+type Changed = Result<crate::library::Opened, scoregen_core::message::Message>;
 
 /// Which score a command is about.
 #[derive(serde::Deserialize)]
@@ -31,12 +31,12 @@ struct Written {
     gaps: Vec<f64>,
 }
 
-const NO_STAGE: &str = "없는 편곡이에요.";
+const NO_STAGE: &str = "error.no-such-arrangement";
 
 impl Passage {
-    fn check(&self, session: &scoregen_core::session::Session) -> Result<(), String> {
+    fn check(&self, session: &scoregen_core::session::Session) -> Result<(), scoregen_core::message::Message> {
         let known = self.preview.is_none_or(|p| session.has(p.section, p.stage));
-        if known { Ok(()) } else { Err(NO_STAGE.to_string()) }
+        if known { Ok(()) } else { Err(NO_STAGE.into()) }
     }
 }
 
@@ -51,7 +51,7 @@ fn incomplete(library: Library) -> bool {
 }
 
 #[tauri::command(async)]
-fn agree_to_download(library: Library) -> Result<(), String> {
+fn agree_to_download(library: Library) -> Result<(), scoregen_core::message::Message> {
     library.agree()
 }
 
@@ -66,31 +66,31 @@ fn reach(library: Library) -> i32 {
 }
 
 #[tauri::command(async)]
-fn set_reach(library: Library, reach: i32) -> Result<(), String> {
+fn set_reach(library: Library, reach: i32) -> Result<(), scoregen_core::message::Message> {
     if !scoregen_core::hand::Reach::KNOWN.contains(&reach) {
-        return Err("없는 손 크기예요.".to_string());
+        return Err("error.no-such-hand".into());
     }
     library.set_reach(scoregen_core::hand::Reach(reach))
 }
 
 #[tauri::command(async)]
-fn open_model_folder(library: Library) -> Result<(), String> {
+fn open_model_folder(library: Library) -> Result<(), scoregen_core::message::Message> {
     tauri_plugin_opener::open_path(library.model_folder()?, None::<&str>)
-        .map_err(|e| format!("모델 폴더를 열지 못했어요: {e}"))
+        .map_err(|e| scoregen_core::message::Message::with("error.open-model-folder", e))
 }
 
 #[tauri::command(async)]
-fn delete_model(library: Library) -> Result<(), String> {
+fn delete_model(library: Library) -> Result<(), scoregen_core::message::Message> {
     library.delete_model()
 }
 
 #[tauri::command(async)]
-fn add_song(library: Library, path: std::path::PathBuf, vocal: bool) -> Result<(), String> {
+fn add_song(library: Library, path: std::path::PathBuf, vocal: bool) -> Result<(), scoregen_core::message::Message> {
     library.add(&path, vocal)
 }
 
 #[tauri::command(async)]
-fn analyse_as(library: Library, id: &str, kind: &str, vocal: bool) -> Result<(), String> {
+fn analyse_as(library: Library, id: &str, kind: &str, vocal: bool) -> Result<(), scoregen_core::message::Message> {
     library.analyse_as(id, kind, vocal)
 }
 
@@ -101,17 +101,17 @@ fn set_credits(
     title: String,
     composer: String,
     arranger: Option<String>,
-) -> Result<(), String> {
+) -> Result<(), scoregen_core::message::Message> {
     library.set_credits(id, title, composer, arranger)
 }
 
 #[tauri::command(async)]
-fn retry(library: Library, id: &str) -> Result<(), String> {
+fn retry(library: Library, id: &str) -> Result<(), scoregen_core::message::Message> {
     library.retry(id)
 }
 
 #[tauri::command(async)]
-fn remove_song(library: Library, id: &str) -> Result<(), String> {
+fn remove_song(library: Library, id: &str) -> Result<(), scoregen_core::message::Message> {
     library.remove(id)
 }
 
@@ -125,7 +125,7 @@ fn state(library: Library, open: Open) -> Changed {
 fn set_stage(library: Library, open: Open, stage: usize, section: Option<usize>, everywhere: bool) -> Changed {
     library.change(&open.id, open.version, |session| {
         if !session.has(section, stage) {
-            return Err(NO_STAGE.to_string());
+            return Err(NO_STAGE.into());
         }
         session.set_stage(stage, section, everywhere);
         Ok(())
@@ -136,9 +136,11 @@ fn set_stage(library: Library, open: Open, stage: usize, section: Option<usize>,
 fn propose(library: Library, open: Open, section: usize, wanted: Option<usize>) -> Changed {
     library.change(&open.id, open.version, |session| {
         if !session.has(Some(section), 0) || wanted.is_some_and(|w| w > 2) {
-            return Err(NO_STAGE.to_string());
+            return Err(NO_STAGE.into());
         }
-        session.propose(section, wanted).map_err(|e| e.to_string())
+        session
+            .propose(section, wanted)
+            .map_err(|_| "error.no-more-ideas".into())
     })
 }
 
@@ -167,7 +169,10 @@ fn redo(library: Library, open: Open) -> Changed {
 }
 
 #[tauri::command(async)]
-fn arrangements(library: Library, open: Open) -> Result<scoregen_core::session::Arrangements, String> {
+fn arrangements(
+    library: Library,
+    open: Open,
+) -> Result<scoregen_core::session::Arrangements, scoregen_core::message::Message> {
     library.with(&open.id, open.version, |session| Ok(session.arrangements()))
 }
 
@@ -210,11 +215,11 @@ fn score(
     passage: Passage,
     credits: Credits,
     against: Option<scoregen_core::session::Against>,
-) -> Result<Written, String> {
+) -> Result<Written, scoregen_core::message::Message> {
     library.with(&open.id, open.version, |session| {
         passage.check(session)?;
         if against.as_ref().is_some_and(|a| !session.has_all(a)) {
-            return Err(NO_STAGE.to_string());
+            return Err(NO_STAGE.into());
         }
         let (musicxml, gaps) = session.musicxml(
             passage.first,
@@ -228,7 +233,11 @@ fn score(
 }
 
 #[tauri::command(async)]
-fn sound(library: Library, open: Open, passage: Passage) -> Result<tauri::ipc::Response, String> {
+fn sound(
+    library: Library,
+    open: Open,
+    passage: Passage,
+) -> Result<tauri::ipc::Response, scoregen_core::message::Message> {
     let notes = library.with(&open.id, open.version, |session| {
         passage.check(session)?;
         Ok(session.sounding(&session.excerpt(passage.first, passage.count, passage.preview)))
@@ -237,16 +246,21 @@ fn sound(library: Library, open: Open, passage: Passage) -> Result<tauri::ipc::R
 }
 
 #[tauri::command(async)]
-fn file_name(library: Library, open: Open, arrangement: &str) -> Result<String, String> {
+fn file_name(library: Library, open: Open, arrangement: &str) -> Result<String, scoregen_core::message::Message> {
     library.with(&open.id, open.version, |session| Ok(session.file_name(arrangement)))
 }
 
-fn write(path: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
-    std::fs::write(path, bytes).map_err(|e| format!("저장하지 못했어요: {e}"))
+fn write(path: &std::path::Path, bytes: &[u8]) -> Result<(), scoregen_core::message::Message> {
+    std::fs::write(path, bytes).map_err(|e| scoregen_core::message::Message::with("error.save", e))
 }
 
 #[tauri::command(async)]
-fn save_musicxml(library: Library, open: Open, credits: Credits, path: std::path::PathBuf) -> Result<(), String> {
+fn save_musicxml(
+    library: Library,
+    open: Open,
+    credits: Credits,
+    path: std::path::PathBuf,
+) -> Result<(), scoregen_core::message::Message> {
     let text = library.with(&open.id, open.version, |session| {
         Ok(session.musicxml(0, session.song().bars.len(), None, &credits, None).0)
     })?;
@@ -254,7 +268,12 @@ fn save_musicxml(library: Library, open: Open, credits: Credits, path: std::path
 }
 
 #[tauri::command(async)]
-fn save_pdf(pages: Vec<String>, title: &str, author: &str, path: std::path::PathBuf) -> Result<(), String> {
+fn save_pdf(
+    pages: Vec<String>,
+    title: &str,
+    author: &str,
+    path: std::path::PathBuf,
+) -> Result<(), scoregen_core::message::Message> {
     write(&path, &crate::pdf::from_pages(&pages, title, author)?)
 }
 

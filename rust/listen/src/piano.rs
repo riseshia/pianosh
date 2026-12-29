@@ -168,7 +168,7 @@ fn join(notes: &mut Vec<Heard>, heard: Vec<Heard>) {
 pub fn listen(
     models: &crate::model::Models,
     sound: &crate::audio::Sound,
-) -> Result<Vec<scoregen_core::quantize::PerformedNote>, String> {
+) -> Result<Vec<scoregen_core::quantize::PerformedNote>, scoregen_core::message::Message> {
     let sound = sound.at_rate(RATE, &crate::audio::FINE);
     let channels: Vec<_> = sound
         .channels

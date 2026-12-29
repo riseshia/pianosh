@@ -32,7 +32,10 @@ fn spectrogram(samples: &[f32]) -> Vec<Vec<f32>> {
     rows
 }
 
-pub fn listen(models: &crate::model::Models, sound: &crate::audio::Sound) -> Result<Evidence, String> {
+pub fn listen(
+    models: &crate::model::Models,
+    sound: &crate::audio::Sound,
+) -> Result<Evidence, scoregen_core::message::Message> {
     let rows = spectrogram(&sound.mono().at_rate(RATE, &crate::audio::FINE).channels[0]);
     let mut network = models.open("beats.onnx", crate::model::Device::Graphics)?;
     let trusted = SEEN - 2 * BORDER;

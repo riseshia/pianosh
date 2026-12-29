@@ -1,6 +1,8 @@
 // Draw MusicXML with Verovio.
+import { t } from './text.js'
+
 let toolkit
-const engraver = new Promise(resolve => {
+export const engraver = new Promise(resolve => {
   const make = () => { toolkit = new verovio.toolkit(); resolve() }
   // Verovio tells only once that it is ready, which may have been before this. Until then it cannot make a toolkit.
   try { make() } catch { verovio.module.onRuntimeInitialized = make }
@@ -43,7 +45,7 @@ const page = number => toolkit.renderToSVG(number).replace(new RegExp(`<g id="${
 function load(options, musicxml, gaps) {
   toolkit.resetOptions()
   toolkit.setOptions({ footer: 'none', svgViewBox: true, ...options })
-  if (!toolkit.loadData(musicxml)) throw new Error(t('악보를 그리지 못했어요.'))
+  if (!toolkit.loadData(musicxml)) throw new Error(t('error.draw'))
   addGaps(gaps)
 }
 
@@ -86,7 +88,7 @@ function turnPages() {
 }
 
 /** A4 pages of a whole score. `lines` are written on the right, below the title. */
-function sheets(musicxml, gaps, title, lines) {
+export function sheets(musicxml, gaps, title, lines) {
   load({ pageWidth: WIDTH, pageHeight: 2970, pageMarginLeft: SIDE, pageMarginRight: SIDE, pageMarginTop: 100, pageMarginBottom: 100, scale: 100, unit: 7, justifyVertically: true, bottomMarginHeader: 2 + 5 * lines.length }, musicxml, gaps)
   turnPages()
   const pages = Array.from({ length: toolkit.getPageCount() }, (_, i) => {

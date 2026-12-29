@@ -1,3 +1,6 @@
+import { engraver, sheets } from './engrave.js'
+import { t, told } from './text.js'
+
 const { invoke } = window.__TAURI__.core
 const where = new URLSearchParams(location.search), open = { id: where.get('id'), version: where.get('version') }
 const $ = id => document.getElementById(id)
@@ -21,21 +24,20 @@ function toast(text, undoable = false) {
   clearTimeout(toast.t)
   toast.t = setTimeout(() => $('toast').classList.remove('show'), 6000)
 }
-const fail = e => toast(t('문제가 생겼어요: {e}', { e: told(String(e.message ?? e)) }))
+const fail = e => toast(t('error.problem', { detail: told(e) }))
 
 // Names
-const NAMES = { intro: '전주', verse: '절', 'pre-chorus': '후렴 앞', chorus: '후렴', 'post-chorus': '후렴 뒤', bridge: '브리지', interlude: '간주', solo: '솔로', outro: '끝부분' }
+const NAMES = { intro: 'section.intro', verse: 'section.verse', 'pre-chorus': 'section.pre-chorus', chorus: 'section.chorus', 'post-chorus': 'section.post-chorus', bridge: 'section.bridge', interlude: 'section.interlude', solo: 'section.solo', outro: 'section.outro' }
 const sectionAt = bar => state.sections.findIndex(s => s.first <= bar && bar < s.end)
-const barsOf = s => t('{first}–{end}마디', { first: s.first + 1, end: s.end })
+const barsOf = s => t('editor.bars', { first: s.first + 1, end: s.end })
 const sectionTitle = s => s.name ? t(NAMES[s.name] ?? s.name) : barsOf(s)
 const ABOUT = {
-  0: '덜어낸 것 없이 다 쳐요', 8: '넓게 벌리거나 급하게 뛰는 곳만 고쳐요', 3: '멜로디를 살리고 반주를 많이 덜어요', 4: '꼭 필요한 음만 남겨요',
-  9: '화음마다 가장 낮은 음 하나만 쳐요', 5: '화음을 길게 눌러요', 6: '베이스와 화음을 번갈아 쳐요', 7: '화음을 한 음씩 이어서 쳐요',
+  0: 'about.original', 8: 'about.easier', 3: 'about.easy', 4: 'about.easiest',
+  9: 'about.bass', 5: 'about.held', 6: 'about.oompah', 7: 'about.broken',
 }
 const styleName = (stage, section) => {
-  if (stage >= state.stages.length) return told(state.sections[section].proposals[stage - state.stages.length].name)
-  const name = told(state.stages[stage])
-  return name.replace(/^[^:]*: /, '')
+  if (stage < state.stages.length) return t(state.stages[stage])
+  return state.sections[section].proposals[stage - state.stages.length].name.map(key => t(key)).join(t('list.separator'))
 }
 
 // What is chosen
@@ -59,9 +61,9 @@ function against() {
 }
 function target() {
   const section = chosen(), places = concerned().length
-  if (section == null) return t('곡 전체')
+  if (section == null) return t('editor.whole')
   const name = sectionTitle(state.sections[section])
-  return places > 1 ? t('{name} {n}곳', { name, n: places }) : name
+  return places > 1 ? t('editor.places', { name, n: places }) : name
 }
 
 // The score
@@ -112,7 +114,7 @@ const usualArranger = () => localStorage.getItem('arranger') ?? ''
 const credits = () => ({ title: song.title, composer: song.composer, arranger: song.arranger ?? usualArranger() })
 function creators() {
   const { composer, arranger } = credits()
-  return [composer && t('작곡 {name}', { name: composer }), arranger && t('편곡 {name}', { name: arranger })].filter(Boolean)
+  return [composer && t('credits.by-composer', { name: composer }), arranger && t('credits.by-arranger', { name: arranger })].filter(Boolean)
 }
 $('details').onclick = () => {
   Object.entries(credits()).forEach(([name, value]) => { $(name).value = value })
@@ -164,11 +166,11 @@ async function drawScore() {
 }
 // Clickable areas lie over the engraving because staves have no fill to click on.
 function area(bar, line, left, right) {
-  const hit = element('div', { className: 'hit', tabIndex: 0, title: `${sectionTitle(state.sections[sectionAt(bar)])} · ${t('두 번 누르면 여기부터 재생해요')}`, onclick: () => pick(bar), ondblclick: () => playFrom(bar), onkeydown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(bar) } } })
+  const hit = element('div', { className: 'hit', tabIndex: 0, title: `${sectionTitle(state.sections[sectionAt(bar)])} · ${t('play.from-here')}`, onclick: () => pick(bar), ondblclick: () => playFrom(bar), onkeydown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(bar) } } })
   Object.assign(hit.style, { left: `${left * 100}%`, width: `${(right - left) * 100}%`, top: `${line.top * 100}%`, height: `${(line.bottom - line.top) * 100}%` })
   hit.dataset.bar = bar
   hit.setAttribute('role', 'button')
-  hit.setAttribute('aria-label', t('{bar}마디', { bar: bar + 1 }))
+  hit.setAttribute('aria-label', t('editor.bar', { bar: bar + 1 }))
   return hit
 }
 // Notes are not spaced evenly in time, so the line moves between the places where notes start.
@@ -278,7 +280,7 @@ const playFrom = bar => play(bar, state.bars - bar).catch(fail)
 const ICONS = { play: 'M7 4.5v15L20 12z', stop: 'M6 6h12v12H6z' }
 function drawPlay() {
   $('play').innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[playing ? 'stop' : 'play']}"/></svg>`
-  $('play').append(t(preparing ? '준비 중…' : playing ? '정지' : '듣기'))
+  $('play').append(t(preparing ? 'play.preparing' : playing ? 'play.stop' : 'play.start'))
 }
 $('all').onclick = () => playFrom(0)
 $('play').onclick = () => {
@@ -330,7 +332,7 @@ function drawMap() {
     b.style.flexGrow = s.end - s.first
     return b
   })
-  $('map').replaceChildren(button(null, t('곡 전체'), t('난이도 {n}', { n: state.difficulty }), ''), ...sections)
+  $('map').replaceChildren(button(null, t('editor.whole'), t('editor.difficulty', { n: state.difficulty }), ''), ...sections)
   $('map').scrollLeft = at
   if (focused) $('map').querySelector(`[data-section="${focused}"]`).focus()
 }
@@ -340,27 +342,27 @@ function drawSide() {
   const choice = (stage, about, difficulty) => element('label', { className: 'choice' },
     element('input', { type: 'radio', name: 'stage', checked: stage === (trial ?? now), onchange: () => tryOut(stage) }),
     element('b', { textContent: styleName(stage, section) }), element('small', { textContent: about }),
-    element('i', { textContent: `${stage === now ? `${t('지금')} · ` : ''}${difficulty.toFixed(1)}`, title: t('난이도 {n}', { n: difficulty }) }))
+    element('i', { textContent: `${stage === now ? `${t('editor.now')} · ` : ''}${difficulty.toFixed(1)}`, title: t('editor.difficulty', { n: difficulty }) }))
   const stages = (...all) => all.map(stage => choice(stage, t(ABOUT[stage]), difficulties[stage]))
-  box.replaceChildren(element('h2', { textContent: s ? sectionTitle(s) : t('곡 전체') }))
-  if (!s) box.append(element('p', { className: 'note', textContent: t(now == null ? '지금은 구간마다 달라요.' : '한 구간만 바꾸려면 악보에서 그 부분을 누르세요.') }))
+  box.replaceChildren(element('h2', { textContent: s ? sectionTitle(s) : t('editor.whole') }))
+  if (!s) box.append(element('p', { className: 'note', textContent: t(now == null ? 'editor.mixed' : 'editor.pick-section') }))
   else {
     box.append(element('p', { className: 'note', textContent: concerned().map(i => barsOf(state.sections[i])).join(', ') }))
     if (s.same.length) box.append(element('label', { className: 'together' },
-      element('input', { type: 'checkbox', checked: !alone, onchange: e => { alone = !e.target.checked; refresh().catch(fail) } }), t('멜로디가 같은 {n}곳을 함께 바꾸기', { n: s.same.length + 1 })))
+      element('input', { type: 'checkbox', checked: !alone, onchange: e => { alone = !e.target.checked; refresh().catch(fail) } }), t('editor.together', { n: s.same.length + 1 })))
   }
-  const left = note => element('h3', {}, t('왼손 반주'), element('span', { textContent: ` · ${note}` }))
-  box.append(element('h3', { textContent: t('난이도') }), ...stages(0, 8, 3, 4))
-  box.append(left(t('오른손은 그대로예요')), ...stages(9))
-  box.append(left(t("오른손은 '쉽게'와 같아요")), ...stages(5, 6, 7))
+  const left = note => element('h3', {}, t('editor.left-hand'), element('span', { textContent: ` · ${note}` }))
+  box.append(element('h3', { textContent: t('editor.levels') }), ...stages(0, 8, 3, 4))
+  box.append(left(t('editor.right-kept')), ...stages(9))
+  box.append(left(t('editor.right-easy')), ...stages(5, 6, 7))
   if (s) {
     const proposed = s.proposals.map((p, i) => choice(state.stages.length + i, '', p.difficulty))
     // They come three at a time, the easiest of them first. The latest three go on top.
     const rounds = Array.from({ length: Math.ceil(proposed.length / 3) }, (_, i) => proposed.slice(3 * i, 3 * i + 3)).reverse().flat()
-    box.append(element('h3', { textContent: t('다른 느낌') }), ...rounds, element('button', { textContent: t('다른 느낌 더 보기'), onclick: () => propose(section).catch(fail) }))
+    box.append(element('h3', { textContent: t('editor.ideas') }), ...rounds, element('button', { textContent: t('editor.more-ideas'), onclick: () => propose(section).catch(fail) }))
   } else if (state.uneven.length && !state.matched) {
-    box.append(element('h3', { textContent: t('구간 사이 차이가 원곡보다 커진 곳이 {n}군데 있어요', { n: state.uneven.length }) }),
-      element('button', { textContent: t('나머지도 어울리게 맞추기'), onclick: () => change('match_others', {}, t('나머지 구간도 맞췄어요.')).catch(fail) }))
+    box.append(element('h3', { textContent: t('editor.uneven', { n: state.uneven.length }) }),
+      element('button', { textContent: t('editor.match'), onclick: () => change('match_others', {}, t('editor.matched')).catch(fail) }))
   }
   if (focused) box.querySelector('[name=stage]:checked')?.focus({ preventScroll: true })
   box.scrollTop = at
@@ -370,7 +372,7 @@ function drawFooter() {
   $('old').ariaPressed = !showNew
   $('new').ariaPressed = showNew
   $('apply').disabled = trial == null
-  $('apply').textContent = trial == null ? t('위에서 골라 보세요') : t('{place}에 적용', { place: target() })
+  $('apply').textContent = trial == null ? t('editor.choose') : t('editor.apply', { place: target() })
   $('undo').disabled = !state.arrangements.undoable
   $('redo').disabled = !state.arrangements.redoable
   for (const id of ['rename', 'copy', 'delete']) $(id).disabled = state.arrangements.open == null
@@ -387,8 +389,8 @@ $('apply').onclick = () => {
   const text = `${target()} → ${styleName(trial, chosen())}`
   change('set_stage', { stage: trial, section: chosen(), everywhere: !alone }, text).catch(fail)
 }
-const undo = () => { if (state.arrangements.undoable) change('undo', {}, t('되돌렸어요.')).catch(fail) }
-const redo = () => { if (state.arrangements.redoable) change('redo', {}, t('다시 바꿨어요.')).catch(fail) }
+const undo = () => { if (state.arrangements.undoable) change('undo', {}, t('editor.undone')).catch(fail) }
+const redo = () => { if (state.arrangements.redoable) change('redo', {}, t('editor.redone')).catch(fail) }
 $('undo').onclick = $('toast').lastElementChild.onclick = undo
 $('redo').onclick = redo
 addEventListener('keydown', e => {
@@ -418,23 +420,23 @@ async function change(command, args, text) {
     before = text ? old : null
     listArrangements()
     const isNew = text && opened == null && state.arrangements.open != null
-    if (text) toast(isNew ? `${text} · ${t('새 버전으로 저장했어요: {name}', { name: current() })}` : text, command !== 'undo' && command !== 'redo')
+    if (text) toast(isNew ? `${text} · ${t('version.saved', { name: current() })}` : text, command !== 'undo' && command !== 'redo')
     await refresh()
   } finally { busy = false }
 }
 
 // The full and the short version and all arrangements made from them are versions of the song in one list. The app keeps
 // what was made from the full and from the short one apart, because they do not have the same bars.
-const ORIGINALS = { full: '풀버전', short: '숏컷' }
+const ORIGINALS = { full: 'version.full', short: 'version.short' }
 const shelves = {}
 function called(version, { number, name, stage, difficulty }) {
   const from = version === 'short' ? [t(ORIGINALS.short)] : []
-  const about = name ? from : [...from, stage == null ? t('섞어서') : styleName(stage)]
-  return `${name || t('편곡 {n}', { n: number })}${about.length ? ` (${about.join(', ')})` : ''} · ${t('난이도 {n}', { n: difficulty })}`
+  const about = name ? from : [...from, stage == null ? t('version.mixed') : styleName(stage)]
+  return `${name || t('version.numbered', { n: number })}${about.length ? ` (${about.join(', ')})` : ''} · ${t('editor.difficulty', { n: difficulty })}`
 }
 function versions() {
   const shown = Object.keys(ORIGINALS).filter(version => shelves[version])
-  return [...shown.map(version => ({ version, index: null, text: `${t(ORIGINALS[version])} · ${t('난이도 {n}', { n: shelves[version].originalDifficulty })}` })),
+  return [...shown.map(version => ({ version, index: null, text: `${t(ORIGINALS[version])} · ${t('editor.difficulty', { n: shelves[version].originalDifficulty })}` })),
     ...shown.flatMap(version => shelves[version].all.map((a, index) => ({ version, index, number: a.number, text: called(version, a) }))).sort((a, b) => a.number - b.number)]
 }
 const isOpen = v => v.version === open.version && v.index === state.arrangements.open
@@ -461,15 +463,15 @@ async function openVersion(version, index) {
     throw e
   }
 }
-$('arrangement').ariaLabel = t('버전')
+$('arrangement').ariaLabel = t('version.title')
 $('arrangement').onchange = () => openVersion(...JSON.parse($('arrangement').value)).catch(fail)
 $('menu').addEventListener('click', () => $('menu').hidePopover())
-$('copy').onclick = () => change('copy_arrangement').then(() => toast(t('새 버전으로 저장했어요: {name}', { name: current() }))).catch(fail)
-$('delete').onclick = async () => await window.__TAURI__.dialog.ask(t("'{name}'을(를) 지울까요?", { name: current() }), { title: 'scoregen', kind: 'warning' }) && change('delete_arrangement').catch(fail)
+$('copy').onclick = () => change('copy_arrangement').then(() => toast(t('version.saved', { name: current() }))).catch(fail)
+$('delete').onclick = async () => await window.__TAURI__.dialog.ask(t('version.ask-delete', { name: current() }), { title: 'scoregen', kind: 'warning' }) && change('delete_arrangement').catch(fail)
 $('rename').onclick = () => {
   const now = state.arrangements.all[state.arrangements.open]
   $('called').value = now.name ?? ''
-  $('called').placeholder = t('편곡 {n}', { n: now.number })
+  $('called').placeholder = t('version.numbered', { n: now.number })
   $('naming').returnValue = ''
   $('naming').showModal()
 }
@@ -478,11 +480,11 @@ $('naming').onclose = () => { if ($('naming').returnValue) change('rename_arrang
 
 async function save(extension, write) {
   const name = await call('file_name', { arrangement: current() })
-  const path = await window.__TAURI__.dialog.save({ defaultPath: `${name}.${extension}`, filters: [{ name: t(extension === 'pdf' ? 'PDF 악보' : 'MusicXML 악보'), extensions: [extension] }] })
+  const path = await window.__TAURI__.dialog.save({ defaultPath: `${name}.${extension}`, filters: [{ name: t(extension === 'pdf' ? 'save.pdf-files' : 'save.musicxml-files'), extensions: [extension] }] })
   if (!path) return
-  toast(t('저장하는 중이에요…'))
+  toast(t('save.saving'))
   await write(path)
-  toast(t('저장했어요: {path}', { path }))
+  toast(t('save.saved', { path }))
 }
 $('musicxml').onclick = () => save('musicxml', path => call('save_musicxml', { credits: credits(), path })).catch(fail)
 // What is only being tried out is not saved.

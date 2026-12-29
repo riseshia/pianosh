@@ -1,16 +1,16 @@
 //! Versions of a piece with notes left out or plain chords under the tune.
 
 pub const STAGES: [&str; 10] = [
-    "원본",
-    "화음만 얇게",
-    "조금 쉽게",
-    "쉽게",
-    "아주 쉽게",
-    "코드: 길게 누르기",
-    "코드: 쿵짝",
-    "코드: 펼치기",
-    "조금 쉽게",
-    "베이스만",
+    "style.original",
+    "style.thin",
+    "style.easier",
+    "style.easy",
+    "style.easiest",
+    "style.held",
+    "style.oompah",
+    "style.broken",
+    "style.easier",
+    "style.bass",
 ];
 pub const CHORDS: [usize; 3] = [5, 6, 7];
 /// Without wide grips and hurried leaps, but with all chords that lie in the hand. It is made for a player, by `ease`.
