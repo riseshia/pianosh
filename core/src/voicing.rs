@@ -57,7 +57,12 @@ pub fn thinner(
             let is_needed = match how {
                 Thinner::Doubled => true,
                 Thinner::Spare if is_long => true,
-                Thinner::Spare => chord_at(start).is_some_and(|c| is_third(c, tone)),
+                Thinner::Spare => chord_at(start).is_some_and(|c| {
+                    let is_played = left
+                        .iter()
+                        .any(|m| m.pitch % OCTAVE == tone && m.start < c.end && m.start + m.duration > c.start);
+                    is_third(c, tone) && !is_played
+                }),
             };
             if is_sung(&n) || is_needed && !others.contains(&tone) {
                 others.push(tone);
@@ -76,14 +81,17 @@ pub fn thinner(
                     kept.push(*n);
                 }
             }
-            // The fifth says the least about a chord.
-            if kept.len() > 2
-                && let Some(c) = chord_at(start)
-                && let Some(i) = kept[1..]
-                    .iter()
-                    .position(|n| (n.pitch - c.chord[0]).rem_euclid(OCTAVE) == 7)
-            {
-                kept.remove(i + 1);
+            // The fifth says the least about a chord, but at the bottom it may be the bass.
+            if let Some(c) = chord_at(start) {
+                let is_over_bass = left.iter().any(|m| {
+                    m.start >= c.start && m.start < start && m.pitch < kept[0].pitch && m.pitch % OCTAVE == c.chord[0]
+                });
+                let fifth = kept.iter().position(|n| (n.pitch - c.chord[0]).rem_euclid(OCTAVE) == 7);
+                if let Some(i) = fifth
+                    && (kept.len() > 2 && i > 0 || kept.len() > 1 && is_over_bass)
+                {
+                    kept.remove(i);
+                }
             }
             group = kept;
         }
@@ -175,6 +183,26 @@ mod tests {
         let loud: Vec<_> = left.iter().map(|n| crate::note::Note { velocity: 74, ..*n }).collect();
         let hands = thinner(&right, &loud, &BAR, &sung, Thinner::Spare);
         assert_eq!(hands.1[0].velocity, 76);
+    }
+
+    #[test]
+    fn a_figure_loses_the_fifth_but_no_attack() {
+        let tick = crate::note::TICKS;
+        let sung = vec![crate::note::Note {
+            duration: 2 * tick,
+            ..note(0, 72, 96)
+        }];
+        let left = [note(0, 36, 60), note(tick, 43, 60), note(tick, 52, 60)];
+        let hands = thinner(&sung, &left, &BAR, &sung, Thinner::Spare);
+        assert_eq!(pitches(&hands.1), vec![36, 52]);
+    }
+
+    #[test]
+    fn a_third_that_the_figure_plays_later_is_not_needed_under_the_tune() {
+        let (right, _, sung) = chord(&[]);
+        let left = [note(0, 36, 60), note(crate::note::TICKS, 52, 60)];
+        let hands = thinner(&right, &left, &BAR, &sung, Thinner::Spare);
+        assert_eq!(pitches(&hands.0), vec![67]);
     }
 
     #[test]
