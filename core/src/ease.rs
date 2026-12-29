@@ -34,8 +34,16 @@ pub fn a_little_below(effort: f64) -> f64 {
     (effort - 0.1).clamp(0.6, 0.75)
 }
 
-/// Chords up to a sixth lie in the hand whatever the aim is. Taking them apart would cost the harmony and spare nothing.
+/// The efforts to stay below for a version that is clearly easier than the one a little below the song, in the order to
+/// try them. A low aim costs rhythm, and in most songs it brings no more ease, so it is only for where the first ones
+/// make no difference.
+pub const CLEARLY_BELOW: [f64; 3] = [0.6, 0.55, 0.5];
+/// Less of a difference in effort between two versions is not worth a choice.
+pub const STEP: f64 = 0.03;
+
+/// Chords up to a sixth lie in the hand unless the aim is low. Taking them apart would cost the harmony and spare nothing.
 const RESTING: f64 = 0.62;
+const ABOVE_AIM: f64 = 0.05;
 
 type Group = (i32, Vec<crate::note::Note>);
 
@@ -77,7 +85,7 @@ impl Player {
             .iter()
             .map(|g| {
                 let hurry = g.effort.movement.max(g.effort.repetition) - self.aim;
-                let over = hurry.max(g.effort.joints - self.aim.max(RESTING));
+                let over = hurry.max(g.effort.joints - self.aim.max(RESTING.min(self.aim + ABOVE_AIM)));
                 (over.max(0.0), g.effort.most())
             })
             .collect()

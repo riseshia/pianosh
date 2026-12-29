@@ -1,6 +1,6 @@
 //! Versions of a piece with notes left out or plain chords under the tune.
 
-pub const STAGES: [&str; 10] = [
+pub const STAGES: [&str; 11] = [
     "style.original",
     "style.thin",
     "style.easier",
@@ -11,16 +11,21 @@ pub const STAGES: [&str; 10] = [
     "style.broken",
     "style.easier",
     "style.bass",
+    "style.easy",
 ];
 pub const CHORDS: [usize; 3] = [5, 6, 7];
 /// Without wide grips and hurried leaps, but with all chords that lie in the hand. It is made for a player, by `ease`.
 pub const EASED: usize = 8;
 /// The original right hand over one bass note for each chord.
 pub const BASS: usize = 9;
+/// As `EASED`, but clearly easier than the original.
+pub const EASY: usize = 10;
+/// What was "Easy" before. The left-hand patterns still have its right hand.
+pub const SPARSE: usize = 3;
 /// Stages that are not offered any more. Older choices may still refer to them.
-pub const RETIRED: [usize; 2] = [1, 2];
+pub const RETIRED: [usize; 3] = [1, 2, SPARSE];
 /// From full to thin.
-pub const PLAIN: [usize; 4] = [0, EASED, 3, 4];
+pub const PLAIN: [usize; 4] = [0, EASED, EASY, 4];
 pub const LOWEST_BASS: i32 = 40;
 pub const HIGHEST_CHORD: i32 = 64;
 // Wider leaps from the bass to the chord are what makes such basses hard.
@@ -423,7 +428,7 @@ pub fn restyle(
         let (tune, written) = if stage == BASS {
             (right.to_vec(), crate::ease::bass_line(right, left, bars, &keys))
         } else {
-            let (tune, _) = restyle(right, left, bars, 3, melody, sung, passages);
+            let (tune, _) = restyle(right, left, bars, SPARSE, melody, sung, passages);
             (tune, write(stage, right, left, bars, &keys))
         };
         let (a, b) = with_tune(
@@ -438,7 +443,7 @@ pub fn restyle(
     }
     let settings = match stage {
         2 => crate::lighten::Reduction::new(0.7),
-        3 => crate::lighten::Reduction {
+        SPARSE => crate::lighten::Reduction {
             share: 0.45,
             least: 5,
             most: 9,

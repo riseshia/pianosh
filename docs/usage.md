@@ -21,7 +21,7 @@ Download the app for Windows from [Releases](https://github.com/riseshia/pianosh
 
 ## Set your hand span
 
-Difficulty ratings and the **A little easier** arrangement depend on your hand span. The default is 20 cm.
+Difficulty ratings and the **A little easier** and **Easy** arrangements depend on your hand span. The default is 20 cm.
 
 1. Spread one hand as wide as possible. Measure from the tip of the thumb to the tip of the little finger.
 2. On the song list, click **Settings**.
@@ -67,13 +67,13 @@ Changes to the original are saved as a new version. To switch versions, use the 
 | Name | Right hand | Left hand |
 |---|---|---|
 | Original | Unchanged | Unchanged |
-| A little easier | Wide stretches and fast leaps simplified | Wide stretches and fast leaps simplified |
-| Easy | Melody and some of the other notes | Reduced |
+| A little easier | Hard places simplified | Hard places simplified |
+| Easy | More places simplified | More places simplified |
 | Very easy | Melody and few other notes | Reduced further |
 | Bass only | Unchanged | One low note per chord |
-| Held | Same as Easy | Sustained chords |
-| Oom-pah | Same as Easy | Alternating bass and chord |
-| Broken | Same as Easy | Broken chords |
+| Held | Melody and some of the other notes | Sustained chords |
+| Oom-pah | Melody and some of the other notes | Alternating bass and chord |
+| Broken | Melody and some of the other notes | Broken chords |
 
 The number next to each arrangement is its estimated difficulty. It goes up to 20, and higher is harder. Use it to compare versions of the same song.
 

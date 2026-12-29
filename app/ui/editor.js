@@ -32,7 +32,7 @@ const sectionAt = bar => state.sections.findIndex(s => s.first <= bar && bar < s
 const barsOf = s => t('editor.bars', { first: s.first + 1, end: s.end })
 const sectionTitle = s => s.name ? t(NAMES[s.name] ?? s.name) : barsOf(s)
 const ABOUT = {
-  0: 'about.original', 8: 'about.easier', 3: 'about.easy', 4: 'about.easiest',
+  0: 'about.original', 8: 'about.easier', 10: 'about.easy', 4: 'about.easiest',
   9: 'about.bass', 5: 'about.held', 6: 'about.oompah', 7: 'about.broken',
 }
 const styleName = (stage, section) => {
@@ -352,7 +352,7 @@ function drawSide() {
       element('input', { type: 'checkbox', checked: !alone, onchange: e => { alone = !e.target.checked; refresh().catch(fail) } }), t('editor.together', { n: s.same.length + 1 })))
   }
   const left = note => element('h3', {}, t('editor.left-hand'), element('span', { textContent: ` · ${note}` }))
-  box.append(element('h3', { textContent: t('editor.levels') }), ...stages(0, 8, 3, 4))
+  box.append(element('h3', { textContent: t('editor.levels') }), ...stages(0, 8, 10, 4))
   box.append(left(t('editor.right-kept')), ...stages(9))
   box.append(left(t('editor.right-easy')), ...stages(5, 6, 7))
   if (s) {

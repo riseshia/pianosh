@@ -11,8 +11,8 @@ fn songs() -> Vec<Song> {
     serde_json::from_str(include_str!("golden/arrangements.json")).unwrap()
 }
 
-/// The ends of what `a_little_below` asks for.
-const AIMS: [f64; 2] = [0.6, 0.75];
+/// The ends of what is asked for.
+const AIMS: [f64; 2] = [0.5, 0.75];
 
 fn eased(song: &Song, span: f64, aim: f64) -> scoregen_core::arrange::HandPair {
     let player = scoregen_core::ease::Player {

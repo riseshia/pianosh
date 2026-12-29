@@ -231,21 +231,31 @@ impl Session {
         let sung = song.tune.as_ref().map(|t| t.notes.clone()).unwrap_or_default();
         let melody = crate::arrange::melody_of(&right, song.tune.as_ref());
         let ranges: Vec<(usize, usize)> = song.sections.iter().map(|s| (s.first, s.stop)).collect();
-        let player = crate::ease::Player {
-            size,
-            seconds_per_beat: song.seconds_per_beat,
-            aim: crate::ease::a_little_below(crate::hand::effort(
-                (&right, &left),
-                song.seconds_per_beat,
-                song.duration,
-                size,
-            )),
+        let effort = |hands: &crate::arrange::HandPair| {
+            crate::hand::effort((&hands.0, &hands.1), song.seconds_per_beat, song.duration, size)
         };
-        let stages = crate::session::at_once(STAGES, |stage| {
-            if stage == crate::restyle::EASED {
-                return crate::ease::ease(&player, &right, &left, &song.bars, &[&sung[..], &melody].concat());
+        let full = (right.clone(), left.clone());
+        let tune = [&sung[..], &melody].concat();
+        let eased = |aim: f64| {
+            let player = crate::ease::Player {
+                size,
+                seconds_per_beat: song.seconds_per_beat,
+                aim,
+            };
+            crate::ease::ease(&player, &right, &left, &song.bars, &tune)
+        };
+        let little = eased(crate::ease::a_little_below(effort(&full)));
+        let stages = crate::session::at_once(STAGES, |stage| match stage {
+            crate::restyle::EASED => little.clone(),
+            crate::restyle::EASY => {
+                let enough = effort(&little) - crate::ease::STEP;
+                crate::ease::CLEARLY_BELOW
+                    .into_iter()
+                    .map(eased)
+                    .find(|hands| effort(hands) <= enough)
+                    .unwrap_or_else(|| eased(crate::ease::CLEARLY_BELOW[0]))
             }
-            crate::restyle::restyle(&right, &left, &song.bars, stage, &melody, &sung, Some(&ranges))
+            _ => crate::restyle::restyle(&right, &left, &song.bars, stage, &melody, &sung, Some(&ranges)),
         });
         let signatures = crate::key::key_signatures(&[right.clone(), left.clone()].concat(), &song.bars);
         let line = if song.tune.is_some() { &sung } else { &melody };
@@ -308,7 +318,9 @@ impl Session {
         }
         self.latest = saved.latest.filter(|s| *s < sections);
         let moved = |stage: usize| {
-            if stage < saved.stages {
+            if stage == crate::restyle::SPARSE {
+                crate::restyle::EASY
+            } else if stage < saved.stages {
                 stage
             } else {
                 stage - saved.stages + STAGES

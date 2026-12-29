@@ -53,8 +53,8 @@ The rules follow these constraints:
 
 | Module | Output |
 |---|---|
-| `restyle`, `lighten` | Easy, Very easy, and the left-hand patterns |
-| `ease` | A little easier, Bass only |
+| `restyle`, `lighten` | Very easy, and the left-hand patterns |
+| `ease` | A little easier, Easy, Bass only |
 | `propose` | Other styles |
 
 ## Difficulty
@@ -74,7 +74,7 @@ cargo run --release -p scoregen-core --example hand
 
 ### Making a song easier
 
-`core/src/ease.rs` makes the **A little easier** arrangement with the same model. It aims at an effort that is 0.1 below that of the song, within 0.6 and 0.75 of the limits. It changes only what is above that, and the same way in every bar with that rhythm. The tune and the first bass note of each bar stay.
+`core/src/ease.rs` makes the **A little easier** and **Easy** arrangements with the same model. **A little easier** aims at an effort 0.1 below that of the song, within 0.6 and 0.75 of the limits. **Easy** aims at 0.6, and goes down to 0.5 only if it would otherwise be hardly easier than **A little easier**, because a low aim costs rhythm. Each changes only what is above that, and the same way in every bar with that rhythm. The tune and the first bass note of each bar stay.
 
 Of the changes that help enough, it takes the one that is heard least:
 

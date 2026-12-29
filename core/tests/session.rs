@@ -16,7 +16,8 @@ struct Step {
 
 const HAND: scoregen_core::hand::Size = scoregen_core::hand::Size { span: 20.0 };
 /// Stages that the first version did not have. Its proposals were numbered on from fewer.
-const NEW_STAGES: usize = 2;
+const NEW_STAGES: usize = 3;
+const EASY: usize = scoregen_core::restyle::EASY;
 
 fn recordings() -> Vec<Recording> {
     serde_json::from_str(include_str!("golden/sessions.json")).unwrap()
@@ -144,7 +145,7 @@ fn arrangements_do_not_change_each_other() {
     let original = session.hands(None);
     assert_eq!(shelf(&session), (None, vec![]));
 
-    session.set_stage(3, None, true);
+    session.set_stage(EASY, None, true);
     let easy = session.hands(None);
     session.rename(Some("Mine".to_string()));
     session.copy();
@@ -153,7 +154,7 @@ fn arrangements_do_not_change_each_other() {
         session.arrangements().all.iter().map(|a| a.number).collect::<Vec<_>>()
     };
     assert_eq!(numbers(&session), [1, 2]);
-    let both = vec![(Some("Mine".to_string()), Some(3)), (None, Some(5))];
+    let both = vec![(Some("Mine".to_string()), Some(EASY)), (None, Some(5))];
     assert_eq!(shelf(&session), (Some(1), both.clone()));
 
     session.open(Some(0));
@@ -177,13 +178,23 @@ fn arrangements_do_not_change_each_other() {
 fn choices_from_before_there_were_arrangements_become_one() {
     let song = recordings().remove(0).song;
     let mut session = scoregen_core::session::Session::new(song.clone(), None, HAND);
-    session.set_stage(3, None, true);
+    session.set_stage(EASY, None, true);
     let mut old = serde_json::to_value(session.saved()).unwrap();
     old.as_object_mut()
         .unwrap()
         .retain(|key, _| !["arrangements", "open"].contains(&key.as_str()));
     let opened = scoregen_core::session::Session::new(song, Some(serde_json::from_value(old).unwrap()), HAND);
-    assert_eq!(shelf(&opened), (Some(0), vec![(None, Some(3))]));
+    assert_eq!(shelf(&opened), (Some(0), vec![(None, Some(EASY))]));
+    assert_eq!(opened.hands(None), session.hands(None));
+}
+
+#[test]
+fn the_former_easy_becomes_the_present_one() {
+    let song = recordings().remove(0).song;
+    let mut session = scoregen_core::session::Session::new(song.clone(), None, HAND);
+    session.set_stage(scoregen_core::restyle::SPARSE, None, true);
+    let opened = scoregen_core::session::Session::new(song, Some(session.saved()), HAND);
+    session.set_stage(EASY, None, true);
     assert_eq!(opened.hands(None), session.hands(None));
 }
 
