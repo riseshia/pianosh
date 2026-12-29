@@ -1,65 +1,103 @@
-# Using the app
+# User guide
 
 [日本語](usage.ja.md)
 
-## 1. Add a song
+This guide covers adding a recording, choosing an arrangement, and exporting the score.
 
-![The list of songs](images/songs.png)
-
-Drop a recording on the window, or click to choose one: mp3, wav, flac, m4a or ogg.
-
-The app finds out by itself what kind of music it is.
-
-| Kind | What you get |
-|---|---|
-| Piano recording | What was played, written down |
-| Instrumental | An arrangement for piano |
-| Song with vocals | An arrangement for piano. The right hand plays the sung melody |
-
-- If the kind is wrong, choose the right one beside the song.
-- Turn off **Include the vocal melody in the score** to get an accompaniment to sing to. *Leave out vocals* does the same for a song that is already there.
-- Songs and instrumentals need a model of 2.8 GB, which is downloaded once. The app asks first. **The model may not be used commercially** (CC BY-NC 4.0).
-- Everything is worked out on your computer. Recordings are not sent anywhere.
-
-## 2. Choose an arrangement
-
-![A version with fewer wide stretches, compared with the original](images/compare.png)
-
-Choose on the right, and the score shows it at once. **Notes that differ are orange.** Switch between *Now* and *Changed* to compare them by eye and ear. Nothing is kept until you click *Apply*.
+## Before you start
 
 | | |
 |---|---|
-| Original | Everything that was found |
-| A little easier | Only wide stretches and hurried leaps are changed. Chords that lie in your hand stay |
-| Easy, Very easy | The melody stays, more and more of the rest goes |
-| Bass only | The left hand plays one low note for each chord. The right hand stays |
-| Held, Oom-pah, Broken | The left hand plays plain chords in this way. The right hand is that of *Easy* |
+| Audio formats | mp3, wav, flac, m4a, ogg |
+| Model download | 2.8 GB, once. Required for everything except piano recordings |
 
-The number is the difficulty. It is meant for comparing versions, and it depends on your [hand](#4-tell-it-the-size-of-your-hand).
+The downloaded model is licensed under CC BY-NC 4.0 and may not be used commercially.
 
-The first change to an original makes a new version, so the original is never lost. The list at the top has all versions. For some songs there is also a *Short* one, that is cut shorter. **···** renames, copies and deletes versions.
+Audio is processed on your computer and is not uploaded.
 
-## 3. Change one section
+## Set your hand span
 
-![A verse is chosen, and the same verse later with it](images/section.png)
+Difficulty ratings and the **A little easier** arrangement depend on your hand span. The default is 20 cm.
 
-Click a section at the top, or a place in the score. Sections with the same melody change together, unless you turn that off.
+1. Spread one hand as wide as possible. Measure from the tip of the thumb to the tip of the little finger.
+2. On the song list, click **Settings**.
+3. Enter the length under **Hand span** (14–28 cm).
 
-For single sections there are also **Other styles**, new accompaniments to the same chords. *Show more styles* finds three more each time.
+![Settings screen](images/settings.png)
 
-| To | Do this |
+## Add a song
+
+1. Drop an audio file on the song list, or click the drop area and choose a file.
+2. If the app asks to download the model, review the terms and agree.
+3. When the analysis finishes, click **Open**.
+
+![Song list](images/songs.png)
+
+The app detects the type of music, which determines the result:
+
+| Type | Result |
 |---|---|
-| Play from a place | Double-click it |
+| Piano recording | A transcription of the performance |
+| Instrumental | A piano arrangement |
+| Song with vocals | A piano arrangement with the vocal melody in the right hand |
+
+To correct the type, select another one from the list next to the song.
+
+To create an accompaniment without the vocal melody, clear **Include the vocal melody in the score** before adding the song. For a song already in the list, click **Leave out vocals**.
+
+> [!WARNING]
+> Changing the type, **Arrange again**, **Leave out vocals** and **Add vocals** delete all arrangements of the song.
+
+## Choose an arrangement
+
+1. Select an arrangement in the right panel. The score shows a preview, with changed notes in orange.
+2. Compare it with the current version: switch between **Now** and **Changed**, and click **Listen** to play it.
+3. Click **Apply to Whole song**.
+
+![Previewing "A little easier"](images/compare.png)
+
+Changes to the original are saved as a new version. To switch versions, use the list at the top. To rename, copy or delete a version, click **···**.
+
+### Arrangements
+
+| Name | Right hand | Left hand |
+|---|---|---|
+| Original | Unchanged | Unchanged |
+| A little easier | Wide stretches and fast leaps simplified | Wide stretches and fast leaps simplified |
+| Easy | Melody and some of the other notes | Reduced |
+| Very easy | Melody and few other notes | Reduced further |
+| Bass only | Unchanged | One low note per chord |
+| Held | Same as Easy | Sustained chords |
+| Oom-pah | Same as Easy | Alternating bass and chord |
+| Broken | Same as Easy | Broken chords |
+
+The number next to each arrangement is its estimated difficulty. Higher is harder.
+
+## Change a single section
+
+1. Click a section in the bar at the top, or a measure in the score.
+2. To leave other sections with the same melody unchanged, clear **Change all … places with this melody**.
+3. Select an arrangement and click **Apply**.
+
+![A verse selected together with its repeat](images/section.png)
+
+Sections also have **Other styles**, which are alternative accompaniments. Click **Show more styles** to generate three more.
+
+## Export the score
+
+| Format | Command | Use |
+|---|---|---|
+| PDF | **Save PDF** | Printing on A4 |
+| MusicXML | **···** > **Save MusicXML** | Editing in notation software such as MuseScore |
+
+To edit the title, composer and arranger, click **···** > **Details**.
+
+## Shortcuts
+
+| Action | Input |
+|---|---|
 | Play or stop | Space |
-| Leave what you are trying out | Esc |
-| Undo, redo | Ctrl+Z, Ctrl+Y |
-
-## 4. Tell it the size of your hand
-
-![Settings](images/settings.png)
-
-Spread your hand as wide as it goes and measure from the tip of the thumb to the tip of the little finger. With 20 cm an octave is just within reach, so *A little easier* leaves one of the two notes of an octave out. With a larger hand octaves stay.
-
-## 5. Save the score
-
-*Save PDF* makes A4 pages to print. **··· → Save MusicXML** makes a file for notation programs such as MuseScore. Title, composer and arranger are under **··· → Details**.
+| Play from a measure | Double-click the measure |
+| Cancel the preview | Esc |
+| Undo | Ctrl+Z |
+| Redo | Ctrl+Y or Ctrl+Shift+Z |
