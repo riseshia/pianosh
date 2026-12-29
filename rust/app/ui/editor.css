@@ -1,0 +1,53 @@
+  :root { --ink:#1d1d1f; --soft:#62615e; --line:#d9d8d4; --desk:#dcdbd8; --card:#fff; --hover:#f2f1ee; --pick:#1f57c8; --pickbg:#e6eefc; --changed:#d9540b; --changed-text:#b04205 }
+  * { box-sizing:border-box }
+  body { margin:0; font:15px/1.45 "Pretendard","Noto Sans KR","Malgun Gothic",system-ui,sans-serif; color:var(--ink); background:var(--desk); height:100vh; overflow:hidden; display:grid; grid-template:52px auto minmax(0,1fr) / minmax(0,1fr) 336px }
+  button, .button { font:inherit; padding:6px 12px; border:0; border-radius:6px; background:none; color:inherit; cursor:pointer; white-space:nowrap; text-decoration:none }
+  button:hover, .button:hover { background:var(--hover) } button:disabled { opacity:.35; cursor:default }
+  :focus-visible { outline:2px solid var(--pick); outline-offset:-2px }
+  select, input { font:inherit; color:inherit; padding:5px 8px; border:1px solid var(--line); border-radius:6px; background:var(--card); min-width:0; max-width:100%; text-overflow:ellipsis }
+  .main { background:var(--pick); color:#fff; font-weight:600 } .main:hover { background:#17479f } .main:disabled { background:var(--hover); color:var(--soft); opacity:1 }
+  .icon { display:grid; place-items:center; width:38px; height:36px; padding:0; flex:none } .icon svg { width:19px; height:19px; fill:currentColor }
+  .note { color:var(--soft); margin:4px 0 12px; font-size:13px }
+
+  header { grid-column:1/-1; display:flex; gap:4px; align-items:center; padding:0 10px; background:var(--card) }
+  h1 { font-size:15px; font-weight:600; margin:0 8px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1; min-width:0 }
+  #arrangement { width:290px; flex:0 1 auto }
+  #menu { position:fixed; inset:50px 60px auto auto; margin:0; padding:6px; border:1px solid var(--line); border-radius:8px; box-shadow:0 6px 20px #0003; color:inherit } #menu button { display:block; width:100%; text-align:left; padding:8px 14px }
+
+  #map { grid-column:1/-1; display:flex; background:var(--card); border-block:1px solid var(--line); overflow-x:auto }
+  #map button { flex:1 0 84px; min-width:0; text-align:left; border-radius:0; border-right:1px solid var(--line); padding:8px 10px; line-height:1.35 }
+  #map button > * { display:block; overflow:hidden; text-overflow:ellipsis } #map b { font-weight:600 } #map span { font-size:13px; color:var(--soft) }
+  #map .whole { flex:0 0 112px } #map .on { background:var(--pickbg); box-shadow:inset 0 -3px var(--pick) } #map .changed span { color:var(--changed-text); font-weight:600 }
+
+  main { overflow:auto; padding:20px 20px 64px }
+  .page { position:relative; background:#fff; width:100%; max-width:900px; aspect-ratio:210/297; margin:0 auto 18px; box-shadow:0 1px 3px #0004 } .page svg { width:100%; height:100%; display:block }
+  g.changed { color:var(--changed); fill:var(--changed) } g.sounding { color:var(--pick); fill:var(--pick) }
+  .hit { position:absolute; cursor:pointer } .hit:hover { background:#1f57c812 } .hit.on { background:#1f57c80d } .hit.on:hover { background:#1f57c81c }
+  .edge { position:absolute; width:4px; margin-left:-12px; border-radius:2px; background:var(--pick); pointer-events:none } .edge.inside { width:3px; margin-left:-1px }
+  .head { position:absolute; width:2px; background:var(--pick); pointer-events:none; z-index:2 }
+
+  aside { background:var(--card); border-left:1px solid var(--line); display:flex; flex-direction:column; min-height:0 }
+  #side { flex:1; overflow:auto; padding:16px 0 12px }
+  aside h2 { font-size:21px; font-weight:700; line-height:1.25; margin:0 20px } aside .note { margin:3px 20px 0 }
+  aside h3 { font-size:13px; font-weight:600; color:var(--soft); margin:16px 20px 4px } h3 span { font-weight:400 }
+  .together { display:flex; gap:8px; align-items:center; margin:8px 20px 0; font-size:14px } .together input { margin:0; accent-color:var(--pick) }
+  .choice { position:relative; display:grid; grid-template-columns:minmax(0,1fr) auto; column-gap:10px; align-items:center; min-height:44px; padding:5px 20px; cursor:pointer }
+  .choice:hover { background:var(--hover) } .choice b { font-weight:500; line-height:1.3; word-break:keep-all } .choice small { grid-row:2; font-size:13px; line-height:1.3; color:var(--soft) }
+  .choice i { grid-column:2; grid-row:1/3; font-style:normal; font-size:13px; color:var(--soft); text-align:right }
+  .choice input { position:absolute; opacity:0; width:1px; height:1px } .choice:has(:focus-visible) { outline:2px solid var(--pick); outline-offset:-2px }
+  .choice:has(:checked) { background:var(--pickbg) } .choice:has(:checked) b { font-weight:700; color:var(--pick) }
+  #side > button { margin:6px 8px 0; color:var(--pick); font-weight:500 }
+  footer { border-top:1px solid var(--line); padding:12px 16px 16px; display:grid; gap:10px 8px; grid-template-columns:auto auto minmax(0,1fr) }
+  footer .icon, #play { height:40px; background:var(--hover) } #play { display:flex; align-items:center; gap:6px; padding:0 13px 0 9px; font-weight:600 } #play svg { width:20px; height:20px; fill:currentColor }
+  footer .icon:hover, #play:hover { background:#e6e5e1 }
+  #compare { display:grid; grid-template-columns:1fr 1fr; padding:3px; border-radius:6px; background:var(--hover) } #compare.idle { visibility:hidden }
+  #compare button { padding:0; border-radius:4px; color:var(--soft) } #compare [aria-pressed=true] { background:var(--card); color:var(--ink); font-weight:600; box-shadow:0 1px 2px #0003 }
+  #apply { grid-column:1/-1; height:44px; overflow:hidden; text-overflow:ellipsis }
+
+  #toast { position:fixed; bottom:20px; left:calc((100% - 336px) / 2); transform:translateX(-50%); display:flex; align-items:center; gap:6px; background:var(--ink); color:#fff; padding:6px 8px 6px 16px; min-height:46px; border-radius:8px; max-width:min(70vw,640px); overflow-wrap:anywhere; opacity:0; visibility:hidden; transition:opacity .2s; z-index:3 } #toast.show { opacity:1; visibility:visible }
+  #toast span { padding-right:8px } #toast button { color:#9dbdff; font-weight:600 } #toast button:hover { background:#3a3a3c }
+  @media (max-width:900px) { body { grid-template:52px auto minmax(0,1fr) minmax(0,48vh) / minmax(0,1fr) } aside { border-left:0; border-top:1px solid var(--line) } #toast { left:50%; bottom:calc(48vh + 12px) } #arrangement { width:180px } }
+  :lang(ja) body { font-family:"Yu Gothic UI","Meiryo","Noto Sans JP",system-ui,sans-serif }
+  dialog { width:420px; padding:20px 22px; border:1px solid var(--line); border-radius:10px; color:inherit } dialog::backdrop { background:#22252b66 } dialog h2 { font-size:16px; margin:0 0 14px }
+  .field { display:flex; gap:7px; align-items:center; margin:0 0 12px } .field span { flex:0 0 70px } .field input { flex:1 }
+  .buttons { display:flex; justify-content:flex-end; gap:10px }

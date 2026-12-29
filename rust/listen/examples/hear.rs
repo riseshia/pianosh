@@ -1,0 +1,83 @@
+//! Prints what each part hears: hear <library> <models> <audio> <piano|beats|kind|parts|onsets|resampled|song> [cpu]
+
+fn main() -> Result<(), String> {
+    let arguments: Vec<_> = std::env::args().collect();
+    let models = scoregen_listen::model::Models::new(
+        arguments[1].as_ref(),
+        vec![arguments[2].as_str().into()],
+        arguments.get(5).is_none(),
+    )?;
+    let start = std::time::Instant::now();
+    let sound = scoregen_listen::audio::read(arguments[3].as_ref())?;
+    eprintln!("read {:.1}s, {} s long", start.elapsed().as_secs_f64(), sound.seconds());
+    for name in ["beats", "piano", "piano_touch", "instruments"] {
+        let opened = models.open(&format!("{name}.onnx"), scoregen_listen::model::Device::Graphics)?;
+        let on_card = opened.device() == scoregen_listen::model::Device::Graphics;
+        eprintln!(
+            "{name} on graphics card: {on_card} {:.1}s",
+            start.elapsed().as_secs_f64()
+        );
+    }
+    let start = std::time::Instant::now();
+    let found = match arguments[4].as_str() {
+        "piano" => {
+            let notes = scoregen_listen::piano::listen(&models, &sound)?;
+            let row = |n: &scoregen_core::quantize::PerformedNote| (n.onset, n.offset, n.pitch, n.velocity);
+            serde_json::json!(notes.iter().map(row).collect::<Vec<_>>())
+        }
+        "beats" => {
+            let evidence = scoregen_listen::beats::listen(&models, &sound)?;
+            serde_json::json!([evidence.beats, evidence.downbeats])
+        }
+        "kind" => {
+            let mut separator = scoregen_listen::instruments::Separator::new(&models)?;
+            let ready = scoregen_listen::instruments::ready(&sound);
+            let kind = scoregen_listen::instruments::kind(&mut separator, &ready)?;
+            serde_json::json!(format!("{kind:?}"))
+        }
+        "parts" => {
+            let mut separator = scoregen_listen::instruments::Separator::new(&models)?;
+            let ready = scoregen_listen::instruments::ready(&sound);
+            serde_json::json!(separator.separate(&ready, &scoregen_listen::instruments::PARTS)?)
+        }
+        "resampled" => serde_json::json!([
+            sound.mono().at_rate(24000, &scoregen_listen::audio::PLAIN).channels[0],
+            sound.mono().at_rate(22050, &scoregen_listen::audio::FINE).channels[0]
+        ]),
+        "onsets" => {
+            let mono = sound
+                .mono()
+                .at_rate(scoregen_listen::onsets::RATE, &scoregen_listen::audio::FINE);
+            let samples = &mono.channels[0];
+            serde_json::json!([
+                scoregen_listen::onsets::onsets(samples),
+                scoregen_listen::onsets::loudness(samples)
+                    .iter()
+                    .map(|l| f64::from(*l))
+                    .collect::<Vec<_>>()
+            ])
+        }
+        _ => {
+            let sheet = scoregen_listen::song::listen(&models, &sound, |_| ())?;
+            let chords: Vec<_> = sheet
+                .chords
+                .iter()
+                .map(|c| (c.start, c.end, &c.tones, c.bass))
+                .collect();
+            serde_json::json!({
+                "vocal": sheet.vocal, "instrumental": sheet.instrumental, "chords": chords,
+                "beats": sheet.beats, "downbeats": sheet.downbeats, "sections": sheet.sections,
+            })
+        }
+    };
+    #[cfg(target_os = "linux")]
+    if let Ok(status) = std::fs::read_to_string("/proc/self/status") {
+        eprintln!(
+            "{}",
+            status.lines().find(|l| l.starts_with("VmHWM")).unwrap_or_default()
+        );
+    }
+    eprintln!("{} {:.1}s", arguments[4], start.elapsed().as_secs_f64());
+    println!("{found}");
+    Ok(())
+}

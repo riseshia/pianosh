@@ -1,0 +1,257 @@
+//! The same choices as in the first version, which was written in Python.
+
+#[derive(serde::Deserialize)]
+struct Recording {
+    song: scoregen_core::session::Song,
+    steps: Vec<Step>,
+    saved: scoregen_core::session::Saved,
+}
+
+#[derive(serde::Deserialize)]
+struct Step {
+    what: Vec<serde_json::Value>,
+    state: serde_json::Value,
+    hands: scoregen_core::arrange::HandPair,
+}
+
+const HAND: scoregen_core::hand::Reach = scoregen_core::hand::Reach(11);
+/// Stages that the first version did not have. Its proposals were numbered on from fewer.
+const NEW_STAGES: usize = 2;
+
+fn recordings() -> Vec<Recording> {
+    serde_json::from_str(include_str!("golden/sessions.json")).unwrap()
+}
+
+fn renumbered(stage: usize) -> usize {
+    if stage < 8 { stage } else { stage + NEW_STAGES }
+}
+
+fn act(session: &mut scoregen_core::session::Session, what: &[serde_json::Value]) {
+    let number = |i: usize| what[i].as_u64().map(|n| usize::try_from(n).unwrap());
+    match what[0].as_str().unwrap() {
+        "open" => {}
+        "set_stage" => session.set_stage(renumbered(number(1).unwrap()), number(2), what[3] == true),
+        "match_others" => session.match_others(),
+        "undo_match" if session.state().matched => session.undo(),
+        "undo_match" => {}
+        "propose" => session.propose(number(1).unwrap(), number(2)).unwrap(),
+        other => panic!("unknown step {other}"),
+    }
+}
+
+/// Everything that is in `expected` is in `found`, where whole numbers may be written as fractions.
+fn assert_same(found: &serde_json::Value, expected: &serde_json::Value, place: &str) {
+    match (found, expected) {
+        (serde_json::Value::Object(a), serde_json::Value::Object(b)) => {
+            for (key, value) in b {
+                // Difficulty is measured in another way now, for other stages.
+                if key == "stages" || key.to_lowercase().contains("difficult") {
+                    continue;
+                }
+                if key == "stage" {
+                    let stage = value.as_u64().map(|n| renumbered(usize::try_from(n).unwrap()) as u64);
+                    assert_eq!(a[key].as_u64(), stage, "{place}.{key}");
+                    continue;
+                }
+                assert_same(&a[key], value, &format!("{place}.{key}"));
+            }
+        }
+        (serde_json::Value::Array(a), serde_json::Value::Array(b)) => {
+            assert_eq!(a.len(), b.len(), "{place}");
+            for (i, (a, b)) in a.iter().zip(b).enumerate() {
+                assert_same(a, b, &format!("{place}[{i}]"));
+            }
+        }
+        (serde_json::Value::Number(a), serde_json::Value::Number(b)) => assert_eq!(a.as_f64(), b.as_f64(), "{place}"),
+        _ => assert_eq!(found, expected, "{place}"),
+    }
+}
+
+#[test]
+fn choices_lead_to_the_same_notes() {
+    for recording in recordings() {
+        let mut session = scoregen_core::session::Session::new(recording.song, None, HAND);
+        for step in recording.steps {
+            // Later proposals keep away from the new stages too.
+            if step.what[0] == "propose" && step.what[1] == 1 {
+                break;
+            }
+            act(&mut session, &step.what);
+            // It chooses from the stages there are.
+            if step.what[0] == "match_others" {
+                continue;
+            }
+            let state = serde_json::to_value(session.state()).unwrap();
+            assert_same(&state, &step.state, &format!("{:?}", step.what));
+            assert_eq!(session.hands(None), step.hands, "{:?}", step.what);
+        }
+    }
+}
+
+#[test]
+fn choices_are_found_again() {
+    for recording in recordings() {
+        // Files from the Python version have more in them.
+        let last = recording.steps.last().unwrap();
+        let opened = scoregen_core::session::Session::new(recording.song.clone(), Some(recording.saved), HAND);
+        assert_eq!(opened.hands(None), last.hands);
+        let again = scoregen_core::session::Session::new(recording.song, Some(opened.saved()), HAND);
+        assert_eq!(again.state(), opened.state());
+    }
+}
+
+#[test]
+fn preview_changes_nothing() {
+    let song = recordings().remove(0).song;
+    let session = scoregen_core::session::Session::new(song, None, HAND);
+    let before = session.hands(None);
+    let preview = scoregen_core::session::Preview {
+        section: Some(0),
+        stage: 4,
+        everywhere: false,
+    };
+    assert_ne!(session.hands(Some(preview)), before);
+    assert_eq!(session.hands(None), before);
+}
+
+#[test]
+fn excerpt_starts_at_zero_and_ends_with_its_bars() {
+    let song = recordings().remove(0).song;
+    let excerpt = scoregen_core::session::Session::new(song, None, HAND).excerpt(6, 4, None);
+    assert_eq!((excerpt.bars.len(), excerpt.bars[0].start), (2, 0));
+    let end = scoregen_core::restyle::bar_end(excerpt.bars[1]);
+    assert!(
+        excerpt
+            .right
+            .iter()
+            .chain(&excerpt.left)
+            .all(|n| n.start >= 0 && n.start + n.duration <= end)
+    );
+}
+
+/// The open arrangement, and of each its name and its stage.
+type Shelf = (Option<usize>, Vec<(Option<String>, Option<usize>)>);
+
+fn shelf(session: &scoregen_core::session::Session) -> Shelf {
+    let found = session.arrangements();
+    (found.open, found.all.into_iter().map(|a| (a.name, a.stage)).collect())
+}
+
+#[test]
+fn arrangements_do_not_change_each_other() {
+    let song = recordings().remove(0).song;
+    let mut session = scoregen_core::session::Session::new(song.clone(), None, HAND);
+    let original = session.hands(None);
+    assert_eq!(shelf(&session), (None, vec![]));
+
+    session.set_stage(3, None, true);
+    let easy = session.hands(None);
+    session.rename(Some("Mine".to_string()));
+    session.copy();
+    session.set_stage(5, None, true);
+    let numbers = |session: &scoregen_core::session::Session| {
+        session.arrangements().all.iter().map(|a| a.number).collect::<Vec<_>>()
+    };
+    assert_eq!(numbers(&session), [1, 2]);
+    let both = vec![(Some("Mine".to_string()), Some(3)), (None, Some(5))];
+    assert_eq!(shelf(&session), (Some(1), both.clone()));
+
+    session.open(Some(0));
+    assert_eq!(session.hands(None), easy);
+    let mut again = scoregen_core::session::Session::new(song, Some(session.saved()), HAND);
+    assert_eq!(shelf(&again), (Some(0), both.clone()));
+    assert_eq!(again.hands(None), easy);
+
+    again.open(None);
+    assert_eq!(again.hands(None), original);
+    assert_eq!(shelf(&again), (None, both.clone()));
+    again.open(Some(0));
+    again.delete();
+    assert_eq!(shelf(&again), (None, both[1..].to_vec()));
+    again.number_after(4);
+    again.copy();
+    assert_eq!(numbers(&again), [2, 5]);
+}
+
+#[test]
+fn choices_from_before_there_were_arrangements_become_one() {
+    let song = recordings().remove(0).song;
+    let mut session = scoregen_core::session::Session::new(song.clone(), None, HAND);
+    session.set_stage(3, None, true);
+    let mut old = serde_json::to_value(session.saved()).unwrap();
+    old.as_object_mut()
+        .unwrap()
+        .retain(|key, _| !["arrangements", "open"].contains(&key.as_str()));
+    let opened = scoregen_core::session::Session::new(song, Some(serde_json::from_value(old).unwrap()), HAND);
+    assert_eq!(shelf(&opened), (Some(0), vec![(None, Some(3))]));
+    assert_eq!(opened.hands(None), session.hands(None));
+}
+
+#[test]
+fn file_name_is_allowed_by_windows() {
+    let mut song = recordings().remove(0).song;
+    song.name = "A/B?".to_string();
+    let session = scoregen_core::session::Session::new(song, None, HAND);
+    assert_eq!(session.file_name("Easy: 10.3."), "A_B_ - Easy_ 10.3");
+}
+
+#[test]
+fn a_change_can_be_taken_back() {
+    let recording = recordings().remove(0);
+    let mut session = scoregen_core::session::Session::new(recording.song, None, HAND);
+    assert!(!session.arrangements().undoable);
+    session.set_stage(3, None, true);
+    let easy = session.hands(None);
+    session.set_stage(5, Some(0), false);
+    assert_ne!(session.hands(None), easy);
+    session.undo();
+    assert_eq!(session.hands(None), easy);
+    assert_eq!(session.arrangements().all.len(), 1);
+    // The first change made the arrangement.
+    session.undo();
+    let arrangements = session.arrangements();
+    assert_eq!((arrangements.open, arrangements.all.len()), (None, 0));
+    assert!(!arrangements.undoable);
+    session.redo();
+    assert_eq!(session.hands(None), easy);
+    assert!(session.arrangements().redoable);
+    // Another change leaves nothing to go on to.
+    session.set_stage(4, None, true);
+    assert!(!session.arrangements().redoable);
+}
+
+#[test]
+fn a_preview_can_be_of_the_whole_song() {
+    let recording = recordings().remove(0);
+    let mut session = scoregen_core::session::Session::new(recording.song, None, HAND);
+    let preview = scoregen_core::session::Preview {
+        section: None,
+        stage: 3,
+        everywhere: false,
+    };
+    let heard = session.hands(Some(preview));
+    session.set_stage(3, None, true);
+    assert_eq!(heard, session.hands(None));
+}
+
+#[test]
+fn a_preview_shows_what_will_be_changed() {
+    for recording in recordings() {
+        let mut session = scoregen_core::session::Session::new(recording.song, None, HAND);
+        let state = session.state();
+        let Some(section) = state.sections.iter().position(|s| !s.same.is_empty()) else {
+            continue;
+        };
+        for stage in [3, state.stages.len()] {
+            let preview = scoregen_core::session::Preview {
+                section: Some(section),
+                stage,
+                everywhere: true,
+            };
+            let heard = session.hands(Some(preview));
+            session.set_stage(stage, Some(section), true);
+            assert_eq!(heard, session.hands(None));
+            session.undo();
+        }
+    }
+}

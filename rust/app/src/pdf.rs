@@ -1,0 +1,53 @@
+//! Put drawn pages of a score into a PDF.
+
+/// The symbols for notes inside text, such as in "♩ = 120".
+static MUSIC_FONT: &[u8] = include_bytes!("../assets/Leipzig.ttf");
+/// A4 in points.
+const PAGE: (f32, f32) = (595.28, 841.89);
+
+pub fn from_pages(pages: &[String], title: &str, author: &str) -> Result<Vec<u8>, String> {
+    let mut options = svg2pdf::usvg::Options::default();
+    let fonts = options.fontdb_mut();
+    fonts.load_system_fonts();
+    fonts.load_font_data(MUSIC_FONT.to_vec());
+    let mut next = pdf_writer::Ref::new(1);
+    let (catalog, tree) = (next.bump(), next.bump());
+    let mut pdf = pdf_writer::Pdf::new();
+    let mut ids = vec![];
+    for page in pages {
+        let drawing =
+            svg2pdf::usvg::Tree::from_str(page, &options).map_err(|e| format!("악보를 그리지 못했어요: {e}"))?;
+        let (chunk, drawn) = svg2pdf::to_chunk(&drawing, svg2pdf::ConversionOptions::default())
+            .map_err(|e| format!("PDF를 만들지 못했어요: {e}"))?;
+        let mut numbers = std::collections::HashMap::new();
+        let chunk = chunk.renumber(|old| *numbers.entry(old).or_insert_with(|| next.bump()));
+        let drawn = *numbers.get(&drawn).ok_or("PDF를 만들지 못했어요.")?;
+        let (id, content) = (next.bump(), next.bump());
+        let mut entry = pdf.page(id);
+        entry
+            .media_box(pdf_writer::Rect::new(0.0, 0.0, PAGE.0, PAGE.1))
+            .parent(tree)
+            .contents(content);
+        entry.resources().x_objects().pair(pdf_writer::Name(b"S"), drawn);
+        // Writes the page into the file.
+        drop(entry);
+        let mut drawing = pdf_writer::Content::new();
+        drawing
+            .transform([PAGE.0, 0.0, 0.0, PAGE.1, 0.0, 0.0])
+            .x_object(pdf_writer::Name(b"S"));
+        pdf.stream(content, &drawing.finish());
+        pdf.extend(&chunk);
+        ids.push(id);
+    }
+    let mut info = pdf.document_info(next.bump());
+    info.title(pdf_writer::TextStr(title));
+    if !author.is_empty() {
+        info.author(pdf_writer::TextStr(author));
+    }
+    info.creator(pdf_writer::TextStr("scoregen"));
+    drop(info);
+    pdf.catalog(catalog).pages(tree);
+    let count = i32::try_from(ids.len()).map_err(|e| e.to_string())?;
+    pdf.pages(tree).kids(ids).count(count);
+    Ok(pdf.finish())
+}

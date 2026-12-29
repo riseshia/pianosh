@@ -1,0 +1,33 @@
+# Recordings and what was made from them
+/data/
+/out/
+*.mp3
+*.wav
+*.flac
+*.m4a
+*.ogg
+*.mid
+*.midi
+*.musicxml
+# The first version, in Python
+/src/
+/tests/
+/scripts/
+/pyproject.toml
+/uv.lock
+# Models
+*.onnx
+*.safetensors
+*.pt
+*.pth
+
+.env*
+*.pem
+*.key
+
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+/rust/target/
+/rust/app/gen/

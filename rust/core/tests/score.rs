@@ -1,0 +1,178 @@
+//! What a reader finds in the written score.
+
+fn note(start: i32, duration: i32, pitch: i32) -> scoregen_core::note::Note {
+    scoregen_core::note::Note {
+        start,
+        duration,
+        pitch,
+        velocity: 80,
+        onset: 0.0,
+    }
+}
+
+/// The notes and rests of a right hand in C, without line breaks, from bars of four beats.
+fn written(right: &[scoregen_core::note::Note], bars: i32) -> Vec<String> {
+    excerpt(right, bars, 0..bars as usize)
+}
+
+fn excerpt(right: &[scoregen_core::note::Note], bars: i32, shown: std::ops::Range<usize>) -> Vec<String> {
+    let xml = musicxml(right, &vec![0; bars as usize], shown);
+    assert!(xml.contains("<work-title>Tom &amp; Jerry &lt;1&gt;</work-title>"));
+    assert!(xml.contains("<identification><creator type=\"composer\">A &amp; B</creator><encoding>"));
+    let symbols = xml.split("<note").skip(1).filter(|n| n.contains("<staff>1</staff>"));
+    symbols.map(str::to_string).collect()
+}
+
+fn musicxml(right: &[scoregen_core::note::Note], signatures: &[i32], shown: std::ops::Range<usize>) -> String {
+    compared(right, None, signatures, shown)
+}
+
+fn compared(
+    right: &[scoregen_core::note::Note],
+    against: Option<&scoregen_core::arrange::HandPair>,
+    signatures: &[i32],
+    shown: std::ops::Range<usize>,
+) -> String {
+    let bars: Vec<_> = (0..)
+        .take(signatures.len())
+        .map(|i| scoregen_core::note::Bar {
+            start: i * 96,
+            beats: 4,
+        })
+        .collect();
+    scoregen_core::score::Score {
+        credits: &scoregen_core::score::Credits {
+            title: "Tom & Jerry <1>".to_string(),
+            composer: "A & B".to_string(),
+            arranger: String::new(),
+        },
+        right,
+        left: &[],
+        bars: &bars,
+        signatures,
+        seconds_per_beat: 0.5,
+        shown,
+        slowing: &[],
+        swings: false,
+        against,
+    }
+    .to_musicxml()
+}
+
+fn count(symbols: &[String], what: &str) -> usize {
+    symbols.iter().filter(|s| s.contains(what)).count()
+}
+
+/// Which of the notes and rests of one bar are marked as changed.
+fn marked(now: &[scoregen_core::note::Note], before: &[scoregen_core::note::Note]) -> Vec<bool> {
+    let xml = compared(now, Some(&(before.to_vec(), vec![])), &[0], 0..1);
+    let symbols = xml.split("<note").skip(1).filter(|n| n.contains("<staff>1</staff>"));
+    symbols.map(|n| n.starts_with(" color=")).collect()
+}
+
+#[test]
+fn only_what_is_written_differently_is_marked() {
+    let quarters = [note(0, 24, 72), note(24, 24, 74), note(48, 24, 76), note(72, 24, 77)];
+    assert_eq!(marked(&quarters, &quarters), [false; 4]);
+    let mut other = quarters;
+    other[1].pitch = 71;
+    assert_eq!(marked(&other, &quarters), [false, true, false, false]);
+}
+
+#[test]
+fn places_where_notes_are_gone_are_marked() {
+    let quarters = [note(0, 24, 72), note(24, 24, 74), note(48, 24, 76), note(72, 24, 77)];
+    let chord = [&quarters[..], &[note(48, 24, 72)]].concat();
+    assert_eq!(marked(&quarters, &chord), [false, false, true, false]);
+    // A rest is left.
+    assert_eq!(marked(&quarters[..3], &quarters), [false, false, false, true]);
+    // So it is where a note is not held any more.
+    assert_eq!(marked(&[note(0, 24, 72)], &[note(0, 96, 72)]), [true, true, true]);
+    // The note before is held longer.
+    let held = [quarters[0], note(24, 48, 74), quarters[3]];
+    assert_eq!(marked(&held, &quarters), [false, true, false]);
+}
+
+#[test]
+fn note_over_the_bar_line_is_tied() {
+    let symbols = written(&[note(72, 48, 72), note(120, 72, 74)], 2);
+    assert!(symbols[1].contains("<tie type=\"start\"/>") && !symbols[1].contains("<tie type=\"stop\"/>"));
+    assert!(symbols[2].contains("<tie type=\"stop\"/>") && !symbols[2].contains("<tie type=\"start\"/>"));
+    assert_eq!(count(&symbols, "<tie "), 2);
+}
+
+#[test]
+fn short_notes_are_beamed_by_the_beat() {
+    let symbols = written(&(0..8).map(|i| note(i * 12, 12, 72 + i)).collect::<Vec<_>>(), 1);
+    assert_eq!(count(&symbols, "<beam number=\"1\">begin</beam>"), 4);
+    assert_eq!(count(&symbols, "<beam number=\"1\">end</beam>"), 4);
+}
+
+#[test]
+fn dotted_rhythm_gets_a_hook() {
+    let symbols = written(&[note(0, 18, 72), note(18, 6, 74), note(24, 72, 76)], 1);
+    assert!(symbols[0].contains("<dot/>"));
+    assert!(symbols[1].contains("<beam number=\"2\">backward hook</beam>"));
+}
+
+#[test]
+fn triplets_are_bracketed_by_the_beat() {
+    let symbols = written(&(0..12).map(|i| note(i * 8, 8, 72)).collect::<Vec<_>>(), 1);
+    assert_eq!(count(&symbols, "<actual-notes>3</actual-notes>"), 12);
+    assert_eq!(count(&symbols, "<tuplet type=\"start\"/>"), 4);
+    assert_eq!(count(&symbols, "<tuplet type=\"stop\"/>"), 4);
+}
+
+#[test]
+fn accidental_holds_until_the_end_of_the_bar() {
+    // Two beats apart, or the notes around would change how they are spelled.
+    let notes: Vec<_> = (0..)
+        .zip([78, 78, 78, 77, 77, 77])
+        .map(|(i, p)| note(i * 48, 48, p))
+        .collect();
+    let symbols = written(&notes, 3);
+    let shown: Vec<_> = symbols.iter().map(|s| s.contains("<accidental>")).collect();
+    assert_eq!(shown, [true, false, true, true, false, false]);
+}
+
+#[test]
+fn accompaniment_under_a_long_note_has_its_own_voice() {
+    let symbols = written(&[note(0, 48, 84), note(24, 24, 64), note(48, 48, 83)], 1);
+    assert_eq!(
+        count(&symbols, "<voice>2</voice>"),
+        count(&symbols, "print-object=\"no\"") + 1
+    );
+}
+
+#[test]
+fn bars_look_as_in_the_whole_score() {
+    // What follows a note decides how it is spelled, also over the bar line.
+    let notes = [note(0, 72, 76), note(72, 24, 80), note(96, 24, 81), note(120, 72, 80)];
+    let whole = written(&notes, 2);
+    let bars = [excerpt(&notes, 2, 0..1), excerpt(&notes, 2, 1..2)].concat();
+    assert_eq!(bars, whole);
+}
+
+#[test]
+fn barlines_show_a_new_key_and_the_end() {
+    let styles = |shown| {
+        let xml = musicxml(&[note(0, 288, 72)], &[0, 2, 2], shown);
+        let measures = xml.split("</measure>").take(xml.matches("</measure>").count());
+        measures
+            .map(|m| (m.contains("light-light"), m.contains("light-heavy")))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(styles(0..3), [(true, false), (false, false), (false, true)]);
+    assert_eq!(styles(1..2), [(false, false)]);
+}
+
+#[test]
+fn accidental_is_repeated_when_its_tie_is_cut_off() {
+    let notes = [note(72, 48, 78), note(120, 72, 78)];
+    let marked = |symbols: &[String]| symbols.iter().map(|s| s.contains("<accidental>")).collect::<Vec<_>>();
+    let whole = written(&notes, 2);
+    let second = excerpt(&notes, 2, 1..2);
+    let before_bar_two = whole.len() - second.len();
+    assert!(!marked(&whole)[before_bar_two]);
+    assert!(marked(&second)[0]);
+}

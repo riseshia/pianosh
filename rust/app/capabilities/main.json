@@ -1,0 +1,14 @@
+{
+  "identifier": "main",
+  "windows": ["main"],
+  "permissions": [
+    "core:default",
+    "dialog:allow-open",
+    "dialog:allow-save",
+    "dialog:allow-ask",
+    {
+      "identifier": "opener:allow-open-url",
+      "allow": [{ "url": "https://huggingface.co/m-a-p/*" }, { "url": "https://creativecommons.org/licenses/by-nc/4.0/*" }]
+    }
+  ]
+}

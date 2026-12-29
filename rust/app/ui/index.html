@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<title>scoregen</title>
+<link rel="stylesheet" href="home.css">
+<body>
+<div class="wrap">
+  <div class="head"><h1>피아노 악보 만들기</h1><a class="button" href="settings.html">설정</a></div>
+  <button class="drop" id="drop"><b>노래 파일을 여기에 끌어다 놓거나 눌러서 고르세요</b><span class="soft small">mp3, wav, flac, m4a, ogg · 악보를 뽑은 다음, 화면에서 편곡을 고르고 PDF나 MusicXML로 저장해요.</span></button>
+  <p class="small"><label><input type="checkbox" id="vocal" checked> 노래(보컬) 멜로디도 악보에 넣기</label> <span class="soft">— 끄면 반주만 남아서 직접 부르기 좋아요. 노래가 없는 곡에는 영향이 없어요.</span></p>
+  <p class="small soft" id="download" hidden>노래나 밴드 곡을 들으려면 모델을 한 번 받아야 해요(2.8GB). 받기 전에 먼저 물어볼게요. 피아노 연주는 안 받아도 돼요.</p>
+  <p class="bad" id="error" role="alert" hidden></p>
+  <div class="head"><h2>내 곡</h2></div>
+  <div class="card list" id="songs" aria-live="polite"></div>
+</div>
+<dialog id="agreement" aria-labelledby="agreement-title">
+  <h2 id="agreement-title">노래를 듣는 모델을 받을까요?</h2>
+  <p>노래나 밴드 곡에서 멜로디와 화음을 들으려면 모델이 필요해요. Hugging Face에서 2.8GB를 한 번만 받아요.</p>
+  <p><b>m-a-p가 만든 모델이고, 비상업적 용도로만 쓸 수 있어요.</b></p>
+  <p class="small"><a href="https://creativecommons.org/licenses/by-nc/4.0/">라이선스 (CC BY-NC 4.0)</a> · <a href="https://huggingface.co/m-a-p/SheetSage2">SheetSage2</a> · <a href="https://huggingface.co/m-a-p/MERT-v2-FullSong">MERT-v2-FullSong</a></p>
+  <form method="dialog"><button value="">취소</button><button class="main" value="agreed">동의하고 받기</button></form>
+</dialog>
+<script src="text.js"></script>
+<script src="home.js"></script>
+</html>

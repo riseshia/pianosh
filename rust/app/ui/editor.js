@@ -1,0 +1,508 @@
+const { invoke } = window.__TAURI__.core
+const where = new URLSearchParams(location.search), open = { id: where.get('id'), version: where.get('version') }
+const $ = id => document.getElementById(id)
+const player = $('player')
+let state, song, busy = false, proposing = false
+/** The bar last clicked, or null for the whole song. */
+let picked = null
+/** The stage or proposal that is shown in place of the current one until it is applied or left. */
+let trial = null, showNew = true
+/** Leaves other sections with the same phrase as they are. */
+let alone = false
+/** The stages before the last change. Notes that differ from them stay marked until something else is chosen. */
+let before = null
+
+const call = (command, args = {}) => invoke(command, { open, ...args })
+const element = (tag, props = {}, ...children) => { const e = Object.assign(document.createElement(tag), props); e.append(...children); return e }
+function toast(text, undoable = false) {
+  $('toast').firstElementChild.textContent = text
+  $('toast').lastElementChild.hidden = !undoable
+  $('toast').classList.add('show')
+  clearTimeout(toast.t)
+  toast.t = setTimeout(() => $('toast').classList.remove('show'), 6000)
+}
+const fail = e => toast(t('문제가 생겼어요: {e}', { e: told(String(e.message ?? e)) }))
+
+// Names
+const NAMES = { intro: '전주', verse: '절', 'pre-chorus': '후렴 앞', chorus: '후렴', 'post-chorus': '후렴 뒤', bridge: '브리지', interlude: '간주', solo: '솔로', outro: '끝부분' }
+const sectionAt = bar => state.sections.findIndex(s => s.first <= bar && bar < s.end)
+const barsOf = s => t('{first}–{end}마디', { first: s.first + 1, end: s.end })
+const sectionTitle = s => s.name ? t(NAMES[s.name] ?? s.name) : barsOf(s)
+const ABOUT = {
+  0: '덜어낸 것 없이 다 쳐요', 8: '넓게 벌리거나 급하게 뛰는 곳만 고쳐요', 3: '멜로디를 살리고 반주를 많이 덜어요', 4: '꼭 필요한 음만 남겨요',
+  9: '화음마다 가장 낮은 음 하나만 쳐요', 5: '화음을 길게 눌러요', 6: '베이스와 화음을 번갈아 쳐요', 7: '화음을 한 음씩 이어서 쳐요',
+}
+const styleName = (stage, section) => {
+  if (stage >= state.stages.length) return told(state.sections[section].proposals[stage - state.stages.length].name)
+  const name = told(state.stages[stage])
+  return name.replace(/^[^:]*: /, '')
+}
+
+// What is chosen
+const chosen = () => picked == null ? null : sectionAt(picked)
+/** The sections that a choice is about. */
+function concerned() {
+  const section = chosen()
+  if (section == null) return state.sections.map((_, i) => i)
+  return alone ? [section] : [section, ...state.sections[section].same].sort((a, b) => a - b)
+}
+const levels = () => state.sections.map(s => s.stage)
+function currentStage() {
+  const stages = chosen() == null ? new Set(levels()) : new Set([state.sections[chosen()].stage])
+  return stages.size === 1 ? [...stages][0] : null
+}
+const tried = () => trial == null ? null : { section: chosen(), stage: trial, everywhere: !alone }
+const preview = () => showNew ? tried() : null
+function against() {
+  if (trial != null) return { levels: null, preview: showNew ? null : tried() }
+  return before && { levels: before, preview: null }
+}
+function target() {
+  const section = chosen(), places = concerned().length
+  if (section == null) return t('곡 전체')
+  const name = sectionTitle(state.sections[section])
+  return places > 1 ? t('{name} {n}곳', { name, n: places }) : name
+}
+
+// The score
+const staves = node => [...node.querySelectorAll('g.staff')].flatMap(s => [...s.children].filter(c => c.tagName === 'path').map(c => c.getBoundingClientRect()))
+/** Puts drawn pages into their boxes, and finds out where on them each beat is. Places are shares of a box, so that they hold at any size. */
+function show(boxes, { pages, onsets }) {
+  boxes.forEach((box, i) => { box.innerHTML = pages[i] })
+  const places = new Map(), notes = new Map(), lines = []
+  for (const box of boxes) {
+    const page = box.getBoundingClientRect(), x = v => (v - page.left) / page.width, y = v => (v - page.top) / page.height
+    for (const system of box.querySelectorAll('g.system')) {
+      const drawn = staves(system)
+      if (!drawn.length) continue
+      const line = { box, top: y(Math.min(...drawn.map(r => r.top)) - 8), bottom: y(Math.max(...drawn.map(r => r.bottom)) + 8), right: x(Math.max(...drawn.map(r => r.right))), bars: [] }
+      system.querySelectorAll('g.measure').forEach(m => {
+        const r = staves(m)
+        line.bars.push({ left: x(Math.min(...r.map(s => s.left))), right: x(Math.max(...r.map(s => s.right))) })
+      })
+      system.querySelectorAll('g.note').forEach(n => {
+        const r = (n.querySelector('.notehead') ?? n).getBoundingClientRect()
+        notes.set(n.id, n)
+        places.set(n.id, { line, x: x(r.left + r.width / 2) })
+      })
+      lines.push(line)
+    }
+  }
+  const ringing = new Set()
+  const points = onsets.map(([beat, on, off]) => {
+    off.forEach(id => ringing.delete(id))
+    on.forEach(id => ringing.add(id))
+    const heads = on.map(id => places.get(id)).filter(Boolean)
+    return { beat, line: heads[0]?.line, x: Math.min(...heads.map(h => h.x)), notes: [...ringing].map(id => notes.get(id)).filter(Boolean) }
+  })
+  return { boxes, lines, points, starts: points.filter(p => p.line) }
+}
+let paper = null, shown = null
+const engraved = new Map()
+/** Engraving takes long, and people go back and forth between two versions. */
+function engravedOnce(musicxml, gaps) {
+  const key = JSON.stringify([musicxml, song.title, creators()])
+  const pages = engraved.get(key) ?? sheets(musicxml, gaps, song.title, creators())
+  engraved.delete(key)
+  engraved.set(key, pages)
+  if (engraved.size > 4) engraved.delete(engraved.keys().next().value)
+  return { key, ...pages }
+}
+const usualArranger = () => localStorage.getItem('arranger') ?? ''
+const credits = () => ({ title: song.title, composer: song.composer, arranger: song.arranger ?? usualArranger() })
+function creators() {
+  const { composer, arranger } = credits()
+  return [composer && t('작곡 {name}', { name: composer }), arranger && t('편곡 {name}', { name: arranger })].filter(Boolean)
+}
+$('details').onclick = () => {
+  Object.entries(credits()).forEach(([name, value]) => { $(name).value = value })
+  $('credits').returnValue = ''
+  $('credits').showModal()
+}
+$('credits').querySelector('[type=button]').onclick = () => $('credits').close()
+$('credits').onclose = async () => {
+  if (!$('credits').returnValue) return
+  const [title, composer, arranger] = ['title', 'composer', 'arranger'].map(name => $(name).value.trim())
+  // The usual name is not written down with the song, so that it follows the settings.
+  const changed = { title: title || song.title, composer, arranger: arranger === usualArranger() ? null : arranger }
+  try {
+    await invoke('set_credits', { id: open.id, ...changed })
+    Object.assign(song, changed)
+    $('name').textContent = song.title
+    await drawScore()
+  } catch (e) { fail(e) }
+}
+const hitAt = bar => document.querySelector(`.hit[data-bar="${bar}"]`)
+/** The chosen bar if it can be seen, or else the first that can. */
+function anchor() {
+  const view = $('score').getBoundingClientRect(), seen = bar => { const r = hitAt(bar)?.getBoundingClientRect(); return r && r.bottom > view.top && r.top < view.bottom ? r.top : null }
+  const bars = picked == null ? [] : [picked]
+  for (const bar of [...bars, ...Array(state.bars).keys()]) {
+    const top = seen(bar)
+    if (top != null) return { bar, top }
+  }
+}
+let asked = 0
+async function drawScore() {
+  const mine = ++asked
+  const { musicxml, gaps } = await call('score', { passage: { first: 0, count: state.bars, preview: preview() }, credits: credits(), against: against() })
+  // Something else may have been chosen while this was written.
+  if (mine !== asked) return
+  const { key, pages, onsets } = engravedOnce(musicxml, gaps)
+  if (shown === key) return
+  shown = key
+  const kept = paper && anchor()
+  if (paper) clearHead(paper)
+  const boxes = pages.map((_, i) => $('score').children[i] ?? $('score').appendChild(element('div', { className: 'page' })))
+  while ($('score').children.length > pages.length) $('score').lastChild.remove()
+  paper = show(boxes, { pages, onsets })
+  let bar = 0
+  for (const line of paper.lines) for (const { left, right } of line.bars) line.box.append(area(bar++, line, left, right))
+  mark()
+  // Versions do not break their lines at the same bars.
+  if (kept) $('score').scrollTop += hitAt(kept.bar).getBoundingClientRect().top - kept.top
+}
+// Clickable areas lie over the engraving because staves have no fill to click on.
+function area(bar, line, left, right) {
+  const hit = element('div', { className: 'hit', tabIndex: 0, title: `${sectionTitle(state.sections[sectionAt(bar)])} · ${t('두 번 누르면 여기부터 재생해요')}`, onclick: () => pick(bar), ondblclick: () => playFrom(bar), onkeydown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(bar) } } })
+  Object.assign(hit.style, { left: `${left * 100}%`, width: `${(right - left) * 100}%`, top: `${line.top * 100}%`, height: `${(line.bottom - line.top) * 100}%` })
+  hit.dataset.bar = bar
+  hit.setAttribute('role', 'button')
+  hit.setAttribute('aria-label', t('{bar}마디', { bar: bar + 1 }))
+  return hit
+}
+// Notes are not spaced evenly in time, so the line moves between the places where notes start.
+function showHead(score, beat, beats) {
+  const i = Math.max(0, score.starts.findLastIndex(p => p.beat <= beat + 0.01)), now = score.starts[i], after = score.starts[i + 1]
+  if (!now) return
+  const next = after?.line === now.line ? after : { beat: after?.beat ?? beats, x: now.line.right }
+  const x = now.x + (next.x - now.x) * Math.max(0, Math.min(1, (beat - now.beat) / Math.max(next.beat - now.beat, 0.01)))
+  score.head ??= element('div', { className: 'head' })
+  if (score.head.parentNode !== now.line.box) now.line.box.append(score.head)
+  Object.assign(score.head.style, { left: `${x * 100}%`, top: `${now.line.top * 100}%`, height: `${(now.line.bottom - now.line.top) * 100}%` })
+  const ringing = score.points.findLast(p => p.beat <= beat + 0.01)
+  if (score.sounding !== ringing) {
+    score.sounding?.notes.forEach(n => n.classList.remove('sounding'))
+    ringing?.notes.forEach(n => n.classList.add('sounding'))
+    score.sounding = ringing
+  }
+  return now.line
+}
+function clearHead(score) {
+  score.head?.remove()
+  score.sounding?.notes.forEach(n => n.classList.remove('sounding'))
+  score.sounding = null
+}
+/** Shows on the score which bars a choice is about. */
+function mark() {
+  document.querySelectorAll('.edge').forEach(e => e.remove())
+  const sections = picked == null ? [] : concerned().map(i => state.sections[i]), inside = bar => sections.some(s => s.first <= bar && bar < s.end)
+  document.querySelectorAll('.hit').forEach(h => h.classList.toggle('on', inside(+h.dataset.bar)))
+  let bar = 0
+  for (const line of paper?.lines ?? []) {
+    const from = line.bars.findIndex((_, i) => inside(bar + i))
+    if (from >= 0) {
+      const edge = element('div', { className: from ? 'edge inside' : 'edge' })
+      Object.assign(edge.style, { left: `${line.bars[from].left * 100}%`, top: `${line.top * 100}%`, height: `${(line.bottom - line.top) * 100}%` })
+      line.box.append(edge)
+    }
+    bar += line.bars.length
+  }
+}
+
+// Sound
+let playing = null, preparing = false, shownLine = null
+const sounds = new Map()
+async function soundOf(passage) {
+  const key = JSON.stringify([open.version, passage, levels()])
+  if (!sounds.has(key)) sounds.set(key, URL.createObjectURL(new Blob([await call('sound', { passage })], { type: 'audio/wav' })))
+  for (const old of [...sounds.keys()].slice(0, -4)) {
+    URL.revokeObjectURL(sounds.get(old))
+    sounds.delete(old)
+  }
+  return sounds.get(key)
+}
+async function play(first, count) {
+  stop()
+  playing = { first, count }
+  await sound()
+}
+/** Makes what is shown sound. If something is playing already, it goes on from the same place. */
+async function sound() {
+  const mine = playing
+  if (!mine) return
+  const now = preview()
+  preparing = player.paused
+  drawPlay()
+  const url = await soundOf({ first: mine.first, count: mine.count, preview: now })
+  if (playing !== mine || JSON.stringify(preview()) !== JSON.stringify(now)) return
+  preparing = false
+  if (player.src !== url) {
+    const at = player.paused ? 0 : player.currentTime
+    player.src = url
+    player.currentTime = at
+  }
+  await player.play().catch(e => { if (e.name !== 'AbortError') throw e })
+  drawPlay()
+}
+function stop() {
+  playing = null
+  preparing = false
+  player.pause()
+  clearHeads()
+  drawPlay()
+}
+player.onended = stop
+function clearHeads() {
+  if (paper) clearHead(paper)
+  shownLine = null
+}
+function follow() {
+  requestAnimationFrame(follow)
+  if (!playing || !paper || player.paused || !player.currentTime) return
+  const starts = state.barBeats, clock = state.beatSeconds, total = clock.length - 1
+  const from = starts[playing.first], until = starts[playing.first + playing.count] ?? total
+  const seconds = clock[from] + player.currentTime
+  const i = Math.min(total - 1, Math.max(0, clock.findLastIndex(s => s <= seconds)))
+  const beat = i + (seconds - clock[i]) / (clock[i + 1] - clock[i])
+  // The sound rings on after the last beat.
+  if (beat >= until) return clearHeads()
+  const line = showHead(paper, beat, total)
+  if (line && shownLine !== line) {
+    shownLine = line
+    const r = paper.head.getBoundingClientRect(), m = $('score').getBoundingClientRect()
+    if (r.top < m.top || r.bottom > m.bottom) paper.head.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  }
+}
+const playFrom = bar => play(bar, state.bars - bar).catch(fail)
+const ICONS = { play: 'M7 4.5v15L20 12z', stop: 'M6 6h12v12H6z' }
+function drawPlay() {
+  $('play').innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[playing ? 'stop' : 'play']}"/></svg>`
+  $('play').append(t(preparing ? '준비 중…' : playing ? '정지' : '듣기'))
+}
+$('all').onclick = () => playFrom(0)
+$('play').onclick = () => {
+  if (playing) return stop()
+  const first = picked ?? 0, end = picked == null ? state.bars : state.sections[chosen()].end
+  play(first, end - first).catch(fail)
+}
+
+// Choosing
+/** Draws everything that depends on what is chosen. */
+async function refresh() {
+  drawMap()
+  drawSide()
+  drawFooter()
+  mark()
+  await drawScore()
+  await sound()
+}
+function pick(bar) {
+  const same = bar != null && picked != null && sectionAt(bar) === chosen()
+  picked = bar
+  if (same) return
+  trial = null
+  before = null
+  alone = false
+  refresh().catch(fail)
+}
+function tryOut(stage) {
+  trial = stage === currentStage() ? null : stage
+  showNew = true
+  before = null
+  refresh().catch(fail)
+}
+function drawMap() {
+  const at = $('map').scrollLeft, changed = trial == null ? [] : concerned(), focused = document.activeElement?.closest?.('#map') && document.activeElement.dataset.section
+  const button = (section, name, about, title) => {
+    const on = section == null ? picked == null : picked != null && concerned().includes(section)
+    const b = element('button', { title, className: [on && 'on', section == null && 'whole', section != null && changed.includes(section) && 'changed'].filter(Boolean).join(' '), onclick: () => {
+      pick(section == null ? null : state.sections[section].first)
+      if (section != null) hitAt(state.sections[section].first)?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    } }, element('b', { textContent: name }), element('span', { textContent: about }))
+    b.dataset.section = section ?? 'all'
+    b.ariaPressed = on
+    return b
+  }
+  const sections = state.sections.map((s, i) => {
+    const stage = changed.includes(i) ? trial : s.stage, own = stage >= state.stages.length && changed.includes(i) ? chosen() : i
+    const b = button(i, sectionTitle(s), styleName(stage, own ?? i), barsOf(s))
+    b.style.flexGrow = s.end - s.first
+    return b
+  })
+  $('map').replaceChildren(button(null, t('곡 전체'), t('난이도 {n}', { n: state.difficulty }), ''), ...sections)
+  $('map').scrollLeft = at
+  if (focused) $('map').querySelector(`[data-section="${focused}"]`).focus()
+}
+function drawSide() {
+  const box = $('side'), at = box.scrollTop, section = chosen(), s = state.sections[section], now = currentStage(), focused = document.activeElement?.name === 'stage'
+  const difficulties = s?.stageDifficulties ?? state.arrangements.stageDifficulties
+  const choice = (stage, about, difficulty) => element('label', { className: 'choice' },
+    element('input', { type: 'radio', name: 'stage', checked: stage === (trial ?? now), onchange: () => tryOut(stage) }),
+    element('b', { textContent: styleName(stage, section) }), element('small', { textContent: about }),
+    element('i', { textContent: `${stage === now ? `${t('지금')} · ` : ''}${difficulty.toFixed(1)}`, title: t('난이도 {n}', { n: difficulty }) }))
+  const stages = (...all) => all.map(stage => choice(stage, t(ABOUT[stage]), difficulties[stage]))
+  box.replaceChildren(element('h2', { textContent: s ? sectionTitle(s) : t('곡 전체') }))
+  if (!s) box.append(element('p', { className: 'note', textContent: t(now == null ? '지금은 구간마다 달라요.' : '한 구간만 바꾸려면 악보에서 그 부분을 누르세요.') }))
+  else {
+    box.append(element('p', { className: 'note', textContent: concerned().map(i => barsOf(state.sections[i])).join(', ') }))
+    if (s.same.length) box.append(element('label', { className: 'together' },
+      element('input', { type: 'checkbox', checked: !alone, onchange: e => { alone = !e.target.checked; refresh().catch(fail) } }), t('멜로디가 같은 {n}곳을 함께 바꾸기', { n: s.same.length + 1 })))
+  }
+  const left = note => element('h3', {}, t('왼손 반주'), element('span', { textContent: ` · ${note}` }))
+  box.append(element('h3', { textContent: t('난이도') }), ...stages(0, 8, 3, 4))
+  box.append(left(t('오른손은 그대로예요')), ...stages(9))
+  box.append(left(t("오른손은 '쉽게'와 같아요")), ...stages(5, 6, 7))
+  if (s) {
+    const proposed = s.proposals.map((p, i) => choice(state.stages.length + i, '', p.difficulty))
+    // They come three at a time, the easiest of them first. The latest three go on top.
+    const rounds = Array.from({ length: Math.ceil(proposed.length / 3) }, (_, i) => proposed.slice(3 * i, 3 * i + 3)).reverse().flat()
+    box.append(element('h3', { textContent: t('다른 느낌') }), ...rounds, element('button', { textContent: t('다른 느낌 더 보기'), onclick: () => propose(section).catch(fail) }))
+  } else if (state.uneven.length && !state.matched) {
+    box.append(element('h3', { textContent: t('구간 사이 차이가 원곡보다 커진 곳이 {n}군데 있어요', { n: state.uneven.length }) }),
+      element('button', { textContent: t('나머지도 어울리게 맞추기'), onclick: () => change('match_others', {}, t('나머지 구간도 맞췄어요.')).catch(fail) }))
+  }
+  if (focused) box.querySelector('[name=stage]:checked')?.focus({ preventScroll: true })
+  box.scrollTop = at
+}
+function drawFooter() {
+  $('compare').classList.toggle('idle', trial == null)
+  $('old').ariaPressed = !showNew
+  $('new').ariaPressed = showNew
+  $('apply').disabled = trial == null
+  $('apply').textContent = trial == null ? t('위에서 골라 보세요') : t('{place}에 적용', { place: target() })
+  $('undo').disabled = !state.arrangements.undoable
+  $('redo').disabled = !state.arrangements.redoable
+  for (const id of ['rename', 'copy', 'delete']) $(id).disabled = state.arrangements.open == null
+}
+async function propose(section) {
+  if (proposing) return
+  proposing = true
+  try { state = await call('propose', { section, wanted: null }) } finally { proposing = false }
+  drawSide()
+}
+$('old').onclick = () => { showNew = false; refresh().catch(fail) }
+$('new').onclick = () => { showNew = true; refresh().catch(fail) }
+$('apply').onclick = () => {
+  const text = `${target()} → ${styleName(trial, chosen())}`
+  change('set_stage', { stage: trial, section: chosen(), everywhere: !alone }, text).catch(fail)
+}
+const undo = () => { if (state.arrangements.undoable) change('undo', {}, t('되돌렸어요.')).catch(fail) }
+const redo = () => { if (state.arrangements.redoable) change('redo', {}, t('다시 바꿨어요.')).catch(fail) }
+$('undo').onclick = $('toast').lastElementChild.onclick = undo
+$('redo').onclick = redo
+addEventListener('keydown', e => {
+  if (document.querySelector('dialog[open]')) return
+  const key = e.key.toLowerCase()
+  if (e.key === 'Escape' && trial != null) tryOut(currentStage())
+  if (e.ctrlKey && (key === 'z' || key === 'y')) {
+    e.preventDefault()
+    if (key === 'y' || e.shiftKey) redo()
+    else undo()
+  }
+  if (e.key === ' ' && !e.target.closest('button, select, .hit, .together')) {
+    e.preventDefault()
+    $('play').click()
+  }
+})
+/** Changes the song. With a `text` it is a change of notes, which are marked and can be taken back. */
+async function change(command, args, text) {
+  // The list may already show what was asked for.
+  if (busy) return listArrangements()
+  busy = true
+  try {
+    const old = levels(), opened = state.arrangements.open
+    state = await call(command, args)
+    trial = null
+    showNew = true
+    before = text ? old : null
+    listArrangements()
+    const isNew = text && opened == null && state.arrangements.open != null
+    if (text) toast(isNew ? `${text} · ${t('새 버전으로 저장했어요: {name}', { name: current() })}` : text, command !== 'undo' && command !== 'redo')
+    await refresh()
+  } finally { busy = false }
+}
+
+// The full and the short version and all arrangements made from them are versions of the song in one list. The app keeps
+// what was made from the full and from the short one apart, because they do not have the same bars.
+const ORIGINALS = { full: '풀버전', short: '숏컷' }
+const shelves = {}
+function called(version, { number, name, stage, difficulty }) {
+  const from = version === 'short' ? [t(ORIGINALS.short)] : []
+  const about = name ? from : [...from, stage == null ? t('섞어서') : styleName(stage)]
+  return `${name || t('편곡 {n}', { n: number })}${about.length ? ` (${about.join(', ')})` : ''} · ${t('난이도 {n}', { n: difficulty })}`
+}
+function versions() {
+  const shown = Object.keys(ORIGINALS).filter(version => shelves[version])
+  return [...shown.map(version => ({ version, index: null, text: `${t(ORIGINALS[version])} · ${t('난이도 {n}', { n: shelves[version].originalDifficulty })}` })),
+    ...shown.flatMap(version => shelves[version].all.map((a, index) => ({ version, index, number: a.number, text: called(version, a) }))).sort((a, b) => a.number - b.number)]
+}
+const isOpen = v => v.version === open.version && v.index === state.arrangements.open
+const current = () => versions().find(isOpen).text
+function listArrangements() {
+  shelves[open.version] = state.arrangements
+  $('arrangement').replaceChildren(...versions().map(v => element('option', { value: JSON.stringify([v.version, v.index]), textContent: v.text, selected: isOpen(v) })))
+  $('arrangement').title = current()
+}
+async function openVersion(version, index) {
+  if (busy) return listArrangements()
+  const before = open.version
+  stop()
+  // The full and the short version do not have the same bars.
+  if (version !== before) picked = null
+  trial = null
+  open.version = version
+  try {
+    await change('open_arrangement', { index })
+    localStorage.setItem(`version:${open.id}`, version)
+  } catch (e) {
+    open.version = before
+    listArrangements()
+    throw e
+  }
+}
+$('arrangement').ariaLabel = t('버전')
+$('arrangement').onchange = () => openVersion(...JSON.parse($('arrangement').value)).catch(fail)
+$('menu').addEventListener('click', () => $('menu').hidePopover())
+$('copy').onclick = () => change('copy_arrangement').then(() => toast(t('새 버전으로 저장했어요: {name}', { name: current() }))).catch(fail)
+$('delete').onclick = async () => await window.__TAURI__.dialog.ask(t("'{name}'을(를) 지울까요?", { name: current() }), { title: 'scoregen', kind: 'warning' }) && change('delete_arrangement').catch(fail)
+$('rename').onclick = () => {
+  const now = state.arrangements.all[state.arrangements.open]
+  $('called').value = now.name ?? ''
+  $('called').placeholder = t('편곡 {n}', { n: now.number })
+  $('naming').returnValue = ''
+  $('naming').showModal()
+}
+$('naming').querySelector('[type=button]').onclick = () => $('naming').close()
+$('naming').onclose = () => { if ($('naming').returnValue) change('rename_arrangement', { name: $('called').value.trim() || null }).catch(fail) }
+
+async function save(extension, write) {
+  const name = await call('file_name', { arrangement: current() })
+  const path = await window.__TAURI__.dialog.save({ defaultPath: `${name}.${extension}`, filters: [{ name: t(extension === 'pdf' ? 'PDF 악보' : 'MusicXML 악보'), extensions: [extension] }] })
+  if (!path) return
+  toast(t('저장하는 중이에요…'))
+  await write(path)
+  toast(t('저장했어요: {path}', { path }))
+}
+$('musicxml').onclick = () => save('musicxml', path => call('save_musicxml', { credits: credits(), path })).catch(fail)
+// What is only being tried out is not saved.
+$('pdf').onclick = () => save('pdf', async path => {
+  const { musicxml, gaps } = await call('score', { passage: { first: 0, count: state.bars }, credits: credits() })
+  await invoke('save_pdf', { pages: engravedOnce(musicxml, gaps).pages, title: song.title, author: creators().join(', '), path })
+}).catch(fail)
+
+follow()
+;(async () => {
+  const [found, songs] = await Promise.all([call('state'), invoke('songs'), engraver])
+  state = found
+  song = songs.find(s => s.id === open.id)
+  $('name').textContent = song.title
+  listArrangements()
+  drawPlay()
+  await refresh()
+  if (song.short) {
+    const other = open.version === 'full' ? 'short' : 'full'
+    shelves[other] ??= await invoke('arrangements', { open: { id: open.id, version: other } })
+    listArrangements()
+  }
+})().catch(fail)

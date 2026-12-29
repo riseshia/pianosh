@@ -1,0 +1,227 @@
+//! Neural networks in ONNX files.
+
+/// The library that runs the networks, and where their files are.
+pub struct Models {
+    environment: ort::environment::Environment,
+    folders: Vec<std::path::PathBuf>,
+    graphics: bool,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Device {
+    /// The graphics card when there is a usable one.
+    Graphics,
+    Processor,
+}
+
+/// How DirectML goes through a network.
+#[derive(Clone, Copy, PartialEq)]
+enum Operations {
+    /// Faster for networks that are run many times.
+    Joined,
+    /// Joined, a large network keeps all it works out on the way at once: gigabytes, which spill out of a card that others
+    /// use too and make it many times slower.
+    Single,
+}
+
+pub struct Network<'a> {
+    session: ort::session::Session,
+    models: &'a Models,
+    /// What the processor can run when the card fails.
+    spare: Option<std::path::PathBuf>,
+    device: Device,
+}
+
+fn words(error: impl std::fmt::Display) -> String {
+    format!("분석 모델을 쓰지 못했어요: {error}")
+}
+
+impl Models {
+    /// There can be one in a process. Without `graphics` everything runs on the processor.
+    pub fn new(library: &std::path::Path, folders: Vec<std::path::PathBuf>, graphics: bool) -> Result<Self, String> {
+        let environment = ort::init_from(library)
+            .map_err(words)?
+            .with_telemetry(false)
+            .build()
+            .map_err(words)?;
+        Ok(Self {
+            environment,
+            folders,
+            graphics,
+        })
+    }
+
+    fn path(&self, name: &str) -> std::path::PathBuf {
+        let mut paths = self.folders.iter().map(|f| f.join(name));
+        paths.find(|p| p.exists()).unwrap_or_else(|| name.into())
+    }
+
+    pub fn open(&self, name: &str, device: Device) -> Result<Network<'_>, String> {
+        let path = self.path(name);
+        // Not every card can run every network, and the processor always can.
+        let on_card =
+            (self.graphics && device == Device::Graphics).then(|| self.on_graphics_card(&path, Operations::Joined));
+        let (session, device) = match on_card {
+            Some(Ok(session)) => (session, Device::Graphics),
+            _ => (self.on_processor(&path)?, Device::Processor),
+        };
+        Ok(Network {
+            session,
+            models: self,
+            spare: Some(path),
+            device,
+        })
+    }
+
+    /// For large networks that are written for a card and slow elsewhere.
+    pub fn only_on_card(&self, name: &str) -> Result<Network<'_>, String> {
+        if !self.graphics {
+            return Err("그래픽 카드를 쓰지 않아요.".to_string());
+        }
+        Ok(Network {
+            session: self.on_graphics_card(&self.path(name), Operations::Single)?,
+            models: self,
+            spare: None,
+            device: Device::Graphics,
+        })
+    }
+
+    fn on_processor(&self, path: &std::path::Path) -> Result<ort::session::Session, String> {
+        let mut builder = ort::session::Session::builder(&self.environment).map_err(words)?;
+        builder.commit_from_file(path).map_err(words)
+    }
+
+    fn on_graphics_card(
+        &self,
+        path: &std::path::Path,
+        operations: Operations,
+    ) -> Result<ort::session::Session, String> {
+        #[cfg(windows)]
+        let provider = ort::ep::DirectML::default()
+            .with_performance_preference(ort::ep::directml::PerformancePreference::HighPerformance)
+            .build();
+        #[cfg(target_os = "macos")]
+        let provider = ort::ep::CoreML::default().build();
+        #[cfg(not(any(windows, target_os = "macos")))]
+        let provider = ort::ep::CUDA::default().build();
+        let builder = ort::session::Session::builder(&self.environment).map_err(words)?;
+        // DirectML works only without these two.
+        let builder = builder.with_memory_pattern(false).map_err(words)?;
+        let builder = builder.with_parallel_execution(false).map_err(words)?;
+        let single = if operations == Operations::Single { "1" } else { "0" };
+        let builder = builder
+            .with_config_entry("ep.dml.disable_graph_fusion", single)
+            .map_err(words)?;
+        let mut builder = builder
+            .with_execution_providers([provider.error_on_failure()])
+            .map_err(words)?;
+        builder.commit_from_file(path).map_err(words)
+    }
+}
+
+pub fn tensor<T: ort::value::PrimitiveTensorElementType + std::fmt::Debug + Clone + 'static>(
+    shape: &[usize],
+    values: Vec<T>,
+) -> Result<ort::value::DynValue, String> {
+    Ok(ort::value::Tensor::from_array((shape.to_vec(), values))
+        .map_err(words)?
+        .into_dyn())
+}
+
+pub fn values<T: ort::value::PrimitiveTensorElementType>(value: &ort::value::DynValue) -> Result<&[T], String> {
+    value.try_extract_tensor::<T>().map(|(_, values)| values).map_err(words)
+}
+
+impl Network<'_> {
+    pub fn device(&self) -> Device {
+        self.device
+    }
+
+    /// Inputs and outputs are in the order of the file.
+    pub fn run<const N: usize>(
+        &mut self,
+        inputs: [&ort::value::DynValue; N],
+    ) -> Result<Vec<ort::value::DynValue>, String> {
+        let result = self.attempt(inputs);
+        let (Err(_), Device::Graphics, Some(spare)) = (&result, self.device, &self.spare) else {
+            return result;
+        };
+        // The card may have run out of memory.
+        self.session = self.models.on_processor(spare)?;
+        self.device = Device::Processor;
+        self.attempt(inputs)
+    }
+
+    fn attempt<const N: usize>(
+        &mut self,
+        inputs: [&ort::value::DynValue; N],
+    ) -> Result<Vec<ort::value::DynValue>, String> {
+        let outputs = self
+            .session
+            .run(inputs.map(ort::session::SessionInputValue::from))
+            .map_err(words)?;
+        Ok(outputs.into_iter().map(|(_, value)| value).collect())
+    }
+}
+
+/// A network that is run on the graphics card over and over with what it returned the last time, all of which stays on
+/// the card.
+pub struct Loop {
+    session: ort::session::Session,
+    binding: ort::session::IoBinding,
+    card: ort::memory::MemoryInfo<'static>,
+}
+
+impl Loop {
+    /// `constant` and `first` are the names and values of the input that stays the same and of the one that is replaced
+    /// by the output `kept` each time.
+    pub fn new(
+        models: &Models,
+        name: &str,
+        constant: (&str, &ort::value::DynValue),
+        first: (&str, &ort::value::DynValue),
+    ) -> Result<Self, String> {
+        if !cfg!(windows) || !models.graphics {
+            return Err("그래픽 카드를 쓰지 않아요.".to_string());
+        }
+        let session = models.on_graphics_card(&models.path(name), Operations::Joined)?;
+        let mut binding = session.create_binding().map_err(words)?;
+        binding.bind_input(constant.0, constant.1).map_err(words)?;
+        binding.bind_input(first.0, first.1).map_err(words)?;
+        let card = ort::memory::MemoryInfo::new(
+            ort::memory::AllocationDevice::DIRECTML,
+            0,
+            ort::memory::AllocatorType::Device,
+            ort::memory::MemoryType::Default,
+        );
+        Ok(Self {
+            session,
+            binding,
+            card: card.map_err(words)?,
+        })
+    }
+
+    /// Runs once and gives the output `answer` to `take`.
+    pub fn step<T>(
+        &mut self,
+        inputs: &[(&str, ort::value::DynValue)],
+        answer: &str,
+        (kept, next): (&str, &str),
+        take: impl FnOnce(&[f32]) -> T,
+    ) -> Result<T, String> {
+        for (name, value) in inputs {
+            self.binding.bind_input(*name, value).map_err(words)?;
+        }
+        // Bound anew each time, or it would be written over while it is read.
+        self.binding.bind_output_to_device(kept, &self.card).map_err(words)?;
+        self.binding
+            .bind_output_to_device(answer, &ort::memory::MemoryInfo::default())
+            .map_err(words)?;
+        let mut outputs = self.session.run_binding(&self.binding).map_err(words)?;
+        let found = take(outputs[answer].try_extract_tensor::<f32>().map_err(words)?.1);
+        let state = outputs.remove(kept).ok_or("분석 모델의 답이 비어 있어요.")?;
+        drop(outputs);
+        self.binding.bind_input(next, &state).map_err(words)?;
+        Ok(found)
+    }
+}

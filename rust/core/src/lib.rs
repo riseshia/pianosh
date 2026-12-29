@@ -1,0 +1,30 @@
+//! Arrange a piano score for hands of any level. Knows nothing about audio, files or windows.
+
+pub mod arrange;
+pub mod balance;
+pub mod beats;
+pub mod build;
+pub mod character;
+pub mod compose;
+pub mod difficulty;
+pub mod ease;
+pub mod figures;
+pub mod hand;
+pub mod key;
+pub mod layout;
+pub mod lead;
+pub mod lighten;
+pub mod note;
+pub mod pedal;
+pub mod phrases;
+pub mod playability;
+pub mod propose;
+pub mod quantize;
+pub mod restyle;
+pub mod score;
+pub mod session;
+pub mod shorten;
+pub mod sound;
+pub mod spelling;
+pub mod sum;
+pub mod swing;

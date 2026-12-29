@@ -1,0 +1,309 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod analysis;
+mod library;
+mod pdf;
+mod sound;
+mod weights;
+
+type Library<'a> = tauri::State<'a, std::sync::Arc<crate::library::Library>>;
+type Credits = scoregen_core::score::Credits;
+type Changed = Result<crate::library::Opened, String>;
+
+/// Which score a command is about.
+#[derive(serde::Deserialize)]
+struct Open {
+    id: String,
+    version: crate::library::Version,
+}
+
+#[derive(serde::Deserialize)]
+struct Passage {
+    first: usize,
+    count: usize,
+    preview: Option<scoregen_core::session::Preview>,
+}
+
+#[derive(serde::Serialize)]
+struct Written {
+    musicxml: String,
+    /// Beats to put white space in front of.
+    gaps: Vec<f64>,
+}
+
+const NO_STAGE: &str = "없는 편곡이에요.";
+
+impl Passage {
+    fn check(&self, session: &scoregen_core::session::Session) -> Result<(), String> {
+        let known = self.preview.is_none_or(|p| session.has(p.section, p.stage));
+        if known { Ok(()) } else { Err(NO_STAGE.to_string()) }
+    }
+}
+
+#[tauri::command(async)]
+fn songs(library: Library) -> Vec<crate::library::Listed> {
+    library.listing()
+}
+
+#[tauri::command(async)]
+fn incomplete(library: Library) -> bool {
+    library.incomplete()
+}
+
+#[tauri::command(async)]
+fn agree_to_download(library: Library) -> Result<(), String> {
+    library.agree()
+}
+
+#[tauri::command(async)]
+fn model(library: Library) -> crate::library::Model {
+    library.model()
+}
+
+#[tauri::command]
+fn reach(library: Library) -> i32 {
+    library.reach().0
+}
+
+#[tauri::command(async)]
+fn set_reach(library: Library, reach: i32) -> Result<(), String> {
+    if !scoregen_core::hand::Reach::KNOWN.contains(&reach) {
+        return Err("없는 손 크기예요.".to_string());
+    }
+    library.set_reach(scoregen_core::hand::Reach(reach))
+}
+
+#[tauri::command(async)]
+fn open_model_folder(library: Library) -> Result<(), String> {
+    tauri_plugin_opener::open_path(library.model_folder()?, None::<&str>)
+        .map_err(|e| format!("모델 폴더를 열지 못했어요: {e}"))
+}
+
+#[tauri::command(async)]
+fn delete_model(library: Library) -> Result<(), String> {
+    library.delete_model()
+}
+
+#[tauri::command(async)]
+fn add_song(library: Library, path: std::path::PathBuf, vocal: bool) -> Result<(), String> {
+    library.add(&path, vocal)
+}
+
+#[tauri::command(async)]
+fn analyse_as(library: Library, id: &str, kind: &str, vocal: bool) -> Result<(), String> {
+    library.analyse_as(id, kind, vocal)
+}
+
+#[tauri::command(async)]
+fn set_credits(
+    library: Library,
+    id: &str,
+    title: String,
+    composer: String,
+    arranger: Option<String>,
+) -> Result<(), String> {
+    library.set_credits(id, title, composer, arranger)
+}
+
+#[tauri::command(async)]
+fn retry(library: Library, id: &str) -> Result<(), String> {
+    library.retry(id)
+}
+
+#[tauri::command(async)]
+fn remove_song(library: Library, id: &str) -> Result<(), String> {
+    library.remove(id)
+}
+
+#[tauri::command(async)]
+fn state(library: Library, open: Open) -> Changed {
+    // Kept at once, because the first proposals were made just now.
+    library.change(&open.id, open.version, |_| Ok(()))
+}
+
+#[tauri::command(async)]
+fn set_stage(library: Library, open: Open, stage: usize, section: Option<usize>, everywhere: bool) -> Changed {
+    library.change(&open.id, open.version, |session| {
+        if !session.has(section, stage) {
+            return Err(NO_STAGE.to_string());
+        }
+        session.set_stage(stage, section, everywhere);
+        Ok(())
+    })
+}
+
+#[tauri::command(async)]
+fn propose(library: Library, open: Open, section: usize, wanted: Option<usize>) -> Changed {
+    library.change(&open.id, open.version, |session| {
+        if !session.has(Some(section), 0) || wanted.is_some_and(|w| w > 2) {
+            return Err(NO_STAGE.to_string());
+        }
+        session.propose(section, wanted).map_err(|e| e.to_string())
+    })
+}
+
+#[tauri::command(async)]
+fn match_others(library: Library, open: Open) -> Changed {
+    library.change(&open.id, open.version, |session| {
+        session.match_others();
+        Ok(())
+    })
+}
+
+#[tauri::command(async)]
+fn undo(library: Library, open: Open) -> Changed {
+    library.change(&open.id, open.version, |session| {
+        session.undo();
+        Ok(())
+    })
+}
+
+#[tauri::command(async)]
+fn redo(library: Library, open: Open) -> Changed {
+    library.change(&open.id, open.version, |session| {
+        session.redo();
+        Ok(())
+    })
+}
+
+#[tauri::command(async)]
+fn arrangements(library: Library, open: Open) -> Result<scoregen_core::session::Arrangements, String> {
+    library.with(&open.id, open.version, |session| Ok(session.arrangements()))
+}
+
+#[tauri::command(async)]
+fn open_arrangement(library: Library, open: Open, index: Option<usize>) -> Changed {
+    library.change(&open.id, open.version, |session| {
+        session.open(index);
+        Ok(())
+    })
+}
+
+#[tauri::command(async)]
+fn copy_arrangement(library: Library, open: Open) -> Changed {
+    library.change(&open.id, open.version, |session| {
+        session.copy();
+        Ok(())
+    })
+}
+
+#[tauri::command(async)]
+fn rename_arrangement(library: Library, open: Open, name: Option<String>) -> Changed {
+    library.change(&open.id, open.version, |session| {
+        session.rename(name);
+        Ok(())
+    })
+}
+
+#[tauri::command(async)]
+fn delete_arrangement(library: Library, open: Open) -> Changed {
+    library.change(&open.id, open.version, |session| {
+        session.delete();
+        Ok(())
+    })
+}
+
+#[tauri::command(async)]
+fn score(
+    library: Library,
+    open: Open,
+    passage: Passage,
+    credits: Credits,
+    against: Option<scoregen_core::session::Against>,
+) -> Result<Written, String> {
+    library.with(&open.id, open.version, |session| {
+        passage.check(session)?;
+        if against.as_ref().is_some_and(|a| !session.has_all(a)) {
+            return Err(NO_STAGE.to_string());
+        }
+        let (musicxml, gaps) = session.musicxml(
+            passage.first,
+            passage.count,
+            passage.preview,
+            &credits,
+            against.as_ref(),
+        );
+        Ok(Written { musicxml, gaps })
+    })
+}
+
+#[tauri::command(async)]
+fn sound(library: Library, open: Open, passage: Passage) -> Result<tauri::ipc::Response, String> {
+    let notes = library.with(&open.id, open.version, |session| {
+        passage.check(session)?;
+        Ok(session.sounding(&session.excerpt(passage.first, passage.count, passage.preview)))
+    })?;
+    Ok(tauri::ipc::Response::new(crate::sound::wav(&notes)?))
+}
+
+#[tauri::command(async)]
+fn file_name(library: Library, open: Open, arrangement: &str) -> Result<String, String> {
+    library.with(&open.id, open.version, |session| Ok(session.file_name(arrangement)))
+}
+
+fn write(path: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
+    std::fs::write(path, bytes).map_err(|e| format!("저장하지 못했어요: {e}"))
+}
+
+#[tauri::command(async)]
+fn save_musicxml(library: Library, open: Open, credits: Credits, path: std::path::PathBuf) -> Result<(), String> {
+    let text = library.with(&open.id, open.version, |session| {
+        Ok(session.musicxml(0, session.song().bars.len(), None, &credits, None).0)
+    })?;
+    write(&path, text.as_bytes())
+}
+
+#[tauri::command(async)]
+fn save_pdf(pages: Vec<String>, title: &str, author: &str, path: std::path::PathBuf) -> Result<(), String> {
+    write(&path, &crate::pdf::from_pages(&pages, title, author)?)
+}
+
+fn main() {
+    use tauri::Manager;
+    let result = tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .setup(|app| {
+            let folder = app.path().app_data_dir()?;
+            let shipped = std::env::current_exe()?.with_file_name("models");
+            let listener = crate::analysis::Listener::new(shipped, folder.join("models"));
+            app.manage(crate::library::Library::open(folder.join("songs"), listener)?);
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            songs,
+            incomplete,
+            agree_to_download,
+            model,
+            reach,
+            set_reach,
+            open_model_folder,
+            delete_model,
+            add_song,
+            analyse_as,
+            set_credits,
+            retry,
+            remove_song,
+            state,
+            set_stage,
+            propose,
+            match_others,
+            undo,
+            redo,
+            arrangements,
+            open_arrangement,
+            copy_arrangement,
+            rename_arrangement,
+            delete_arrangement,
+            score,
+            sound,
+            file_name,
+            save_musicxml,
+            save_pdf
+        ])
+        .run(tauri::generate_context!());
+    if let Err(error) = result {
+        eprintln!("{error}");
+        std::process::exit(1);
+    }
+}
