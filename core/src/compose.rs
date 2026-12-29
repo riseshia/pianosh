@@ -430,8 +430,7 @@ fn balance<T: crate::lead::Loudness>(
                 0.0
             }
         };
-        let has_tune = line.iter().any(|n| n.start < end && n.start + n.duration > bar.start);
-        let whole = above(bar.start, end).clamp(if has_tune { LEAST } else { 0.0 }, MOST);
+        let whole = above(bar.start, end).min(MOST);
         let first = notes.partition_point(|n| n.start < bar.start);
         let last = notes.partition_point(|n| n.start < end);
         for n in &mut notes[first..last] {
@@ -439,10 +438,14 @@ fn balance<T: crate::lead::Loudness>(
                 continue;
             }
             let beat = n.start / TICKS * TICKS;
+            let has_tune = line
+                .iter()
+                .any(|m| m.start < beat + TICKS && m.start + m.duration > beat);
             let quieter = if filled.contains(&n.start) {
                 above(beat, beat + TICKS).clamp(0.0, MOST)
             } else {
-                whole
+                // Where the tune rests, the band is what is listened to.
+                whole.max(if has_tune { LEAST } else { 0.0 })
             };
             n.velocity = (f64::from(n.velocity) * 10_f64.powf(-quieter / TENTH)).round() as i32;
         }
@@ -742,7 +745,7 @@ mod tests {
         assert_eq!(played(0.1, 0.01), [96, 45, 45, 45]);
         assert_eq!(played(0.1, 0.05), [96, 57, 57, 57]);
         // What the band plays by itself is as loud as it was, but accompaniment stays below the tune.
-        assert_eq!(played(0.1, 0.2), [96, 64, 80, 64]);
+        assert_eq!(played(0.1, 0.2), [96, 80, 80, 64]);
     }
 
     #[test]

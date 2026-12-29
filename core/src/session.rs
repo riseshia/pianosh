@@ -236,24 +236,29 @@ impl Session {
         };
         let full = (right.clone(), left.clone());
         let tune = [&sung[..], &melody].concat();
-        let eased = |aim: f64| {
+        let eased = |hands: &crate::arrange::HandPair, aim: f64| {
             let player = crate::ease::Player {
                 size,
                 seconds_per_beat: song.seconds_per_beat,
                 aim,
             };
-            crate::ease::ease(&player, &right, &left, &song.bars, &tune)
+            crate::ease::ease(&player, &hands.0, &hands.1, &song.bars, &tune)
         };
-        let little = eased(crate::ease::a_little_below(effort(&full)));
+        let thinner = |how| crate::voicing::thinner(&right, &left, &song.bars, &sung, how);
+        let little = eased(
+            &thinner(crate::voicing::Thinner::Doubled),
+            crate::ease::a_little_below(effort(&full)),
+        );
         let stages = crate::session::at_once(STAGES, |stage| match stage {
             crate::restyle::EASED => little.clone(),
             crate::restyle::EASY => {
                 let enough = effort(&little) - crate::ease::STEP;
+                let hands = thinner(crate::voicing::Thinner::Spare);
                 crate::ease::CLEARLY_BELOW
                     .into_iter()
-                    .map(eased)
+                    .map(|aim| eased(&hands, aim))
                     .find(|hands| effort(hands) <= enough)
-                    .unwrap_or_else(|| eased(crate::ease::CLEARLY_BELOW[0]))
+                    .unwrap_or_else(|| eased(&hands, crate::ease::CLEARLY_BELOW[0]))
             }
             _ => crate::restyle::restyle(&right, &left, &song.bars, stage, &melody, &sung, Some(&ranges)),
         });

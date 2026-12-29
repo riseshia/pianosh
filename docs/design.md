@@ -61,6 +61,7 @@ The rules follow these constraints:
 |---|---|
 | `restyle`, `lighten` | Very easy, and the left-hand patterns |
 | `ease` | A little easier, Easy, Bass only |
+| `voicing` | Fewer notes under the tune in the easier arrangements |
 | `propose` | Other styles |
 
 ## Difficulty
@@ -81,6 +82,8 @@ cargo run --release -p scoregen-core --example hand
 ### Making a song easier
 
 `core/src/ease.rs` makes the **A little easier** and **Easy** arrangements with the same model. **A little easier** aims at an effort 0.1 below that of the song, within 0.6 and 0.75 of the limits. **Easy** aims at 0.6, and goes down to 0.5 only if it would otherwise be hardly easier than **A little easier**, because a low aim costs rhythm. Each changes only what is above that, and the same way in every bar with that rhythm. The tune and the first bass note of each bar stay.
+
+Accompaniment that has to be softer than the tune is hard to play, most of all within one hand. Before anything else, `core/src/voicing.rs` therefore leaves out notes that are struck together with the tune, so that the accompaniment is softer by itself. **A little easier** loses only right-hand tones that sound in another octave as well. **Easy** also loses the other right-hand tones, unless the chord would lose its third or the note of the tune is long, and the doubled octaves and spare fifths of the left hand. What remains may then be struck closer to the force of the tune, and the balance stays that of the recording.
 
 Of the changes that help enough, it takes the one that is heard least:
 

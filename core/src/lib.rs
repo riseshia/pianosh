@@ -32,3 +32,4 @@ pub mod sound;
 pub mod spelling;
 pub mod sum;
 pub mod swing;
+pub mod voicing;
