@@ -20,4 +20,4 @@ cargo build --release -p scoregen
 
 To analyse audio, the app also needs the ONNX Runtime library and the converted models in a `models` folder next to the executable. They are not in this repository.
 
-The app is developed and tested on Windows. macOS builds have not been tested.
+Only Windows is supported. The code has paths for macOS and Linux that have not been tested.

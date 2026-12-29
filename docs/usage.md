@@ -17,7 +17,7 @@ Audio is processed on your computer and is not uploaded.
 
 ## Install the app
 
-Download the app for Windows or macOS from [Releases](https://github.com/riseshia/pianosh/releases).
+Download the app for Windows from [Releases](https://github.com/riseshia/pianosh/releases).
 
 ## Set your hand span
 

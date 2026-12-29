@@ -12,7 +12,7 @@ A desktop app that turns audio recordings into piano sheet music and arranges it
 
 ## Installation
 
-Download the app for Windows or macOS from [Releases](https://github.com/riseshia/pianosh/releases).
+Download the app for Windows from [Releases](https://github.com/riseshia/pianosh/releases).
 
 The first release is in preparation.
 

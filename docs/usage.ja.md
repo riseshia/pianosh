@@ -17,7 +17,7 @@
 
 ## アプリを入手する
 
-[Releases](https://github.com/riseshia/pianosh/releases)から、Windows用またはmacOS用のアプリをダウンロードします。
+[Releases](https://github.com/riseshia/pianosh/releases)から、Windows用のアプリをダウンロードします。
 
 ## 手の大きさを設定する
 
