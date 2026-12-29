@@ -232,12 +232,18 @@ impl Session {
         let melody = crate::arrange::melody_of(&right, song.tune.as_ref());
         let ranges: Vec<(usize, usize)> = song.sections.iter().map(|s| (s.first, s.stop)).collect();
         let player = crate::ease::Player {
-            reach: size.into(),
+            size,
             seconds_per_beat: song.seconds_per_beat,
+            aim: crate::ease::a_little_below(crate::hand::difficulty(
+                (&right, &left),
+                song.seconds_per_beat,
+                song.duration,
+                size,
+            )),
         };
         let stages = crate::session::at_once(STAGES, |stage| {
             if stage == crate::restyle::EASED {
-                return crate::ease::ease(&player, &right, &left, &song.bars, &sung);
+                return crate::ease::ease(&player, &right, &left, &song.bars, &[&sung[..], &melody].concat());
             }
             crate::restyle::restyle(&right, &left, &song.bars, stage, &melody, &sung, Some(&ranges))
         });

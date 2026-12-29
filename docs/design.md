@@ -72,10 +72,24 @@ To see the hands play in 3D, run the following command and open the page that it
 cargo run --release -p scoregen-core --example hand
 ```
 
+### Making a song easier
+
+`core/src/ease.rs` makes the **A little easier** arrangement with the same model. It aims at one point less than the difficulty of the song, within 6 and 7.5. It changes only what is above that, and the same way in every bar with that rhythm. The tune and the first bass note of each bar stay.
+
+Of the changes that help enough, it takes the one that is heard least:
+
+1. Play an octave as a single note.
+2. Play the outer tones of a repeated chord on the beat and an inner tone after it. The rhythm and the harmony stay, and each finger gets twice the time.
+3. Split a repeated chord into its lower and upper tones.
+4. Move tones or a whole figure by an octave.
+5. Let the last chord ring instead of striking it again.
+
+What is too fast in the tune itself is left alone. Only a slower tempo helps there.
+
 ### What has been checked
 
 - The model starts to reach an octave, a ninth and a tenth at the hand spans that Boyle et al. report. One constant was set for this.
-- On music that was not used for fitting, 73% of the fingers match the printed ones.
+- On music that was not used for fitting, about 73% of the fingers match the printed ones.
 - For 45 synthetic songs, the plain, easy and very easy versions never came out harder than the original.
 
 ### Limitations
@@ -83,7 +97,6 @@ cargo run --release -p scoregen-core --example hand
 - The limits for moving the hand, the resting position of the joints and the strike rate of the thumb are estimates.
 - On 19 pieces with published grades, the rank correlation was 0.66. The widest chord alone did as well, so do not compare different pieces by this number. It is meant for versions of the same song.
 - Coordination between the hands, fatigue and keys that are held down are not modelled.
-- The **A little easier** arrangement (`ease`) still uses an older and simpler model in `core/src/hand.rs`.
 
 ## User interface
 

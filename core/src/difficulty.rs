@@ -39,24 +39,6 @@ fn outside(value: i32, low: i32, high: i32) -> f64 {
     f64::from((low - value).max(value - high).max(0))
 }
 
-/// What it costs two fingers to be this far apart, for a hand that comfortably reaches `reach` semitones.
-pub(crate) fn grip_cost(low: usize, high: usize, span: f64, reach: f64) -> f64 {
-    // The measured spans are those of a hand that reaches 13.
-    let size = (reach + 2.0) / 13.0;
-    let [
-        _,
-        min_comfortable,
-        min_relaxed,
-        max_relaxed,
-        max_comfortable,
-        max_practical,
-    ] = crate::difficulty::spans(low, high).map(f64::from);
-    let outside = |least: f64, most: f64| (least - span).max(span - most * size).max(0.0);
-    outside(min_relaxed, max_relaxed)
-        + 2.0 * outside(min_comfortable, max_comfortable)
-        + UNPLAYABLE_PER_SEMITONE * (span - max_practical * size).max(0.0)
-}
-
 fn span_cost(low: usize, high: usize, span: i32, held: bool) -> f64 {
     let [
         min_practical,

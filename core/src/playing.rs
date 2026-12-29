@@ -22,6 +22,10 @@ const EXTRA_NOTE: f64 = 0.5;
 
 /// What effort weighs against usual fingers. It hardly counts until it comes near the limit.
 const EFFORT: f64 = 4.0;
+/// Above this, usual fingers are given up for easier ones. Without it, a slower tempo would seem harder where there is
+/// just enough time for usual but strained fingers.
+const TIGHT: f64 = 0.6;
+const STRAINED: f64 = 50.0;
 const OUT_OF_REACH: f64 = 30.0;
 
 /// Of the hand's limits, 1 for all. The square root for forces, so that all grow alike with the tempo.
@@ -226,7 +230,9 @@ fn going(from: (&Moment, &State, &Trace), to: (&Moment, &State), before: f64) ->
 }
 
 fn cost(effort: &Effort) -> f64 {
-    EFFORT * effort.most().powi(4)
+    let most = effort.most();
+    EFFORT * most.powi(4)
+        + STRAINED * (most - TIGHT).max(0.0)
         + if effort.joints > crate::pose::REACHED {
             OUT_OF_REACH
         } else {
@@ -391,6 +397,22 @@ mod tests {
         assert!(hardest(&octaves, 0.5, 20.0) < 0.9);
         assert!(hardest(&octaves, 0.5, 15.0) > 1.0);
         assert!(hardest(&SCALE, 0.1, 20.0) > hardest(&SCALE, 0.3, 20.0));
+    }
+
+    #[test]
+    fn it_is_not_harder_when_it_is_slower() {
+        let chords: [&[i32]; 8] = [
+            &[60, 64, 67],
+            &[64],
+            &[60, 67],
+            &[64],
+            &[60, 72],
+            &[67],
+            &[72, 76],
+            &[74],
+        ];
+        let efforts = [0.15, 0.17, 0.2, 0.25, 0.3].map(|seconds| hardest(&chords, seconds, 20.0));
+        assert!(efforts.windows(2).all(|e| e[1] <= e[0] + 0.03), "{efforts:?}");
     }
 
     #[test]
