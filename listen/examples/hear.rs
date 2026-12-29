@@ -1,10 +1,12 @@
-//! Prints what each part hears: hear <library> <models> <audio> <piano|beats|kind|parts|onsets|resampled|rests|song> [cpu]
+//! Prints what each part hears: hear <library> <models> <audio> <piano|beats|kind|parts|onsets|resampled|rests|song|lead> [cpu]
+//!
+//! Several folders with models are joined by `|`.
 
 fn main() -> Result<(), scoregen_core::message::Message> {
     let arguments: Vec<_> = std::env::args().collect();
     let models = scoregen_listen::model::Models::new(
         arguments[1].as_ref(),
-        vec![arguments[2].as_str().into()],
+        arguments[2].split('|').map(Into::into).collect(),
         arguments.get(5).is_none(),
     )?;
     let start = std::time::Instant::now();
@@ -46,6 +48,12 @@ fn main() -> Result<(), scoregen_core::message::Message> {
                 serde_json::from_str(&heard.expect("a song heard before")).expect("a song heard before");
             let rests = lead.rests();
             serde_json::json!([rests, scoregen_listen::passages(&models, &sound, &rests)?])
+        }
+        // All that a score is made from, as the app keeps it.
+        "lead" => {
+            let mut lead = scoregen_listen::lead(&models, &sound, |_| ())?;
+            lead.fills = scoregen_listen::passages(&models, &sound, &lead.rests())?;
+            serde_json::json!(lead)
         }
         "resampled" => serde_json::json!([
             sound.mono().at_rate(24000, &scoregen_listen::audio::PLAIN).channels[0],

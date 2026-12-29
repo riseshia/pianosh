@@ -35,6 +35,8 @@ flowchart LR
 
 **Songs are arranged, not transcribed.** A note-by-note transcription of a band contains more notes than two hands can play. The app extracts the melody and chords instead and generates an accompaniment (`core/src/compose.rs`).
 
+The left hand is calm where the recording is quiet and busy where it is loud. Quiet passages have broken chords, in eighths, or in quarters if a beat is shorter than 0.45 seconds, because eighths would make them the busiest part of a fast song. Loud passages have the rhythm of the bass and every beat that the bass leaves out. If that makes more than five attacks a second, only the eighths that lead to a strong beat are kept.
+
 Where the melody rests for two beats or more, the band often plays something that belongs to the song. The app removes the voice, drums and bass from these places and listens to the remainder with the piano model. It then listens to the original recording in the same way and adds the notes that the removal took away. The right hand plays what is found there.
 
 Sometimes the whole band falls silent for a moment. The app finds these stops where the recording is suddenly at least 15 decibels quieter than the music around it. Both hands and the pedal rest there, and a low note marks where the band comes back. Without the silence, a listener does not recognise the passage even if the notes after it are right.
@@ -63,6 +65,16 @@ The rules follow these constraints:
 | `ease` | A little easier, Easy, Bass only |
 | `voicing` | Fewer notes under the tune in the easier arrangements |
 | `propose` | Other styles |
+
+## Judging a score
+
+`core/examples/judge` compares a score with its recording and lists the bars that a listener would complain about: a figure of the band that is missing, a silence that is played through, a singer who is covered by the accompaniment, sung notes that are lost. With a piano arrangement of the same song that a person plays, it also shows where the left hand is busier than theirs. It reads what `listen/examples/hear.rs` writes, and neither is part of the app.
+
+```sh
+cargo run --release -p scoregen-core --example judge song.lead.json person.piano.json
+```
+
+There is no overall score, because a short figure that is missing hardly changes an average. With `--spoil`, the judge has to find faults that are put into the score on purpose.
 
 ## Difficulty
 
