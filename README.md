@@ -2,14 +2,17 @@
 
 Turns a recording of a song into piano sheet music, and arranges it for the player: easier, or with another left hand.
 
-- `rust/core`: from heard notes to a score, and the arranging. Rules only.
-- `rust/listen`: hears notes, beats, chords and melody in a recording.
-- `rust/app`: the desktop app (Tauri).
+- `core`: from heard notes to a score, and the arranging. Rules only.
+- `listen`: hears notes, beats, chords and melody in a recording.
+- `app`: the desktop app (Tauri).
 
-What the app is made with and under which licences: [rust/app/LICENSES.md](rust/app/LICENSES.md).
+![An arrangement compared with the original](docs/images/compare.png)
+
+How to use it: [English](docs/usage.md), [日本語](docs/usage.ja.md) · [Design](docs/design.md)
+
+What the app is made with and under which licences: [app/LICENSES.md](app/LICENSES.md).
 Recordings and models are not part of this repository.
 
 ```sh
-cd rust
 cargo test --release -p scoregen-core -p scoregen-listen
 ```

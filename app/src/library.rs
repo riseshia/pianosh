@@ -102,10 +102,9 @@ pub struct Library {
     sessions: std::sync::Mutex<Sessions>,
     waiting: std::sync::mpsc::Sender<String>,
     listener: crate::analysis::Listener,
-    reach: std::sync::Mutex<scoregen_core::hand::Reach>,
+    hand: std::sync::Mutex<scoregen_core::hand::Size>,
 }
 
-/// How far the player's hand reaches.
 const HAND: &str = "hand.json";
 const GONE: &str = "error.no-such-song";
 const BUSY: &str = "error.busy";
@@ -152,7 +151,7 @@ impl Library {
             .filter(|(_, s)| !s.entry.ready)
             .map(|(id, _)| id.clone())
             .collect();
-        let reach: scoregen_core::hand::Reach = std::fs::read_to_string(folder.join(HAND))
+        let hand: scoregen_core::hand::Size = std::fs::read_to_string(folder.join(HAND))
             .ok()
             .and_then(|text| serde_json::from_str(&text).ok())
             .unwrap_or_default();
@@ -163,7 +162,7 @@ impl Library {
             sessions: std::sync::Mutex::default(),
             waiting,
             listener,
-            reach: reach.into(),
+            hand: hand.into(),
         });
         for id in unfinished {
             library.enqueue(&id);
@@ -428,14 +427,14 @@ impl Library {
         }
     }
 
-    pub fn reach(&self) -> scoregen_core::hand::Reach {
-        *lock(&self.reach)
+    pub fn hand(&self) -> scoregen_core::hand::Size {
+        *lock(&self.hand)
     }
 
     /// Songs are opened anew for the new hand.
-    pub fn set_reach(&self, reach: scoregen_core::hand::Reach) -> Result<(), scoregen_core::message::Message> {
-        write(&self.folder.join(HAND), &reach)?;
-        *lock(&self.reach) = reach;
+    pub fn set_hand(&self, size: scoregen_core::hand::Size) -> Result<(), scoregen_core::message::Message> {
+        write(&self.folder.join(HAND), &size)?;
+        *lock(&self.hand) = size;
         lock(&self.sessions).clear();
         Ok(())
     }
@@ -469,7 +468,7 @@ impl Library {
                 let opened = std::sync::Arc::new(std::sync::Mutex::new(scoregen_core::session::Session::new(
                     song,
                     saved,
-                    self.reach(),
+                    self.hand().into(),
                 )));
                 // Somebody may have opened it in the meantime.
                 lock(&self.sessions).entry(key).or_insert(opened).clone()

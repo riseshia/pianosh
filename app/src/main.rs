@@ -61,16 +61,16 @@ fn model(library: Library) -> crate::library::Model {
 }
 
 #[tauri::command]
-fn reach(library: Library) -> i32 {
-    library.reach().0
+fn hand(library: Library) -> scoregen_core::hand::Size {
+    library.hand()
 }
 
 #[tauri::command(async)]
-fn set_reach(library: Library, reach: i32) -> Result<(), scoregen_core::message::Message> {
-    if !scoregen_core::hand::Reach::KNOWN.contains(&reach) {
+fn set_hand(library: Library, size: scoregen_core::hand::Size) -> Result<(), scoregen_core::message::Message> {
+    if !scoregen_core::hand::Size::SPANS.contains(&size.span) {
         return Err("error.no-such-hand".into());
     }
-    library.set_reach(scoregen_core::hand::Reach(reach))
+    library.set_hand(size)
 }
 
 #[tauri::command(async)]
@@ -294,8 +294,8 @@ fn main() {
             incomplete,
             agree_to_download,
             model,
-            reach,
-            set_reach,
+            hand,
+            set_hand,
             open_model_folder,
             delete_model,
             add_song,

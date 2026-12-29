@@ -14,7 +14,7 @@ struct Step {
     hands: scoregen_core::arrange::HandPair,
 }
 
-const HAND: scoregen_core::hand::Reach = scoregen_core::hand::Reach(11);
+const HAND: scoregen_core::hand::Reach = scoregen_core::hand::Reach(11.0);
 /// Stages that the first version did not have. Its proposals were numbered on from fewer.
 const NEW_STAGES: usize = 2;
 

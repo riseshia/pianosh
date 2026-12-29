@@ -29,5 +29,5 @@
 __pycache__/
 .pytest_cache/
 .ruff_cache/
-/rust/target/
-/rust/app/gen/
+/target/
+/app/gen/

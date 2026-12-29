@@ -59,7 +59,7 @@ impl Player {
         sung: &crate::arrange::NoteKeys,
     ) -> Vec<crate::note::Note> {
         let mut left = group.to_vec();
-        while left[left.len() - 1].pitch - left[0].pitch > self.reach.0.min(OCTAVE + 4) {
+        while f64::from(left[left.len() - 1].pitch - left[0].pitch) > self.reach.0.min(f64::from(OCTAVE + 4)) {
             let free = |n: &crate::note::Note| !sung.contains(&crate::arrange::key(n));
             let last = left.len() - 1;
             let gone = match (free(&left[0]), free(&left[last])) {

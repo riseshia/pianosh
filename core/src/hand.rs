@@ -4,18 +4,33 @@
 //!
 //! Only the spans between fingers are measured values. The other numbers are estimates until players have judged them.
 
-/// The widest grip that lies comfortably in the hand, in semitones.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
-pub struct Reach(pub i32);
-
-impl Reach {
-    /// From a sixth to a tenth.
-    pub const KNOWN: [i32; 5] = [9, 11, 12, 14, 16];
+/// The player's hand.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
+pub struct Size {
+    /// From the tip of the thumb to that of the little finger of the spread hand, in centimetres.
+    pub span: f64,
 }
 
-impl Default for Reach {
+impl Size {
+    pub const SPANS: std::ops::RangeInclusive<f64> = 14.0..=28.0;
+}
+
+impl Default for Size {
     fn default() -> Self {
-        Self(11)
+        Self { span: 20.0 }
+    }
+}
+
+/// The widest grip that lies comfortably in the hand, in semitones.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Reach(pub f64);
+
+impl From<Size> for Reach {
+    fn from(size: Size) -> Self {
+        /// Seven white keys of 23.5 mm.
+        const OCTAVE: f64 = 16.45;
+        // A player whose hand spans 20 cm can just strike an octave, so a semitone less is comfortable.
+        Self(11.0 + (size.span - 20.0) * 12.0 / OCTAVE)
     }
 }
 
@@ -89,7 +104,7 @@ fn moment(attack: &Attack, hand: crate::note::Hand, reach: Reach) -> Moment {
     let side = if hand == crate::note::Hand::Left { -1.0 } else { 1.0 };
     let places: Vec<f64> = pitches.iter().map(|p| side * place(*p)).collect();
     let span = (pitches[pitches.len() - 1] - pitches[0]).abs();
-    let beyond = f64::from((span - reach.0).max(0));
+    let beyond = (f64::from(span) - reach.0).max(0.0);
     let shapes = crate::difficulty::finger_choices(pitches.len().min(5))
         .into_iter()
         .map(|fingers| {
@@ -255,7 +270,7 @@ pub fn difficulty(
 mod tests {
     use super::{Attack, Reach, play};
 
-    fn strain(attacks: &[(f64, &[i32])], reach: i32) -> f64 {
+    fn strain(attacks: &[(f64, &[i32])], reach: f64) -> f64 {
         let attacks: Vec<Attack> = attacks
             .iter()
             .map(|(time, pitches)| Attack {
@@ -271,21 +286,21 @@ mod tests {
 
     #[test]
     fn a_third_note_within_the_hand_costs_next_to_nothing() {
-        let (two, three) = (strain(&[(0.0, &[48, 55])], 11), strain(&[(0.0, &[48, 52, 55])], 11));
+        let (two, three) = (strain(&[(0.0, &[48, 55])], 11.0), strain(&[(0.0, &[48, 52, 55])], 11.0));
         assert!(three - two < 0.3, "{two} {three}");
-        assert!(strain(&[(0.0, &[48, 60])], 11) > three + 1.5);
+        assert!(strain(&[(0.0, &[48, 60])], 11.0) > three + 1.5);
     }
 
     #[test]
     fn an_octave_is_easy_for_a_large_hand() {
         let octave: &[(f64, &[i32])] = &[(0.0, &[48, 60])];
-        assert!(strain(octave, 9) > strain(octave, 11) && strain(octave, 11) > strain(octave, 14));
-        assert!(strain(octave, 14) < 1.0);
+        assert!(strain(octave, 9.0) > strain(octave, 11.0) && strain(octave, 11.0) > strain(octave, 14.0));
+        assert!(strain(octave, 14.0) < 1.0);
     }
 
     #[test]
     fn a_leap_is_hard_only_in_a_hurry() {
-        let leap = |seconds: f64| strain(&[(0.0, &[36]), (seconds, &[58])], 11);
+        let leap = |seconds: f64| strain(&[(0.0, &[36]), (seconds, &[58])], 11.0);
         assert!(leap(0.17) > leap(1.0) + 4.0);
         assert!(leap(1.0) < 2.0);
     }
@@ -298,6 +313,6 @@ mod tests {
             .enumerate()
             .map(|(i, p)| (i as f64 * 0.15, std::slice::from_ref(p)))
             .collect();
-        assert!(strain(&scale, 11) < 1.6 * pitches.len() as f64);
+        assert!(strain(&scale, 11.0) < 1.6 * pitches.len() as f64);
     }
 }

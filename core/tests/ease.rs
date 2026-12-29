@@ -11,7 +11,7 @@ fn songs() -> Vec<Song> {
     serde_json::from_str(include_str!("golden/arrangements.json")).unwrap()
 }
 
-fn eased(song: &Song, reach: i32) -> scoregen_core::arrange::HandPair {
+fn eased(song: &Song, reach: f64) -> scoregen_core::arrange::HandPair {
     let player = scoregen_core::ease::Player {
         reach: scoregen_core::hand::Reach(reach),
         seconds_per_beat: 0.5,
@@ -32,7 +32,7 @@ fn sung(song: &Song) -> std::collections::BTreeSet<(i32, i32)> {
 #[test]
 fn no_sung_note_is_lost() {
     for (i, song) in songs().iter().enumerate() {
-        let (now, sung) = (eased(song, 11), sung(song));
+        let (now, sung) = (eased(song, 11.0), sung(song));
         let places = |hands: &scoregen_core::arrange::HandPair| -> std::collections::BTreeSet<(i32, i32)> {
             let notes = hands.0.iter().chain(&hands.1);
             notes.map(|n| (n.start, n.pitch)).collect()
@@ -47,7 +47,7 @@ fn no_sung_note_is_lost() {
 
 #[test]
 fn no_grip_is_wider_than_the_hand() {
-    for reach in scoregen_core::hand::Reach::KNOWN {
+    for reach in [9.0, 11.0, 12.3, 14.0, 16.0] {
         for (i, song) in songs().iter().enumerate() {
             let (now, sung) = (eased(song, reach), sung(song));
             for (start, grip) in [&now.0, &now.1]
@@ -59,7 +59,7 @@ fn no_grip_is_wider_than_the_hand() {
                     continue;
                 }
                 assert!(
-                    grip[grip.len() - 1].pitch - grip[0].pitch <= reach,
+                    f64::from(grip[grip.len() - 1].pitch - grip[0].pitch) <= reach,
                     "song {i} at {start}, reach {reach}"
                 );
             }
@@ -93,7 +93,7 @@ fn a_comfortable_chord_stays_whole() {
         })
         .collect();
     let player = scoregen_core::ease::Player {
-        reach: scoregen_core::hand::Reach(11),
+        reach: scoregen_core::hand::Reach(11.0),
         seconds_per_beat: 0.6,
     };
     let (now_right, now_left) = scoregen_core::ease::ease(&player, &right, &left, &bars, &[]);
@@ -104,4 +104,11 @@ fn a_comfortable_chord_stays_whole() {
         .filter(|n| n.start % 96 != 0 || n.pitch != 48)
         .collect();
     assert_eq!(now_left, expected);
+}
+
+#[test]
+fn a_hand_of_20_cm_just_misses_a_comfortable_octave() {
+    let reach = |span| scoregen_core::hand::Reach::from(scoregen_core::hand::Size { span }).0;
+    assert_eq!(reach(20.0), 11.0);
+    assert!(reach(21.0) < 12.0 && reach(21.5) > 12.0);
 }

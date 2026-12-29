@@ -40,9 +40,9 @@ fn outside(value: i32, low: i32, high: i32) -> f64 {
 }
 
 /// What it costs two fingers to be this far apart, for a hand that comfortably reaches `reach` semitones.
-pub(crate) fn grip_cost(low: usize, high: usize, span: f64, reach: i32) -> f64 {
+pub(crate) fn grip_cost(low: usize, high: usize, span: f64, reach: f64) -> f64 {
     // The measured spans are those of a hand that reaches 13.
-    let size = f64::from(reach + 2) / 13.0;
+    let size = (reach + 2.0) / 13.0;
     let [
         _,
         min_comfortable,

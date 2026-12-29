@@ -7,10 +7,8 @@ const complain = e => say('error', e ? told(e) : '')
 
 Object.entries(LOCALES).forEach(([value, name]) => $('locale').append(new Option(name, value, false, value === locale)))
 $('locale').onchange = () => { localStorage.setItem('locale', $('locale').value); location.reload() }
-const REACHES = { 9: 'hand.sixth', 11: 'hand.seventh', 12: 'hand.octave', 14: 'hand.ninth', 16: 'hand.tenth' }
-Object.entries(REACHES).forEach(([value, name]) => $('reach').append(new Option(t(name), value)))
-invoke('reach').then(reach => { $('reach').value = reach }).catch(complain)
-$('reach').onchange = () => { complain(); invoke('set_reach', { reach: +$('reach').value }).catch(complain) }
+invoke('hand').then(({ span }) => { $('span').value = span }).catch(complain)
+$('span').onchange = () => { complain(); invoke('set_hand', { size: { span: $('span').valueAsNumber || 0 } }).catch(complain) }
 $('arranger').value = localStorage.getItem('arranger') ?? ''
 $('arranger').oninput = () => localStorage.setItem('arranger', $('arranger').value.trim())
 

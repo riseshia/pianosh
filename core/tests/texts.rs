@@ -4,12 +4,12 @@ type Texts = std::collections::BTreeMap<String, String>;
 
 const LANGUAGES: [&str; 3] = ["ko", "en", "ja"];
 
-fn rust() -> std::path::PathBuf {
+fn project() -> std::path::PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
 }
 
 fn texts(language: &str) -> Texts {
-    let path = rust().join(format!("app/ui/locales/{language}.json"));
+    let path = project().join(format!("app/ui/locales/{language}.json"));
     let text = std::fs::read_to_string(path).unwrap();
     let texts: Texts = serde_json::from_str(&text).unwrap();
     let lines = text.lines().filter(|l| l.contains("\": \"")).count();
@@ -38,7 +38,7 @@ fn sources() -> Vec<(String, String)> {
     ];
     let mut found = vec![];
     for (folder, kind) in folders {
-        for item in std::fs::read_dir(rust().join(folder)).unwrap().flatten() {
+        for item in std::fs::read_dir(project().join(folder)).unwrap().flatten() {
             let name = item.file_name().to_string_lossy().into_owned();
             if name.ends_with(&format!(".{kind}")) && !name.starts_with("verovio") {
                 found.push((
