@@ -2,8 +2,6 @@
 
 [日本語](usage.ja.md)
 
-The pictures show *Ode to Joy*, which is in the public domain.
-
 ## 1. Add a song
 
 ![The list of songs](images/songs.png)
