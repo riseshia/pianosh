@@ -10,38 +10,16 @@ A desktop app that turns audio recordings into piano sheet music and arranges it
 
 ![Comparing an arrangement with the original](docs/images/compare.png)
 
+## Installation
+
+Download the app for Windows or macOS from [Releases](https://github.com/riseshia/pianosh/releases).
+
+The first release is in preparation.
+
 ## Documentation
 
 - User guide: [English](docs/usage.md), [日本語](docs/usage.ja.md)
-- [Design](docs/design.md)
-
-## Status
-
-There is no release yet. The app is developed and tested on Windows. macOS builds have not been tested.
-
-## Development
-
-The project is a Cargo workspace.
-
-| Crate | Purpose |
-|---|---|
-| `core` | Score generation, arrangement, difficulty, MusicXML |
-| `listen` | Audio analysis with neural networks (ONNX Runtime) |
-| `app` | Desktop app (Tauri) |
-
-Run the tests, which need neither models nor audio files:
-
-```sh
-cargo test -p scoregen-core -p scoregen-listen
-```
-
-Build the app:
-
-```sh
-cargo build --release -p scoregen
-```
-
-To analyse audio, the app also needs the ONNX Runtime library and the converted models in a `models` folder next to the executable. They are not in this repository.
+- For contributors: [Design](docs/design.md), [Development](docs/development.md)
 
 ## License
 

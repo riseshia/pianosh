@@ -15,6 +15,10 @@ The downloaded model is licensed under CC BY-NC 4.0 and may not be used commerci
 
 Audio is processed on your computer and is not uploaded.
 
+## Install the app
+
+Download the app for Windows or macOS from [Releases](https://github.com/riseshia/pianosh/releases).
+
 ## Set your hand span
 
 Difficulty ratings and the **A little easier** arrangement depend on your hand span. The default is 20 cm.
