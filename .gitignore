@@ -14,12 +14,6 @@
 *.musicxml
 *.mxl
 *.pdf
-# The first version, in Python
-/src/
-/tests/
-/scripts/
-/pyproject.toml
-/uv.lock
 # Models
 *.onnx
 *.safetensors
@@ -31,8 +25,5 @@
 *.key
 
 .venv/
-__pycache__/
-.pytest_cache/
-.ruff_cache/
 /target/
 /app/gen/

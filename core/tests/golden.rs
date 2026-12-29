@@ -4,10 +4,7 @@
 struct Song {
     right: Vec<scoregen_core::note::Note>,
     left: Vec<scoregen_core::note::Note>,
-    seconds_per_beat: f64,
-    duration: f64,
     fingering: [Fingering; 2],
-    difficulty: f64,
 }
 
 #[derive(serde::Deserialize)]
@@ -54,19 +51,6 @@ fn fingers_are_the_same() {
                 "song {i}, {hand:?}"
             );
         }
-    }
-}
-
-#[test]
-fn difficulty_is_the_same() {
-    for (i, song) in songs().iter().enumerate() {
-        let found =
-            scoregen_core::difficulty::level_difficulty(&song.right, &song.left, song.seconds_per_beat, song.duration);
-        assert!(
-            near(found, song.difficulty),
-            "song {i}: {found} is not {}",
-            song.difficulty
-        );
     }
 }
 

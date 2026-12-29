@@ -1,8 +1,7 @@
-//! Playing difficulty, defined as the physical effort of the easiest fingering.
+//! The physical effort of the easiest fingering.
 
 const ATTACK_COST: f64 = 1.0;
 const UNPLAYABLE_PER_SEMITONE: f64 = 25.0;
-const WINDOW_SECONDS: f64 = 4.0;
 
 /// Notes one hand strikes together.
 #[derive(Clone, Debug)]
@@ -211,60 +210,4 @@ pub fn finger_hand(chords: &[crate::difficulty::Chord], hand: crate::note::Hand)
         })
         .collect();
     crate::difficulty::Fingering { fingers, costs }
-}
-
-/// Effort per second in a window that slides by a second.
-fn strain_curve(chords: &[crate::difficulty::Chord], costs: &[f64], duration: f64) -> Vec<f64> {
-    let mut curve = Vec::new();
-    let mut start = 0.0;
-    while start < duration.max(1.0) {
-        let inside = chords
-            .iter()
-            .zip(costs)
-            .filter(|(chord, _)| start <= chord.time && chord.time < start + WINDOW_SECONDS);
-        curve.push(crate::sum::sum(inside.map(|(_, cost)| *cost)) / WINDOW_SECONDS);
-        start += 1.0;
-    }
-    curve
-}
-
-/// Effort per second of the hard passages, counting both hands.
-///
-/// The 90th percentile is used because a piece is as hard as its hard parts, while the maximum would let a single
-/// awkward bar decide.
-pub fn difficulty(right: &[crate::difficulty::Chord], left: &[crate::difficulty::Chord], duration: f64) -> f64 {
-    let curve = |chords, hand| {
-        crate::difficulty::strain_curve(chords, &crate::difficulty::finger_hand(chords, hand).costs, duration)
-    };
-    let (right, left) = (
-        curve(right, crate::note::Hand::Right),
-        curve(left, crate::note::Hand::Left),
-    );
-    let mut combined: Vec<f64> = right
-        .iter()
-        .zip(&left)
-        .map(|(r, l)| r.max(*l) + 0.5 * r.min(*l))
-        .collect();
-    combined.sort_by(f64::total_cmp);
-    combined[(0.9 * (combined.len() - 1) as f64) as usize]
-}
-
-/// The difficulty of written notes at an even tempo.
-pub fn level_difficulty(
-    right: &[crate::note::Note],
-    left: &[crate::note::Note],
-    seconds_per_beat: f64,
-    duration: f64,
-) -> f64 {
-    let seconds_per_tick = seconds_per_beat / f64::from(crate::note::TICKS);
-    let chords = |notes| -> Vec<crate::difficulty::Chord> {
-        crate::note::group_by_start(notes)
-            .into_iter()
-            .map(|(start, group)| crate::difficulty::Chord {
-                time: f64::from(start) * seconds_per_tick,
-                pitches: group.iter().map(|n| n.pitch).collect(),
-            })
-            .collect()
-    };
-    crate::difficulty::difficulty(&chords(right), &chords(left), duration)
 }

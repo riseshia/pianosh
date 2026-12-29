@@ -22,8 +22,6 @@ pub const BASS: usize = 9;
 pub const EASY: usize = 10;
 /// What was "Easy" before. The left-hand patterns still have its right hand.
 pub const SPARSE: usize = 3;
-/// Stages that are not offered any more. Older choices may still refer to them.
-pub const RETIRED: [usize; 3] = [1, 2, SPARSE];
 /// From full to thin.
 pub const PLAIN: [usize; 4] = [0, EASED, EASY, 4];
 pub const LOWEST_BASS: i32 = 40;
