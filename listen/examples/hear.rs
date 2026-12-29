@@ -1,4 +1,4 @@
-//! Prints what each part hears: hear <library> <models> <audio> <piano|beats|kind|parts|onsets|resampled|song> [cpu]
+//! Prints what each part hears: hear <library> <models> <audio> <piano|beats|kind|parts|onsets|resampled|rests|song> [cpu]
 
 fn main() -> Result<(), scoregen_core::message::Message> {
     let arguments: Vec<_> = std::env::args().collect();
@@ -39,6 +39,13 @@ fn main() -> Result<(), scoregen_core::message::Message> {
             let mut separator = scoregen_listen::instruments::Separator::new(&models)?;
             let ready = scoregen_listen::instruments::ready(&sound);
             serde_json::json!(separator.separate(&ready, &scoregen_listen::instruments::PARTS)?)
+        }
+        "rests" => {
+            let heard = std::fs::read_to_string(std::path::Path::new(&arguments[3]).with_file_name("heard-song.json"));
+            let lead: scoregen_core::lead::Lead =
+                serde_json::from_str(&heard.expect("a song heard before")).expect("a song heard before");
+            let rests = lead.rests();
+            serde_json::json!([rests, scoregen_listen::passages(&models, &sound, &rests)?])
         }
         "resampled" => serde_json::json!([
             sound.mono().at_rate(24000, &scoregen_listen::audio::PLAIN).channels[0],

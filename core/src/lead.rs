@@ -16,6 +16,37 @@ pub struct Lead<T = f64> {
     pub sections: Vec<(f64, f64, String)>,
     pub bass_onsets: Vec<f64>,
     pub loudness: Vec<T>,
+    /// What the band plays in the `rests`. It is heard in another way than the rest, and later.
+    #[serde(default)]
+    pub fills: Vec<crate::quantize::PerformedNote>,
+}
+
+impl<T> Lead<T> {
+    /// Where nobody has the tune for two beats or more, in seconds.
+    pub fn rests(&self) -> Vec<(f64, f64)> {
+        let [first, .., last] = self.beats[..] else {
+            return vec![];
+        };
+        let beat = (last - first) / (self.beats.len() - 1) as f64;
+        let mut tune: Vec<_> = self
+            .vocal
+            .iter()
+            .chain(&self.instrumental)
+            .map(|n| (n.0, n.1))
+            .collect();
+        tune.sort_by(|a, b| a.0.total_cmp(&b.0));
+        tune.push((last, last));
+        let mut end = first;
+        let mut rests = vec![];
+        for (from, to) in tune {
+            // Ends of sung notes are not exact.
+            if from - end >= 1.9 * beat {
+                rests.push((end, from));
+            }
+            end = end.max(to);
+        }
+        rests
+    }
 }
 
 fn accidentals(name: &str) -> i32 {

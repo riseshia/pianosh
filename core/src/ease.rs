@@ -39,7 +39,7 @@ pub fn a_little_below(effort: f64) -> f64 {
 /// make no difference.
 pub const CLEARLY_BELOW: [f64; 3] = [0.6, 0.55, 0.5];
 /// Less of a difference in effort between two versions is not worth a choice.
-pub const STEP: f64 = 0.03;
+pub const STEP: f64 = 0.025;
 
 /// Chords up to a sixth lie in the hand unless the aim is low. Taking them apart would cost the harmony and spare nothing.
 const RESTING: f64 = 0.62;

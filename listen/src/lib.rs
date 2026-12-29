@@ -65,5 +65,61 @@ pub fn lead(
         beats: sheet.beats,
         downbeats: sheet.downbeats,
         sections: sheet.sections,
+        fills: vec![],
     })
+}
+
+/// What the instruments other than bass and drums play between these times.
+pub fn passages(
+    models: &model::Models,
+    sound: &audio::Sound,
+    spans: &[(f64, f64)],
+) -> Result<Vec<scoregen_core::quantize::PerformedNote>, scoregen_core::message::Message> {
+    /// Seconds before and after, for the networks to hear what a note comes from.
+    const AROUND: f64 = 4.0;
+    if spans.is_empty() {
+        return Ok(vec![]);
+    }
+    let sound = instruments::ready(sound);
+    let rate = f64::from(instruments::RATE);
+    let mut separator = instruments::Separator::new(models)?;
+    let mut joined = audio::Sound {
+        rate: instruments::RATE,
+        channels: vec![vec![], vec![]],
+    };
+    let mut places = vec![];
+    for &(from, to) in spans {
+        let first = ((from - AROUND).max(0.0) * rate) as usize;
+        let last = (((to + AROUND) * rate) as usize).min(sound.channels[0].len());
+        if first >= last {
+            continue;
+        }
+        let part = audio::Sound {
+            rate: instruments::RATE,
+            channels: sound.channels.iter().map(|c| c[first..last].to_vec()).collect(),
+        };
+        let mut found = separator.separate(&part, &[instruments::Part::Rest])?;
+        // The time in the song less that in what is joined.
+        places.push((from, to, (first as f64 - joined.channels[0].len() as f64) / rate));
+        for (channel, new) in joined
+            .channels
+            .iter_mut()
+            .zip(found.pop().expect("one part was asked for"))
+        {
+            channel.extend(new);
+        }
+    }
+    let notes = piano::listen(models, &joined)?;
+    let moved = |(from, to, by): (f64, f64, f64)| {
+        notes
+            .iter()
+            .map(move |n| scoregen_core::quantize::PerformedNote {
+                onset: n.onset + by,
+                offset: n.offset + by,
+                ..*n
+            })
+            // A little early or late is still on the beat.
+            .filter(move |n| (from - 0.1..to - 0.1).contains(&n.onset))
+    };
+    Ok(places.into_iter().flat_map(moved).collect())
 }

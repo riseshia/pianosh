@@ -185,8 +185,11 @@ impl Listener {
                 short: None,
             });
         }
-        let mut lead = once(&request.audio.with_file_name("heard-song.json"), || {
+        let mut lead: scoregen_core::lead::Lead<f32> = once(&request.audio.with_file_name("heard-song.json"), || {
             self.lead(&sound()?, &report)
+        })?;
+        lead.fills = once(&request.audio.with_file_name("heard-rests.json"), || {
+            Ok(scoregen_listen::passages(self.models()?, &sound()?, &lead.rests())?)
         })?;
         report("step.arranging".into());
         if !request.vocal {

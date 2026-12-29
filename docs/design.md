@@ -35,6 +35,8 @@ flowchart LR
 
 **Songs are arranged, not transcribed.** A note-by-note transcription of a band contains more notes than two hands can play. The app extracts the melody and chords instead and generates an accompaniment (`core/src/compose.rs`).
 
+Where the melody rests for two beats or more, the band often plays something that belongs to the song. The app removes the voice, drums and bass from these places and listens to the remainder with the piano model. The right hand plays what is found there.
+
 **Analysis results are cached.** Inference takes minutes and arranging takes about a second. The results are stored with the song, so it can be arranged again without repeating the inference.
 
 **The song model is downloaded by the user.** Its weights are licensed under CC BY-NC 4.0 and are therefore not distributed with the app.
