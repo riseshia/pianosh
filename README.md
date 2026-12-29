@@ -10,7 +10,7 @@ Turns a recording of a song into piano sheet music, and arranges it for the play
 
 How to use it: [English](docs/usage.md), [日本語](docs/usage.ja.md) · [Design](docs/design.md)
 
-What the app is made with and under which licences: [app/LICENSES.md](app/LICENSES.md).
+The code is under the [MIT License](LICENSE). What the app is made with has [licences of its own](app/LICENSES.md).
 Recordings and models are not part of this repository.
 
 ```sh

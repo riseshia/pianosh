@@ -1,5 +1,6 @@
 [package]
 name = "scoregen-listen"
+license.workspace = true
 version.workspace = true
 edition.workspace = true
 
