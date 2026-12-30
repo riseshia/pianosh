@@ -283,7 +283,8 @@ fn main() {
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             let folder = app.path().app_data_dir()?;
-            let shipped = std::env::current_exe()?.with_file_name("models");
+            // Beside the executable, but on macOS in the folder of the bundle that is signed as data.
+            let shipped = app.path().resource_dir()?.join("models");
             let listener = crate::analysis::Listener::new(shipped, folder.join("models"));
             app.manage(crate::library::Library::open(folder.join("songs"), listener)?);
             Ok(())
