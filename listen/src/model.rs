@@ -6,9 +6,9 @@ pub struct Models {
     environment: ort::environment::Environment,
     weights: String,
     graphics: bool,
-    /// Where ONNX Runtime keeps the device of the plugin for Metal.
+    /// Where ONNX Runtime keeps the device of the plugin for Metal, or why there is none.
     #[cfg(target_os = "macos")]
-    metal: Option<usize>,
+    metal: Result<usize, scoregen_core::message::Message>,
     task: std::sync::Arc<crate::task::Task>,
 }
 
@@ -72,19 +72,27 @@ fn graph(name: &str) -> &'static [u8] {
     found.expect("the names are written in the code").1
 }
 
+/// The error where no card is wanted or there is none, which is no failure of a card.
+pub(crate) const NO_CARD: &str = "error.no-card";
+
 pub(crate) fn words(error: impl std::fmt::Display) -> scoregen_core::message::Message {
     scoregen_core::message::Message::with("error.use-model", error)
 }
 
 /// The plugin has to lie beside the library.
 #[cfg(target_os = "macos")]
-fn metal(environment: &ort::environment::Environment, library: &std::path::Path) -> Option<usize> {
+fn metal(
+    environment: &ort::environment::Environment,
+    library: &std::path::Path,
+) -> Result<usize, scoregen_core::message::Message> {
     let devices = || environment.devices().map(|d| ort::AsPointer::ptr(&d).addr());
     // ONNX Runtime has an older provider of the same name, which makes mistakes.
     let others: Vec<_> = devices().collect();
-    let plugin = std::path::absolute(library.with_file_name("libonnxruntime_providers_webgpu.dylib")).ok()?;
-    environment.register_ep_library("webgpu", plugin).ok()?;
-    devices().find(|d| !others.contains(d))
+    let plugin = std::path::absolute(library.with_file_name("libonnxruntime_providers_webgpu.dylib")).map_err(words)?;
+    environment.register_ep_library("webgpu", plugin).map_err(words)?;
+    devices()
+        .find(|d| !others.contains(d))
+        .ok_or_else(|| words("no device for WebGPU"))
 }
 
 impl Models {
@@ -100,9 +108,11 @@ impl Models {
             .build()
             .map_err(words)?;
         #[cfg(target_os = "macos")]
-        let metal = graphics.then(|| metal(&environment, library)).flatten();
-        #[cfg(target_os = "macos")]
-        let graphics = metal.is_some();
+        let metal = if graphics {
+            metal(&environment, library)
+        } else {
+            Err(NO_CARD.into())
+        };
         Ok(Self {
             environment,
             weights: weights.to_str().ok_or_else(|| words(weights.display()))?.to_string(),
@@ -163,7 +173,7 @@ impl Models {
     /// For large networks that are written for a card and slow elsewhere.
     pub fn only_on_card(&self, name: &str) -> Result<Network<'_>, scoregen_core::message::Message> {
         if !self.graphics {
-            return Err("error.no-card".into());
+            return Err(NO_CARD.into());
         }
         Ok(Network {
             session: Some(self.on_graphics_card(graph(name), Operations::Single)?),
@@ -185,7 +195,16 @@ impl Models {
         self.card_builder(operations)?.commit_from_memory(graph).map_err(words)
     }
 
+    /// Without a card in the machine, the error is `NO_CARD`.
     fn card_builder(
+        &self,
+        operations: Operations,
+    ) -> Result<ort::session::builder::SessionBuilder, scoregen_core::message::Message> {
+        let builder = self.any_card_builder(operations);
+        builder.map_err(|error| crate::device::name().map_or(NO_CARD.into(), |_| error))
+    }
+
+    fn any_card_builder(
         &self,
         operations: Operations,
     ) -> Result<ort::session::builder::SessionBuilder, scoregen_core::message::Message> {
@@ -195,6 +214,8 @@ impl Models {
             .build();
         #[cfg(not(any(windows, target_os = "macos")))]
         let provider = ort::ep::CUDA::default().build();
+        #[cfg(target_os = "macos")]
+        let metal = self.metal.clone()?;
         // DirectML works only without these two.
         let builder = self.builder()?.with_memory_pattern(false).map_err(words)?;
         let builder = builder.with_parallel_execution(false).map_err(words)?;
@@ -207,8 +228,8 @@ impl Models {
         #[cfg(target_os = "macos")]
         let builder = {
             let mut devices = self.environment.devices();
-            let metal = devices.find(|d| Some(ort::AsPointer::ptr(d).addr()) == self.metal);
-            builder.with_devices([metal.ok_or("error.no-card")?], None)
+            let device = devices.find(|d| ort::AsPointer::ptr(d).addr() == metal);
+            builder.with_devices([device.ok_or_else(|| words("no device for WebGPU"))?], None)
         };
         builder.map_err(words)
     }
@@ -298,7 +319,7 @@ impl Loop {
         first: (&str, &ort::value::DynValue),
     ) -> Result<Self, scoregen_core::message::Message> {
         if !cfg!(windows) || !models.graphics {
-            return Err("error.no-card".into());
+            return Err(NO_CARD.into());
         }
         let session = models.on_graphics_card(graph(name), Operations::Joined)?;
         let mut binding = session.create_binding().map_err(words)?;

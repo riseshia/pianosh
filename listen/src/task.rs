@@ -77,7 +77,7 @@ impl Task {
         self.state().options.is_some()
     }
 
-    /// Whether something had to be done on the processor that was meant for the graphics card.
+    /// Whether something had to be done on the processor that was meant for the graphics card of this machine.
     pub fn fell_back(&self) -> bool {
         self.state().fell_back
     }
@@ -88,13 +88,13 @@ impl Task {
         on_card: Result<T, scoregen_core::message::Message>,
         on_processor: impl FnOnce() -> Result<T, scoregen_core::message::Message>,
     ) -> Result<T, scoregen_core::message::Message> {
-        if on_card.is_ok() {
+        let Err(error) = on_card else {
             return on_card;
-        }
+        };
         {
             let mut state = self.state();
             state.check()?;
-            state.fell_back = true;
+            state.fell_back |= error != crate::model::NO_CARD.into();
         }
         on_processor()
     }
@@ -107,7 +107,19 @@ mod tests {
         let task = super::Task::default();
         assert_eq!(task.or_on_processor(Ok(1), || Ok(2)), Ok(1));
         assert!(!task.fell_back());
-        assert_eq!(task.or_on_processor(Err("error.no-card".into()), || Ok(2)), Ok(2));
+        assert_eq!(task.or_on_processor(Err("error.use-model".into()), || Ok(2)), Ok(2));
+        assert!(task.fell_back());
+    }
+
+    #[test]
+    fn a_machine_without_a_card_does_not_fall_back() {
+        let task = super::Task::default();
+        assert_eq!(task.or_on_processor(Err(crate::model::NO_CARD.into()), || Ok(2)), Ok(2));
+        assert!(!task.fell_back());
+        // Nor does it take back an earlier failure.
+        let failed: Result<i32, _> = Err("error.use-model".into());
+        assert_eq!(task.or_on_processor(failed, || Ok(2)), Ok(2));
+        assert_eq!(task.or_on_processor(Err(crate::model::NO_CARD.into()), || Ok(2)), Ok(2));
         assert!(task.fell_back());
     }
 

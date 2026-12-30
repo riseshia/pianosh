@@ -9,7 +9,13 @@ pub fn card(models: &crate::model::Models) -> Result<Option<String>, scoregen_co
         return Err("device.no-way".into());
     }
     // ONNX Runtime itself is asked first, since only it knows whether it can use a card.
-    models.reach_card().map_err(|_| "device.no-card")?;
+    models.reach_card().map_err(|error| {
+        if error == crate::model::NO_CARD.into() {
+            "device.no-card".into()
+        } else {
+            scoregen_core::message::Message::because("device.unusable-card", error)
+        }
+    })?;
     Ok(name())
 }
 
@@ -18,7 +24,7 @@ pub fn card(models: &crate::model::Models) -> Result<Option<String>, scoregen_co
 /// ONNX Runtime looks for it with DXCore, in `DMLProviderFactoryCreator::CreateFromDeviceOptions`. DXGI may put the
 /// adapters in another order, so this does the same as ONNX Runtime does.
 #[cfg(windows)]
-fn name() -> Option<String> {
+pub(crate) fn name() -> Option<String> {
     use windows::Win32::Graphics::DXCore;
     use windows::Win32::System::LibraryLoader;
     use windows::core::Interface;
@@ -72,13 +78,13 @@ fn name() -> Option<String> {
 
 /// The WebGPU plugin takes the default device, and Macs with Apple silicon have no other.
 #[cfg(target_os = "macos")]
-fn name() -> Option<String> {
+pub(crate) fn name() -> Option<String> {
     use objc2_metal::MTLDevice;
 
     Some(objc2_metal::MTLCreateSystemDefaultDevice()?.name().to_string())
 }
 
 #[cfg(not(any(windows, target_os = "macos")))]
-fn name() -> Option<String> {
+pub(crate) fn name() -> Option<String> {
     None
 }

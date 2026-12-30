@@ -102,6 +102,7 @@
   "device.unnamed-card": "Graphics card",
   "device.processor": "Processor",
   "device.no-card": "There is no graphics card that the app can use. A song can take long.",
+  "device.unusable-card": "There is a graphics card, but the app cannot use it. A song can take long. {detail}",
   "device.no-way": "The app cannot use graphics cards on this system yet. A song can take long.",
   "device.fell-back": "In the last analysis, the graphics card could not do everything, so the processor stepped in.",
   "model.title": "Models",
