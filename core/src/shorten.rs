@@ -10,10 +10,8 @@ const LONGEST_ENDING: f64 = 18.0;
 const SHORTEST: f64 = 45.0;
 /// Bars that are left of the verses and of the chorus.
 const FEWEST: usize = 7;
-/// Share of the notes that a passage has in common with one that repeats it. A chorus often comes again with another
-/// second half, which would be lost.
-const SAME_VERSE: f64 = 0.6;
-const SAME_CHORUS: f64 = 0.66;
+/// Share of the notes that a passage has in common with one that repeats it.
+const SAME: f64 = 0.6;
 
 /// What the analysis calls a passage that is sung, alone or with another one, as in "verse and pre-chorus".
 const SUNG: [&str; 6] = ["verse", "rap", "pre-chorus", "chorus", "post-chorus", "bridge"];
@@ -226,7 +224,7 @@ impl Song<'_> {
     /// The bars from which the song goes on after the chorus, and how the recording ends from there.
     fn ending(&self, chorus: usize, stop: usize) -> Option<Ending> {
         let count = self.bars.len();
-        let mut best: Option<(f64, Ending)> = None;
+        let mut best: Option<(usize, f64, Ending)> = None;
         let mut offer = |leave: usize, land: usize, is_same: bool| {
             let length = self.seconds(land, count);
             if land + PHRASE > count || length > LONGEST_ENDING || land <= leave {
@@ -240,28 +238,23 @@ impl Song<'_> {
             if !is_in_key && followed + led < 2 {
                 return;
             }
-            let own = (land..count).filter(|&i| {
-                let heard = (chorus..leave).chain(land..i);
-                heard.into_iter().any(|j| self.likeness(i, j, 1) >= 0.6)
-            });
-            let again = own.count() as f64;
-            let score = (followed + led) as f64 + f64::from(u8::from(is_same)) - 0.25 * again - 0.02 * length;
-            if best.as_ref().is_none_or(|(b, _)| score > *b) {
-                best = Some((score, Ending { leave, land, is_same }));
+            let fits = followed + led + usize::from(is_same);
+            if best.as_ref().is_none_or(|b| fits > b.0 || fits == b.0 && length < b.1) {
+                best = Some((fits, length, Ending { leave, land, is_same }));
             }
         };
         let whole = stop + usize::from(self.rest(self.bars[stop].start).is_some());
         for land in (stop + 1..count).filter(|&i| self.is_phrase(i)) {
             // The recording ends with the last phrase of its chorus, or goes on in the same way.
-            for leave in [stop, stop.saturating_sub(PHRASE), stop.saturating_sub(PHRASE - 1)] {
-                if leave >= chorus + PHRASE - 1 && self.likeness(leave, land, PHRASE) >= SAME_CHORUS {
+            for leave in [stop, stop.saturating_sub(PHRASE)] {
+                if leave >= chorus + PHRASE && self.likeness(leave, land, PHRASE) >= SAME {
                     offer(leave, land, true);
                 }
             }
-            let is_answered = whole > stop && self.likeness(stop, land, 1) >= 0.6;
+            let is_answered = whole > stop && self.likeness(stop, land, 1) >= SAME;
             offer(if is_answered { stop } else { whole }, land, is_answered);
         }
-        best.map(|b| b.1)
+        best.map(|b| b.2)
     }
 
     fn is_phrase(&self, bar: usize) -> bool {
@@ -338,13 +331,12 @@ impl Song<'_> {
     }
 
     /// Passages that come again right after themselves. The second one stays, because it leads on.
-    fn repeats(&self, part: std::ops::Range<usize>, same: f64) -> Vec<std::ops::Range<usize>> {
+    fn repeats(&self, part: std::ops::Range<usize>) -> Vec<std::ops::Range<usize>> {
         let mut found = vec![];
         for a in part.clone().filter(|&i| self.is_phrase(i)) {
             for b in (a + PHRASE..part.end).filter(|&i| self.is_phrase(i)) {
                 let count = (b - a).min(part.end - b);
-                let is_verse = same == SAME_VERSE && b - a >= 2 * PHRASE && self.likeness(a, b, PHRASE) >= same;
-                if count >= PHRASE && 10 * count >= 6 * (b - a) && (is_verse || self.likeness(a, b, count) >= same) {
+                if count >= PHRASE && 10 * count >= 6 * (b - a) && self.likeness(a, b, count) >= SAME {
                     found.push(a..b);
                 }
             }
@@ -438,12 +430,9 @@ pub fn shorten(full: &crate::session::Song, heard: &Heard<'_>) -> Option<Short> 
     let mut length = song.seconds(first, leave) + song.seconds(bars.len() - tail, bars.len());
     let own = |same: bool| if same { tail } else { 0 };
     let chorus_tail = own(ending.as_ref().is_some_and(|e| e.is_same && e.leave < stop));
-    for (part, same, more) in [
-        (chorus..leave.min(stop), SAME_CHORUS, chorus_tail),
-        (verse..chorus, SAME_VERSE, 0),
-    ] {
+    for (part, more) in [(chorus..leave.min(stop), chorus_tail), (verse..chorus, 0)] {
         let mut bars_left = part.len() + more;
-        for repeat in song.repeats(part, same) {
+        for repeat in song.repeats(part) {
             let seconds = song.seconds(repeat.start, repeat.end);
             let is_free = left_out.iter().all(|r| r.end <= repeat.start || repeat.end <= r.start);
             if is_free && bars_left >= FEWEST + repeat.len() && length - seconds >= SHORTEST {
