@@ -141,7 +141,7 @@ cargo run --release -p scoregen-core --example hand
 
 `core/src/ease.rs` makes the **A little easier** and **Easy** arrangements with the same model. **A little easier** aims at an effort 0.1 below that of the song, within 0.6 and 0.75 of the limits. **Easy** aims at 0.6, and goes down to 0.5 only if it would otherwise be hardly easier than **A little easier**, because a low aim costs rhythm. Each changes only what is above that, and the same way in every bar with that rhythm. The tune and the first bass note of each bar stay.
 
-In every arrangement, bars that are the same in the original have the same accompaniment (`changed_alike` in `core/src/session.rs`). What surrounds a bar would otherwise decide which of its notes stay.
+In every arrangement, bars that are the same in the original have the same accompaniment (`changed_alike` in `core/src/session.rs`). What surrounds a bar would otherwise decide which of its notes stay. That also holds where an instrument repeats what was sung.
 
 No arrangement and no proposal moves, doubles or leaves out a sung note. The proposals put the sung notes back where they were written (`with_sung` in `core/src/propose.rs`), whatever their figure does. Only the notes of instruments between sung phrases are moved to eighths.
 
