@@ -1,0 +1,41 @@
+[tools]
+rust = { version = "1.99.0", components = "clippy,rustfmt" }
+# Checks the workflows. It was called jactionlint before version 3. The short name is unknown to older versions of mise.
+"github:jdx/arbitre" = "3.2.0"
+# arbitre uses it for the scripts in workflows.
+shellcheck = "0.12.0"
+# Builds the homepage. The same version as in .github/workflows/pages.yml.
+node = "26.15.1"
+"aqua:tauri-apps/tauri/cargo-tauri" = "2.13.1"
+
+[tasks.check]
+description = "All checks that need no Windows or macOS"
+depends = ["fmt", "clippy", "test", "workflows", "site"]
+
+[tasks.fmt]
+description = "Check the formatting"
+run = "cargo fmt --all --check"
+
+[tasks.clippy]
+description = "Lint core and listen"
+run = "cargo clippy --locked -p scoregen-core -p scoregen-listen --all-targets -- -D warnings"
+
+[tasks.test]
+description = "Test core and listen"
+run = "cargo test --locked -p scoregen-core -p scoregen-listen"
+
+[tasks.workflows]
+description = "Lint the workflows and the scripts for releases"
+run = ["arbitre", "shellcheck release/*.sh"]
+
+[tasks.site]
+description = "Build the homepage into target/site and check its links"
+run = "npm --prefix tools/site run build"
+
+[tasks.app]
+description = "Lint and build the app"
+run = ["cargo clippy --locked --workspace --all-targets -- -D warnings", "cargo build --locked -p pianosh"]
+
+[tasks.build]
+description = "Build the app as it is released"
+run = "cargo tauri build --no-bundle -- --locked"

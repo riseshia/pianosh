@@ -1,0 +1,2 @@
+# Git on Windows would otherwise change the line ends, which breaks the scripts.
+* text=auto eol=lf
