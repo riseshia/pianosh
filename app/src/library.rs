@@ -14,6 +14,9 @@ struct Entry {
     added: u64,
     ready: bool,
     short: bool,
+    /// Whether the user stopped the analysis, which then does not begin again by itself.
+    #[serde(default)]
+    cancelled: bool,
 }
 
 #[derive(Clone, serde::Serialize)]
@@ -24,12 +27,31 @@ enum Status {
     Working {
         step: scoregen_core::message::Message,
         since: u64,
+        #[serde(serialize_with = "progress")]
+        task: std::sync::Arc<scoregen_listen::task::Task>,
     },
+    Cancelled,
     /// Until the user agrees to the download.
     Unagreed,
     Failed {
         error: scoregen_core::message::Message,
     },
+}
+
+fn progress<S: serde::Serializer>(
+    task: &std::sync::Arc<scoregen_listen::task::Task>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    #[derive(serde::Serialize)]
+    struct Progress {
+        stopping: bool,
+        fell_back: bool,
+    }
+    let progress = Progress {
+        stopping: task.is_stopped(),
+        fell_back: task.fell_back(),
+    };
+    serde::Serialize::serialize(&progress, serializer)
 }
 
 #[derive(serde::Serialize)]
@@ -90,6 +112,18 @@ type Sessions = std::collections::HashMap<
 struct Song {
     entry: Entry,
     status: Status,
+    /// Deleted while it was being analysed. It is gone when that has ended.
+    removed: bool,
+}
+
+impl Song {
+    fn new(entry: Entry, status: Status) -> Self {
+        Self {
+            entry,
+            status,
+            removed: false,
+        }
+    }
 }
 
 pub struct Library {
@@ -102,6 +136,8 @@ pub struct Library {
 }
 
 const HAND: &str = "hand.json";
+/// What `song.json` is called when the song is to be deleted, for the app may be closed before that is done.
+const REMOVED: &str = "removed.json";
 const GONE: &str = "error.no-such-song";
 const BUSY: &str = "error.busy";
 
@@ -136,15 +172,24 @@ impl Library {
             .map_err(|e| scoregen_core::message::Message::with("error.other", e))?
             .flatten()
         {
+            if item.path().join(REMOVED).exists() {
+                let _ = std::fs::remove_dir_all(item.path());
+                continue;
+            }
             let text = std::fs::read_to_string(item.path().join("song.json")).unwrap_or_default();
             if let Ok(entry) = serde_json::from_str::<Entry>(&text) {
-                let status = if entry.ready { Status::Ready } else { Status::Waiting };
-                songs.insert(item.file_name().to_string_lossy().into_owned(), Song { entry, status });
+                let status = match (entry.ready, entry.cancelled) {
+                    (true, _) => Status::Ready,
+                    (false, true) => Status::Cancelled,
+                    (false, false) => Status::Waiting,
+                };
+                let id = item.file_name().to_string_lossy().into_owned();
+                songs.insert(id, Song::new(entry, status));
             }
         }
         let unfinished: Vec<_> = songs
             .iter()
-            .filter(|(_, s)| !s.entry.ready)
+            .filter(|(_, s)| matches!(s.status, Status::Waiting))
             .map(|(id, _)| id.clone())
             .collect();
         let hand: scoregen_core::hand::Size = std::fs::read_to_string(folder.join(HAND))
@@ -202,9 +247,9 @@ impl Library {
 
     pub fn listing(&self) -> Vec<Listed> {
         let songs = lock(&self.songs);
-        let mut all: Vec<_> = songs.iter().collect();
+        let mut all: Vec<_> = songs.iter().filter(|(_, s)| !s.removed).collect();
         all.sort_by_key(|(id, song)| (std::cmp::Reverse(song.entry.added), (*id).clone()));
-        let listed = |(id, Song { entry, status }): (&String, &Song)| Listed {
+        let listed = |(id, Song { entry, status, .. }): (&String, &Song)| Listed {
             id: id.clone(),
             title: entry.title.clone(),
             composer: entry.composer.clone(),
@@ -241,15 +286,10 @@ impl Library {
             added: now(),
             ready: false,
             short: false,
+            cancelled: false,
         };
         write(&self.folder.join(&id).join("song.json"), &entry)?;
-        lock(&self.songs).insert(
-            id.clone(),
-            Song {
-                entry,
-                status: Status::Waiting,
-            },
-        );
+        lock(&self.songs).insert(id.clone(), Song::new(entry, Status::Waiting));
         self.enqueue(&id);
         Ok(())
     }
@@ -286,7 +326,7 @@ impl Library {
         {
             let mut songs = lock(&self.songs);
             let song = songs.get_mut(id).ok_or(GONE)?;
-            if !matches!(song.status, Status::Ready | Status::Failed { .. } | Status::Unagreed) {
+            if matches!(song.status, Status::Waiting | Status::Working { .. }) {
                 return Err(BUSY.into());
             }
             let entry = Entry {
@@ -294,6 +334,7 @@ impl Library {
                 vocal,
                 ready: false,
                 short: false,
+                cancelled: false,
                 ..song.entry.clone()
             };
             write(&self.folder.join(id).join("song.json"), &entry)?;
@@ -330,12 +371,29 @@ impl Library {
         Ok(())
     }
 
+    /// Ends the analysis of a song. What was found out or downloaded until then is used the next time.
+    pub fn cancel(&self, id: &str) -> Result<(), scoregen_core::message::Message> {
+        let mut songs = lock(&self.songs);
+        let song = songs.get_mut(id).ok_or(GONE)?;
+        match &song.status {
+            Status::Waiting => song.status = Status::Cancelled,
+            Status::Working { task, .. } => task.stop(),
+            // It ended just now.
+            _ => return Ok(()),
+        }
+        song.entry.cancelled = true;
+        write(&self.folder.join(id).join("song.json"), &song.entry)
+    }
+
     pub fn retry(&self, id: &str) -> Result<(), scoregen_core::message::Message> {
-        if !lock(&self.songs)
-            .get(id)
-            .is_some_and(|s| matches!(s.status, Status::Failed { .. }))
         {
-            return Err(BUSY.into());
+            let mut songs = lock(&self.songs);
+            let song = songs.get_mut(id).ok_or(GONE)?;
+            if !matches!(song.status, Status::Failed { .. } | Status::Cancelled) {
+                return Err(BUSY.into());
+            }
+            song.entry.cancelled = false;
+            write(&self.folder.join(id).join("song.json"), &song.entry)?;
         }
         self.enqueue(id);
         Ok(())
@@ -343,10 +401,15 @@ impl Library {
 
     pub fn remove(&self, id: &str) -> Result<(), scoregen_core::message::Message> {
         let mut songs = lock(&self.songs);
-        match songs.get(id).ok_or(GONE)?.status {
-            Status::Working { .. } => return Err(BUSY.into()),
-            _ => songs.remove(id),
-        };
+        let song = songs.get_mut(id).ok_or(GONE)?;
+        if let Status::Working { task, .. } = &song.status {
+            task.stop();
+            song.removed = true;
+            let folder = self.folder.join(id);
+            return std::fs::rename(folder.join("song.json"), folder.join(REMOVED))
+                .map_err(|e| scoregen_core::message::Message::with("error.delete", e));
+        }
+        songs.remove(id);
         self.forget(id);
         std::fs::remove_dir_all(self.folder.join(id))
             .map_err(|e| scoregen_core::message::Message::with("error.delete", e))
@@ -357,13 +420,17 @@ impl Library {
     }
 
     fn analyse(&self, id: &str) {
+        let task = std::sync::Arc::new(scoregen_listen::task::Task::default());
         let entry = {
             let mut songs = lock(&self.songs);
-            // It may have been removed while it was waiting.
-            let Some(song) = songs.get_mut(id) else { return };
+            // It may have been removed or cancelled while it was waiting, or be here twice after that.
+            let Some(song) = songs.get_mut(id).filter(|s| matches!(s.status, Status::Waiting)) else {
+                return;
+            };
             song.status = Status::Working {
                 step: "step.preparing".into(),
                 since: now(),
+                task: task.clone(),
             };
             song.entry.clone()
         };
@@ -381,34 +448,47 @@ impl Library {
             audio: &folder.join(&entry.audio),
             kind: entry.kind.as_deref().and_then(crate::analysis::kind),
             vocal: entry.vocal,
+            task: &task,
         };
         let result = self.listener.analyse(&request, report).and_then(|found| {
             write(&folder.join("analysis.json"), &found)?;
-            let done = Entry {
+            Ok(Entry {
                 kind: Some(found.kind),
                 ready: true,
                 short: found.short.is_some(),
                 ..entry
-            };
-            write(&folder.join("song.json"), &done)?;
-            Ok(done)
+            })
         });
-        if let Some(song) = lock(&self.songs).get_mut(id) {
-            match result {
-                Ok(entry) => {
-                    *song = Song {
-                        entry,
-                        status: Status::Ready,
-                    }
-                }
-                // Agreed to while this was on its way here.
-                Err(crate::analysis::Halt::Unagreed) if self.listener.agreed() => {
-                    song.status = Status::Waiting;
-                    let _ = self.waiting.send(id.to_string());
-                }
-                Err(crate::analysis::Halt::Unagreed) => song.status = Status::Unagreed,
-                Err(crate::analysis::Halt::Failed(error)) => song.status = Status::Failed { error },
+        self.finish(id, &task, result);
+    }
+
+    /// Under one lock with `cancel` and `remove`, so that a song that was cancelled at the last moment is not ready.
+    fn finish(&self, id: &str, task: &scoregen_listen::task::Task, result: Result<Entry, crate::analysis::Halt>) {
+        let mut songs = lock(&self.songs);
+        let Some(song) = songs.get_mut(id) else { return };
+        if song.removed {
+            songs.remove(id);
+            self.forget(id);
+            let _ = std::fs::remove_dir_all(self.folder.join(id));
+            return;
+        }
+        if task.is_stopped() {
+            song.status = Status::Cancelled;
+            return;
+        }
+        let kept = result.and_then(|entry| {
+            write(&self.folder.join(id).join("song.json"), &entry)?;
+            Ok(entry)
+        });
+        match kept {
+            Ok(entry) => *song = Song::new(entry, Status::Ready),
+            // Agreed to while this was on its way here.
+            Err(crate::analysis::Halt::Unagreed) if self.listener.agreed() => {
+                song.status = Status::Waiting;
+                let _ = self.waiting.send(id.to_string());
             }
+            Err(crate::analysis::Halt::Unagreed) => song.status = Status::Unagreed,
+            Err(crate::analysis::Halt::Failed(error)) => song.status = Status::Failed { error },
         }
     }
 
@@ -440,6 +520,7 @@ impl Library {
                     Some(Song {
                         entry,
                         status: Status::Ready,
+                        ..
                     }) => entry.title.clone(),
                     _ => return Err(GONE.into()),
                 };
@@ -485,5 +566,131 @@ impl Library {
                 arrangements: session.arrangements(),
             })
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Status;
+
+    /// A folder for each test, with the lock of the models held, so that an analysis waits for them without an end.
+    fn begin(name: &str) -> (std::path::PathBuf, std::fs::File) {
+        let folder = std::env::temp_dir().join(format!("pianosh-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        let models = folder.join("models");
+        crate::weights::agree(&models).unwrap();
+        let held = std::fs::File::create(models.join("lock")).unwrap();
+        held.lock().unwrap();
+        (folder, held)
+    }
+
+    fn open(folder: &std::path::Path) -> std::sync::Arc<super::Library> {
+        let listener = crate::analysis::Listener::new(folder.join("shipped"), folder.join("models"));
+        super::Library::open(folder.join("songs"), listener).unwrap()
+    }
+
+    fn add(library: &super::Library, folder: &std::path::Path, title: &str) -> String {
+        let sound = folder.join(format!("{title}.wav"));
+        std::fs::write(&sound, "").unwrap();
+        library.add(&sound, true).unwrap();
+        let listing = library.listing();
+        listing.into_iter().find(|s| s.title == title).unwrap().id
+    }
+
+    fn wait(library: &super::Library, id: &str, is_there: impl Fn(Option<&Status>) -> bool) {
+        for _ in 0..200 {
+            if is_there(super::lock(&library.songs).get(id).map(|s| &s.status)) {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        panic!("the state is not reached");
+    }
+
+    fn is_working(status: Option<&Status>) -> bool {
+        matches!(status, Some(Status::Working { .. }))
+    }
+
+    fn is_cancelled(status: Option<&Status>) -> bool {
+        matches!(status, Some(Status::Cancelled))
+    }
+
+    #[test]
+    fn a_cancelled_song_makes_way_and_can_begin_again() {
+        let (folder, _held) = begin("cancel");
+        let library = open(&folder);
+        let [first, second, third] = ["first", "second", "third"].map(|title| add(&library, &folder, title));
+        wait(&library, &first, is_working);
+        let heard = folder.join("songs").join(&first).join("heard-song.json");
+        std::fs::write(&heard, "{}").unwrap();
+
+        library.cancel(&second).unwrap();
+        wait(&library, &second, is_cancelled);
+        library.cancel(&first).unwrap();
+        wait(&library, &first, is_cancelled);
+        wait(&library, &third, is_working);
+        assert!(heard.exists());
+
+        // Both are in the queue twice now or were taken out of turn.
+        library.retry(&second).unwrap();
+        library.retry(&first).unwrap();
+        library.cancel(&third).unwrap();
+        wait(&library, &second, is_working);
+        library.cancel(&second).unwrap();
+        wait(&library, &first, is_working);
+
+        library.cancel(&first).unwrap();
+        wait(&library, &first, is_cancelled);
+        let reopened = open(&folder);
+        assert!([&first, &second, &third].iter().all(|id| {
+            let songs = super::lock(&reopened.songs);
+            is_cancelled(songs.get(*id).map(|s| &s.status))
+        }));
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_song_can_be_deleted_during_its_analysis() {
+        let (folder, _held) = begin("remove");
+        let library = open(&folder);
+        let id = add(&library, &folder, "song");
+        wait(&library, &id, is_working);
+        library.remove(&id).unwrap();
+        assert!(library.listing().is_empty());
+        wait(&library, &id, |status| status.is_none());
+        assert!(!folder.join("songs").join(&id).exists());
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_deletion_is_finished_the_next_time() {
+        let (folder, _held) = begin("removed");
+        let song = folder.join("songs").join("song");
+        std::fs::create_dir_all(&song).unwrap();
+        std::fs::write(song.join(super::REMOVED), "{}").unwrap();
+        assert!(open(&folder).listing().is_empty());
+        assert!(!song.exists());
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_song_cancelled_at_the_last_moment_is_not_ready() {
+        let (folder, _held) = begin("last");
+        let library = open(&folder);
+        let id = add(&library, &folder, "song");
+        wait(&library, &id, is_working);
+        library.cancel(&id).unwrap();
+        let task = scoregen_listen::task::Task::default();
+        task.stop();
+        let done = super::Entry {
+            ready: true,
+            ..super::lock(&library.songs)[&id].entry.clone()
+        };
+        library.finish(&id, &task, Ok(done));
+        wait(&library, &id, is_cancelled);
+        let kept = std::fs::read_to_string(folder.join("songs").join(&id).join("song.json")).unwrap();
+        let kept: super::Entry = serde_json::from_str(&kept).unwrap();
+        assert!(!kept.ready && kept.cancelled);
+        std::fs::remove_dir_all(folder).unwrap();
     }
 }

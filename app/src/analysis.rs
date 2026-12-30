@@ -14,6 +14,7 @@ pub struct Listener {
     shipped: std::path::PathBuf,
     /// Where what they have learned is downloaded to.
     fetched: std::path::PathBuf,
+    /// Opened once, for there can be one in a process.
     models: std::sync::OnceLock<Result<scoregen_listen::model::Models, scoregen_core::message::Message>>,
 }
 
@@ -35,6 +36,8 @@ pub struct Request<'a> {
     pub audio: &'a std::path::Path,
     pub kind: Option<scoregen_listen::Kind>,
     pub vocal: bool,
+    /// Through which it can be stopped.
+    pub task: &'a std::sync::Arc<scoregen_listen::task::Task>,
 }
 
 const RUNTIME: &str = if cfg!(windows) {
@@ -109,33 +112,39 @@ impl Listener {
         crate::weights::agreed(&self.fetched)
     }
 
+    fn opened(&self) -> Result<&scoregen_listen::model::Models, scoregen_core::message::Message> {
+        let open = || scoregen_listen::model::Models::new(&self.shipped.join(RUNTIME), &self.fetched, true);
+        self.models.get_or_init(open).as_ref().map_err(Clone::clone)
+    }
+
     /// Downloads them first if they are not there.
     fn models(
         &self,
+        task: &std::sync::Arc<scoregen_listen::task::Task>,
         report: &impl Fn(scoregen_core::message::Message),
-    ) -> Result<&scoregen_listen::model::Models, Halt> {
+    ) -> Result<scoregen_listen::model::Models, Halt> {
         if crate::weights::missing(&self.fetched) && !self.agreed() {
             return Err(Halt::Unagreed);
         }
-        crate::weights::fetch(&self.fetched, |done, all| {
+        crate::weights::fetch(&self.fetched, task, |done, all| {
             let gigabytes = |bytes: u64| bytes as f64 / 1e9;
             report(scoregen_core::message::Message::with(
                 "step.download",
                 format!("{:.2} / {:.2}", gigabytes(done), gigabytes(all)),
             ));
         })?;
-        let open = || scoregen_listen::model::Models::new(&self.shipped.join(RUNTIME), &self.fetched, true);
-        Ok(self.models.get_or_init(open).as_ref().map_err(Clone::clone)?)
+        Ok(self.opened()?.during(task))
     }
 
     fn lead(
         &self,
         sound: &scoregen_listen::audio::Sound,
+        task: &std::sync::Arc<scoregen_listen::task::Task>,
         report: &impl Fn(scoregen_core::message::Message),
     ) -> Result<scoregen_core::lead::Lead<f32>, Halt> {
-        let models = self.models(report)?;
+        let models = self.models(task, report)?;
         report("step.listening".into());
-        let lead = scoregen_listen::lead(models, sound, |share| {
+        let lead = scoregen_listen::lead(&models, sound, |share| {
             report(scoregen_core::message::Message::with(
                 "step.listening-share",
                 format!("{:.0}", share * 100.0),
@@ -154,9 +163,9 @@ impl Listener {
         let kind = match request.kind {
             Some(kind) => kind,
             None => {
-                let models = self.models(&report)?;
+                let models = self.models(request.task, &report)?;
                 report("step.kind".into());
-                let mut separator = scoregen_listen::instruments::Separator::new(models)?;
+                let mut separator = scoregen_listen::instruments::Separator::new(&models)?;
                 scoregen_listen::instruments::kind(&mut separator, &scoregen_listen::instruments::ready(&sound()?))?
             }
         };
@@ -164,9 +173,9 @@ impl Listener {
         let shapeless = "error.no-beat";
         if kind == scoregen_listen::Kind::Piano {
             let heard = once(&request.audio.with_file_name("heard-piano.json"), || {
-                let models = self.models(&report)?;
+                let models = self.models(request.task, &report)?;
                 report("step.transcribing".into());
-                Ok(scoregen_listen::transcribe(models, &sound()?)?)
+                Ok(scoregen_listen::transcribe(&models, &sound()?)?)
             })?;
             report("step.bars".into());
             return Ok(Analysis {
@@ -176,11 +185,11 @@ impl Listener {
             });
         }
         let mut lead: scoregen_core::lead::Lead<f32> = once(&request.audio.with_file_name("heard-song.json"), || {
-            self.lead(&sound()?, &report)
+            self.lead(&sound()?, request.task, &report)
         })?;
         lead.fills = once(&request.audio.with_file_name("heard-rests.json"), || {
             Ok(scoregen_listen::passages(
-                self.models(&report)?,
+                &self.models(request.task, &report)?,
                 &sound()?,
                 &lead.rests(),
             )?)

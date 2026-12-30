@@ -100,6 +100,11 @@ fn set_credits(
 }
 
 #[tauri::command(async)]
+fn cancel(library: Library, id: &str) -> Result<(), scoregen_core::message::Message> {
+    library.cancel(id)
+}
+
+#[tauri::command(async)]
 fn retry(library: Library, id: &str) -> Result<(), scoregen_core::message::Message> {
     library.retry(id)
 }
@@ -295,6 +300,7 @@ fn main() {
             add_song,
             analyse_as,
             set_credits,
+            cancel,
             retry,
             remove_song,
             state,

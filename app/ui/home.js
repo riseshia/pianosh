@@ -55,7 +55,7 @@ const act = (command, args) => invoke(command, args).then(refresh).catch(complai
 function draw(songs) {
   $('songs').replaceChildren(...songs.map(s => {
     const about = s.kind ? `${t(kinds[s.kind])}${s.kind === 'band' && !s.vocal ? ` ${t('song.without-vocal')}` : ''} · ${t(s.kind === 'piano' ? 'song.transcribed' : 'song.arranged')}` : t('song.new')
-    const line = { ready: about, waiting: `${about} · ${t('song.waiting')}`, working: `${told(s.step)}…${minutes(s) ? ` ${t('song.minutes', { n: minutes(s) })}` : ''}`, unagreed: t('song.needs-model'), failed: t('song.failed', { detail: told(s.error) }) }[s.state]
+    const line = { ready: about, waiting: `${about} · ${t('song.waiting')}`, working: s.task?.stopping ? t('song.cancelling') : `${told(s.step)}…${minutes(s) ? ` ${t('song.minutes', { n: minutes(s) })}` : ''}${s.task?.fell_back ? ` · ${t('song.on-processor')}` : ''}`, cancelled: `${about} · ${t('song.cancelled')}`, unagreed: t('song.needs-model'), failed: t('song.failed', { detail: told(s.error) }) }[s.state]
     const row = element('div', { className: 'song' }, element('div', { className: 'what' }, element('b', { textContent: s.title }), element('span', { className: s.state === 'failed' ? 'bad small' : 'soft small', textContent: line })))
     if (s.state === 'ready') {
       const last = s.short && localStorage.getItem(`version:${s.id}`) || 'full'
@@ -73,7 +73,9 @@ function draw(songs) {
     }
     if (s.state === 'unagreed') row.append(element('button', { className: 'main', textContent: t('song.get-model'), onclick: () => agreement().catch(complain) }))
     if (s.state === 'failed') row.append(element('button', { textContent: t('song.retry'), onclick: () => act('retry', { id: s.id }) }))
-    if (s.state !== 'working') row.append(element('button', { textContent: t('song.remove'), ariaLabel: t('song.remove-named', s), onclick: async () => await ask(`${t('song.ask-remove', s)}\n${t('song.remove-about')}`) && act('remove_song', { id: s.id }) }))
+    if (s.state === 'cancelled') row.append(element('button', { className: 'main', textContent: t('song.start'), onclick: () => { mayAsk(); act('retry', { id: s.id }) } }))
+    if (s.state === 'waiting' || s.state === 'working') row.append(element('button', { textContent: t('common.cancel'), ariaLabel: t('song.cancel-named', s), disabled: s.task?.stopping ?? false, onclick: () => act('cancel', { id: s.id }) }))
+    row.append(element('button', { textContent: t('song.remove'), ariaLabel: t('song.remove-named', s), onclick: async () => await ask(`${t('song.ask-remove', s)}\n${t('song.remove-about')}`) && act('remove_song', { id: s.id }) }))
     return row
   }))
   if (!songs.length) $('songs').append(element('p', { className: 'song soft', textContent: t('home.empty') }))

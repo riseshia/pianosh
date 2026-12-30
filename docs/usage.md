@@ -68,7 +68,7 @@ Difficulty ratings and the **A little easier** and **Easy** arrangements depend 
 
 1. Drop an audio file on the song list, or click the drop area and choose a file.
 2. The first time, the app asks to download its models. Review the terms and agree. If you cancel, nothing is analysed until you click **Download models** next to the song.
-3. When the analysis finishes, click **Open**.
+3. When the analysis finishes, click **Open**. To stop it before that, click **Cancel**. What was downloaded or found out until then is used when you click **Analyse**.
 
 ![Song list](images/songs.png)
 

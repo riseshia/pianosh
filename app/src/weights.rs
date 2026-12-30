@@ -49,6 +49,60 @@ const AGREEMENT: &str = "agreed";
 const LOCK: &str = "lock";
 /// A server that says nothing for so long is given up.
 const PATIENCE: std::time::Duration = std::time::Duration::from_secs(60);
+/// How often somebody who waits looks whether to stop.
+const GLANCE: std::time::Duration = std::time::Duration::from_millis(100);
+
+enum Sent {
+    Start {
+        /// Whether it goes on where the earlier download ended.
+        goes_on: bool,
+        length: Option<u64>,
+    },
+    Piece(Vec<u8>),
+}
+
+/// Asks for a file from this byte on. A thread of its own listens to the server, so that a silent one keeps nobody from
+/// stopping. The thread ends when nobody wants the pieces any more.
+fn ask(source: &'static str, from: u64) -> std::sync::mpsc::Receiver<Result<Sent, String>> {
+    use std::io::Read;
+
+    let (sender, sent) = std::sync::mpsc::sync_channel(4);
+    let listen = move |sender: &std::sync::mpsc::SyncSender<Result<Sent, String>>| {
+        let tls = ureq::tls::TlsConfig::builder()
+            .provider(ureq::tls::TlsProvider::NativeTls)
+            .root_certs(ureq::tls::RootCerts::PlatformVerifier)
+            .build();
+        let agent = ureq::Agent::config_builder()
+            .tls_config(tls)
+            .timeout_connect(Some(PATIENCE))
+            .timeout_per_read(Some(PATIENCE))
+            .build()
+            .new_agent();
+        let request = agent.get(source).header("Range", format!("bytes={from}-"));
+        let mut response = request.call().map_err(|e| e.to_string())?;
+        let start = Sent::Start {
+            goes_on: response.status() == 206,
+            length: response.body().content_length(),
+        };
+        let mut wanted = sender.send(Ok(start)).is_ok();
+        let mut body = response.body_mut().as_reader();
+        let mut piece = vec![0; PIECE];
+        while wanted {
+            let count = body.read(&mut piece).map_err(|e| e.to_string())?;
+            if count == 0 {
+                break;
+            }
+            wanted = sender.send(Ok(Sent::Piece(piece[..count].to_vec()))).is_ok();
+        }
+        Ok(())
+    };
+    std::thread::spawn(move || {
+        if let Err(error) = listen(&sender) {
+            let _ = sender.send(Err(error));
+        }
+    });
+    sent
+}
 
 fn prepare(folder: &std::path::Path) -> Result<(), scoregen_core::message::Message> {
     std::fs::create_dir_all(folder).map_err(|e| scoregen_core::message::Message::with("error.model-folder", e))
@@ -104,17 +158,23 @@ pub fn delete(folder: &std::path::Path) -> Result<(), scoregen_core::message::Me
     Ok(())
 }
 
-/// Fetches what is missing. `report` gets how many bytes of how many are there.
+/// Fetches what is missing, unless the task is stopped. `report` gets how many bytes of how many are there.
 pub fn fetch(
     folder: &std::path::Path,
+    task: &scoregen_listen::task::Task,
     mut report: impl FnMut(u64, u64),
 ) -> Result<(), scoregen_core::message::Message> {
     if !missing(folder) {
         return Ok(());
     }
     let lock = lock_file(folder)?;
-    lock.lock()
-        .map_err(|e| scoregen_core::message::Message::with("error.save-model", e))?;
+    while let Err(error) = lock.try_lock() {
+        if let std::fs::TryLockError::Error(e) = error {
+            return Err(scoregen_core::message::Message::with("error.save-model", e));
+        }
+        task.check()?;
+        std::thread::sleep(GLANCE);
+    }
     let all = FILES.iter().map(|f| f.bytes).sum();
     for file in &FILES {
         if !file.complete(folder) {
@@ -123,7 +183,7 @@ pub fn fetch(
                 .filter(|f| f.name != file.name)
                 .map(|f| f.there(folder))
                 .sum();
-            file.fetch(folder, |bytes| report(others + bytes, all))?;
+            file.fetch(folder, task, |bytes| report(others + bytes, all))?;
         }
     }
     Ok(())
@@ -150,6 +210,7 @@ impl File {
     fn fetch(
         &self,
         folder: &std::path::Path,
+        task: &scoregen_listen::task::Task,
         mut report: impl FnMut(u64),
     ) -> Result<(), scoregen_core::message::Message> {
         use sha2::Digest;
@@ -171,6 +232,7 @@ impl File {
         let mut done = 0;
         let mut piece = vec![0; PIECE];
         loop {
+            task.check()?;
             let count = output.read(&mut piece).map_err(unwritable)?;
             if count == 0 {
                 break;
@@ -180,23 +242,24 @@ impl File {
             report(done.min(self.bytes));
         }
         if done < self.bytes {
-            let tls = ureq::tls::TlsConfig::builder()
-                .provider(ureq::tls::TlsProvider::NativeTls)
-                .root_certs(ureq::tls::RootCerts::PlatformVerifier)
-                .build();
-            let agent = ureq::Agent::config_builder()
-                .tls_config(tls)
-                .timeout_connect(Some(PATIENCE))
-                .timeout_per_read(Some(PATIENCE))
-                .build()
-                .new_agent();
-            let request = agent.get(self.source).header("Range", format!("bytes={done}-"));
-            let mut response = request.call().map_err(|e| failed(e.to_string()))?;
-            let goes_on = response.status() == 206;
+            let sent = ask(self.source, done);
+            let next = || {
+                loop {
+                    task.check()?;
+                    match sent.recv_timeout(GLANCE) {
+                        Ok(sent) => return sent.map(Some).map_err(failed),
+                        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return Ok(None),
+                    }
+                }
+            };
+            let Some(Sent::Start { goes_on, length }) = next()? else {
+                return Err(broken("error.download-broken"));
+            };
             let begin = if goes_on { done } else { 0 };
             // It may be a page that says the file has moved, or the login of a network, which must not take the place of what
             // is there.
-            if response.body().content_length() != Some(self.bytes - begin) {
+            if length != Some(self.bytes - begin) {
                 return Err(broken("error.download-different"));
             }
             // A server that ignores the range starts over.
@@ -208,15 +271,10 @@ impl File {
                     .and_then(|()| std::io::Seek::rewind(&mut output))
                     .map_err(unwritable)?;
             }
-            let mut body = response.body_mut().as_reader();
-            loop {
-                let count = body.read(&mut piece).map_err(|e| failed(e.to_string()))?;
-                if count == 0 {
-                    break;
-                }
-                output.write_all(&piece[..count]).map_err(unwritable)?;
-                hash.update(&piece[..count]);
-                done += count as u64;
+            while let Some(Sent::Piece(piece)) = next()? {
+                output.write_all(&piece).map_err(unwritable)?;
+                hash.update(&piece);
+                done += piece.len() as u64;
                 report(done);
             }
         }
@@ -292,7 +350,7 @@ mod tests {
         let folder = folder("whole");
         let (source, asked) = server(answer("200 OK", "Content-Length: 26\r\n", CONTENTS));
         let mut last = 0;
-        file(source).fetch(&folder, |b| last = b).unwrap();
+        file(source).fetch(&folder, &Default::default(), |b| last = b).unwrap();
         assert!(asked.join().unwrap().contains("range: bytes=0-"));
         assert_eq!(last, 26);
         assert_eq!(std::fs::read(folder.join("file")).unwrap(), CONTENTS);
@@ -304,14 +362,14 @@ mod tests {
     fn a_broken_download_goes_on() {
         let folder = folder("goes-on");
         let (source, asked) = server(answer("200 OK", "Content-Length: 26\r\n", &CONTENTS[..10]));
-        assert!(file(source).fetch(&folder, |_| ()).is_err());
+        assert!(file(source).fetch(&folder, &Default::default(), |_| ()).is_err());
         asked.join().unwrap();
         assert!(!file(source).complete(&folder));
         assert_eq!(file(source).there(&folder), 10);
 
         let headers = "Content-Length: 16\r\nContent-Range: bytes 10-25/26\r\n";
         let (source, asked) = server(answer("206 Partial Content", headers, &CONTENTS[10..]));
-        file(source).fetch(&folder, |_| ()).unwrap();
+        file(source).fetch(&folder, &Default::default(), |_| ()).unwrap();
         assert!(asked.join().unwrap().contains("range: bytes=10-"));
         assert_eq!(std::fs::read(folder.join("file")).unwrap(), CONTENTS);
         std::fs::remove_dir_all(folder).unwrap();
@@ -322,7 +380,7 @@ mod tests {
         let folder = folder("starts-over");
         std::fs::write(folder.join("file.part"), &CONTENTS[..10]).unwrap();
         let (source, asked) = server(answer("200 OK", "Content-Length: 26\r\n", CONTENTS));
-        file(source).fetch(&folder, |_| ()).unwrap();
+        file(source).fetch(&folder, &Default::default(), |_| ()).unwrap();
         asked.join().unwrap();
         assert_eq!(std::fs::read(folder.join("file")).unwrap(), CONTENTS);
         std::fs::remove_dir_all(folder).unwrap();
@@ -332,7 +390,9 @@ mod tests {
     fn a_crash_before_the_name_needs_no_download() {
         let folder = folder("crash");
         std::fs::write(folder.join("file.part"), CONTENTS).unwrap();
-        file("http://127.0.0.1:1/").fetch(&folder, |_| ()).unwrap();
+        file("http://127.0.0.1:1/")
+            .fetch(&folder, &Default::default(), |_| ())
+            .unwrap();
         assert!(file("").complete(&folder));
         std::fs::remove_dir_all(folder).unwrap();
     }
@@ -348,7 +408,7 @@ mod tests {
             ("", endless.as_slice()),
         ] {
             let (source, asked) = server(answer("200 OK", headers, body));
-            let error = file(source).fetch(&folder, |_| ()).unwrap_err();
+            let error = file(source).fetch(&folder, &Default::default(), |_| ()).unwrap_err();
             assert_eq!(error.to_string(), "error.download: error.download-different");
             asked.join().unwrap();
             assert!(!folder.join("file").exists());
@@ -363,7 +423,7 @@ mod tests {
         std::fs::write(folder.join("file.part"), &CONTENTS[..10]).unwrap();
         for headers in ["Content-Length: 12\r\n", ""] {
             let (source, asked) = server(answer("200 OK", headers, b"<p>login</p>"));
-            assert!(file(source).fetch(&folder, |_| ()).is_err());
+            assert!(file(source).fetch(&folder, &Default::default(), |_| ()).is_err());
             asked.join().unwrap();
             assert_eq!(file("").there(&folder), 10);
         }
@@ -389,9 +449,55 @@ mod tests {
         let folder = folder("error");
         std::fs::write(folder.join("file.part"), &CONTENTS[..10]).unwrap();
         let (source, asked) = server(answer("503 Busy", "Content-Length: 0\r\n", b""));
-        assert!(file(source).fetch(&folder, |_| ()).is_err());
+        assert!(file(source).fetch(&folder, &Default::default(), |_| ()).is_err());
         asked.join().unwrap();
         assert_eq!(file("").there(&folder), 10);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_stopped_download_goes_on_the_next_time() {
+        let folder = folder("stopped");
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("http://{}/file", listener.local_addr().unwrap());
+        // Sends a part and then says nothing until the other side has hung up.
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let begin = answer("200 OK", "Content-Length: 26\r\n", &CONTENTS[..10]);
+            stream.write_all(&begin).unwrap();
+            stream
+        });
+        let task = scoregen_listen::task::Task::default();
+        let start = std::time::Instant::now();
+        let stopped = file(address.leak()).fetch(&folder, &task, |bytes| {
+            assert_eq!(bytes, 10);
+            task.stop();
+        });
+        assert_eq!(stopped, Err("song.cancelled".into()));
+        assert!(start.elapsed() < super::PATIENCE / 10);
+        drop(server.join().unwrap());
+        assert_eq!(file("").there(&folder), 10);
+
+        let headers = "Content-Length: 16\r\nContent-Range: bytes 10-25/26\r\n";
+        let (source, asked) = super::tests::server(answer("206 Partial Content", headers, &CONTENTS[10..]));
+        file(source).fetch(&folder, &Default::default(), |_| ()).unwrap();
+        assert!(asked.join().unwrap().contains("range: bytes=10-"));
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn whoever_waits_for_another_download_can_stop() {
+        let folder = folder("waits");
+        let lock = super::lock_file(&folder).unwrap();
+        lock.lock().unwrap();
+        let task = scoregen_listen::task::Task::default();
+        std::thread::scope(|threads| {
+            let waiting = threads.spawn(|| super::fetch(&folder, &task, |_, _| ()));
+            std::thread::sleep(2 * super::GLANCE);
+            assert!(!waiting.is_finished());
+            task.stop();
+            assert_eq!(waiting.join().unwrap(), Err("song.cancelled".into()));
+        });
         std::fs::remove_dir_all(folder).unwrap();
     }
 }
