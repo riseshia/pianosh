@@ -456,7 +456,13 @@ fn the_short_version_has_a_verse_and_a_chorus_once_and_the_last_phrase() {
 fn the_last_chord_is_not_louder_than_what_it_closes() {
     let mut lead = song();
     let last = lead.beats[lead.beats.len() - 1];
-    // The singer stops two bars before the band does.
+    // The singer stops two bars before the band does, which only holds a chord.
+    let held = lead.chords[BARS - 1].clone();
+    lead.chords[BARS - 2] = scoregen_core::lead::ChordSpan {
+        start: held.start - 4.0 * BEAT,
+        end: held.start,
+        ..held
+    };
     lead.vocal.retain(|n| n.0 < last - 8.0 * BEAT);
     lead.backing.clone_from(&lead.voice);
     let (_, song) = converted(lead);
@@ -471,6 +477,22 @@ fn the_last_chord_is_not_louder_than_what_it_closes() {
     };
     let bars = song.bars.len();
     assert!(loudest(bars - 1, bars) <= loudest(bars - 6, bars - 3));
+}
+
+#[test]
+fn a_band_that_plays_on_after_the_singer_keeps_its_strength() {
+    let mut lead = repeating_song();
+    let after = 72.0 * 4.0 * BEAT;
+    lead.instrumental.clear();
+    lead.vocal.retain(|n| n.0 < after);
+    lead.backing.clone_from(&lead.voice);
+    let (_, song) = converted(lead);
+    let first = |bar: i32| -> i32 {
+        let struck = song.notes.iter().filter(|n| n.start == bar * 96 && n.velocity != 96);
+        struck.map(|n| n.velocity).max().expect("a stroke")
+    };
+    assert!(first(76) > first(70), "{} {}", first(76), first(70));
+    assert_eq!(first(87), first(76));
 }
 
 #[test]

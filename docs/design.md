@@ -64,7 +64,7 @@ Where the melody rests for two beats or more, the band often plays something tha
 
 Sometimes the whole band falls silent for a moment. The app finds these stops where the recording is suddenly at least 15 decibels quieter than the music around it. Both hands and the pedal rest there, and a low note marks where the band comes back. Without the silence, a listener does not recognise the passage even if the notes after it are right. The stops are kept with the song, so that arrangements made of a figure for a whole bar rest there as well, and after the end.
 
-A silence from which the band does not come back is the end. Once a recording stays 20 decibels below its usual level, nothing new is played and the last chord rings on. After the last note of the tune the band does not come forward as it does between two lines.
+A silence from which the band does not come back is the end. Once a recording stays 20 decibels below its usual level, nothing new is played and the last chord rings on. If only a last chord follows the last note of the tune, the band does not come forward for it as it does between two lines.
 
 The accompaniment follows the balance of the recording. The app measures how loud the singer and the band without its drums are in each bar, and plays the accompaniment as far below the tune, from 4 to 10 decibels. A passage that the band plays by itself keeps its strength.
 

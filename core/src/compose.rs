@@ -595,6 +595,7 @@ fn balance<T: crate::lead::Loudness>(
     bars: &[crate::note::Bar],
     line: &[crate::note::Note],
     fills: &[crate::note::Note],
+    last_chord: i32,
 ) {
     /// In decibels. Two hands of accompaniment are together as loud as one line, even where a band is louder than its
     /// singer. With more than the most, the harmony is lost.
@@ -613,7 +614,13 @@ fn balance<T: crate::lead::Loudness>(
         decibels(&levels[at(from)..at(to)])
     };
     let is_sung = !lead.vocal.is_empty();
-    let last_note = line.last().map_or(i32::MAX, |n| n.start);
+    let last_note = line.last().filter(|n| {
+        let until = n.start + n.duration;
+        let bar = bars.iter().find(|b| until <= b.start + b.beats * TICKS);
+        bar.is_some_and(|b| last_chord <= b.start + b.beats * TICKS)
+    });
+    // The last chord is the end of the tune and not louder than what it closes.
+    let closes = last_note.map_or(i32::MAX, |n| n.start);
     for (i, bar) in bars.iter().enumerate() {
         let end = bar.start + bar.beats * TICKS;
         // The singer is as present in a bar of rest between two lines as in the lines.
@@ -637,8 +644,7 @@ fn balance<T: crate::lead::Loudness>(
                 continue;
             }
             let beat = n.start / TICKS * TICKS;
-            // The last chord is the end of the tune and not louder than what it closes.
-            let has_tune = end > last_note
+            let has_tune = end > closes
                 || line
                     .iter()
                     .any(|m| m.start < beat + TICKS && m.start + m.duration > beat);
@@ -909,9 +915,16 @@ pub fn compose<T: crate::lead::Loudness>(lead: &crate::lead::Lead<T>) -> Option<
         step,
     };
     move_under_held_notes(&mut notes, &line, &song);
+    // It may be heard again in each bar.
+    let is_last = |s: &&Span<'_>| {
+        spans
+            .last()
+            .is_some_and(|l| (&l.2.tones, l.2.bass) == (&s.2.tones, s.2.bass))
+    };
+    let last_chord = spans.iter().rev().take_while(is_last).last().map_or(0, |s| s.0);
     let balanced = |notes: Notes| {
         let mut notes: Vec<_> = notes.into_values().collect();
-        balance(&mut notes, lead, &bars, &line, &between);
+        balance(&mut notes, lead, &bars, &line, &between, last_chord);
         notes
     };
     let easier = [crate::left::Density::Eased, crate::left::Density::Easy].map(|density| {
@@ -1070,6 +1083,7 @@ mod tests {
                 &bars,
                 &[sung(0), sung(96)],
                 &[low(72)],
+                0,
             );
             notes.iter().map(|n| n.velocity).collect()
         };
