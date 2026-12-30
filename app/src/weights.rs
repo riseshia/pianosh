@@ -63,7 +63,7 @@ enum Sent {
 
 /// Asks for a file from this byte on. A thread of its own listens to the server, so that a silent one keeps nobody from
 /// stopping. The thread ends when nobody wants the pieces any more.
-fn ask(source: &'static str, from: u64) -> std::sync::mpsc::Receiver<Result<Sent, String>> {
+fn ask(source: &'static str, from: u64) -> Result<std::sync::mpsc::Receiver<Result<Sent, String>>, std::io::Error> {
     use std::io::Read;
 
     let (sender, sent) = std::sync::mpsc::sync_channel(4);
@@ -96,12 +96,12 @@ fn ask(source: &'static str, from: u64) -> std::sync::mpsc::Receiver<Result<Sent
         }
         Ok(())
     };
-    std::thread::spawn(move || {
+    std::thread::Builder::new().spawn(move || {
         if let Err(error) = listen(&sender) {
             let _ = sender.send(Err(error));
         }
-    });
-    sent
+    })?;
+    Ok(sent)
 }
 
 fn prepare(folder: &std::path::Path) -> Result<(), scoregen_core::message::Message> {
@@ -158,22 +158,29 @@ pub fn delete(folder: &std::path::Path) -> Result<(), scoregen_core::message::Me
     Ok(())
 }
 
-/// Fetches what is missing, unless the task is stopped. `report` gets how many bytes of how many are there.
+/// Fetches what is missing, if the user has agreed and unless the task is stopped. `report` gets how many bytes of how many are there.
 pub fn fetch(
     folder: &std::path::Path,
     task: &scoregen_listen::task::Task,
     mut report: impl FnMut(u64, u64),
-) -> Result<(), scoregen_core::message::Message> {
+) -> Result<(), crate::analysis::Halt> {
     if !missing(folder) {
         return Ok(());
+    }
+    if !agreed(folder) {
+        return Err(crate::analysis::Halt::Unagreed);
     }
     let lock = lock_file(folder)?;
     while let Err(error) = lock.try_lock() {
         if let std::fs::TryLockError::Error(e) = error {
-            return Err(scoregen_core::message::Message::with("error.save-model", e));
+            return Err(scoregen_core::message::Message::with("error.save-model", e).into());
         }
         task.check()?;
         std::thread::sleep(GLANCE);
+    }
+    // The agreement goes with the models, which may have been deleted in the meantime.
+    if !agreed(folder) {
+        return Err(crate::analysis::Halt::Unagreed);
     }
     let all = FILES.iter().map(|f| f.bytes).sum();
     for file in &FILES {
@@ -242,12 +249,16 @@ impl File {
             report(done.min(self.bytes));
         }
         if done < self.bytes {
-            let sent = ask(self.source, done);
+            let sent = ask(self.source, done).map_err(|e| failed(e.to_string()))?;
             let next = || {
                 loop {
                     task.check()?;
                     match sent.recv_timeout(GLANCE) {
-                        Ok(sent) => return sent.map(Some).map_err(failed),
+                        Ok(sent) => {
+                            // A server that starts over would cost what is there, just before the end.
+                            task.check()?;
+                            return sent.map(Some).map_err(failed);
+                        }
                         Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
                         Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return Ok(None),
                     }
@@ -490,14 +501,54 @@ mod tests {
         let folder = folder("waits");
         let lock = super::lock_file(&folder).unwrap();
         lock.lock().unwrap();
+        super::agree(&folder).unwrap();
         let task = scoregen_listen::task::Task::default();
         std::thread::scope(|threads| {
             let waiting = threads.spawn(|| super::fetch(&folder, &task, |_, _| ()));
             std::thread::sleep(2 * super::GLANCE);
             assert!(!waiting.is_finished());
             task.stop();
-            assert_eq!(waiting.join().unwrap(), Err("song.cancelled".into()));
+            let halt = waiting.join().unwrap().unwrap_err();
+            assert!(matches!(halt, crate::analysis::Halt::Failed(m) if m == "song.cancelled".into()));
         });
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn models_deleted_in_the_meantime_are_not_fetched() {
+        let folder = folder("revoked");
+        super::agree(&folder).unwrap();
+        let lock = super::lock_file(&folder).unwrap();
+        lock.lock().unwrap();
+        std::thread::scope(|threads| {
+            let waiting = threads.spawn(|| super::fetch(&folder, &Default::default(), |_, _| ()));
+            std::thread::sleep(2 * super::GLANCE);
+            assert!(!waiting.is_finished());
+            std::fs::remove_file(folder.join(super::AGREEMENT)).unwrap();
+            drop(lock);
+            assert!(matches!(waiting.join().unwrap(), Err(crate::analysis::Halt::Unagreed)));
+        });
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn an_answer_after_the_stop_costs_nothing() {
+        let folder = folder("late");
+        std::fs::write(folder.join("file.part"), &CONTENTS[..10]).unwrap();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("http://{}/file", listener.local_addr().unwrap());
+        let task = scoregen_listen::task::Task::default();
+        std::thread::scope(|threads| {
+            threads.spawn(|| {
+                let (mut stream, _) = listener.accept().unwrap();
+                task.stop();
+                let _ = stream.write_all(&answer("200 OK", "Content-Length: 26\r\n", CONTENTS));
+                // Hanging up before the request is read could take the answer back.
+                let _ = stream.read(&mut [0; 1024]);
+            });
+            assert!(file(address.leak()).fetch(&folder, &task, |_| ()).is_err());
+        });
+        assert_eq!(file("").there(&folder), 10);
         std::fs::remove_dir_all(folder).unwrap();
     }
 }

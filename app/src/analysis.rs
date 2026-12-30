@@ -128,9 +128,6 @@ impl Listener {
         task: &std::sync::Arc<scoregen_listen::task::Task>,
         report: &impl Fn(scoregen_core::message::Message),
     ) -> Result<scoregen_listen::model::Models, Halt> {
-        if crate::weights::missing(&self.fetched) && !self.agreed() {
-            return Err(Halt::Unagreed);
-        }
         crate::weights::fetch(&self.fetched, task, |done, all| {
             let gigabytes = |bytes: u64| bytes as f64 / 1e9;
             report(scoregen_core::message::Message::with(
