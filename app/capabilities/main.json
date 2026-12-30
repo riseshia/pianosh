@@ -8,7 +8,13 @@
     "dialog:allow-ask",
     {
       "identifier": "opener:allow-open-url",
-      "allow": [{ "url": "https://huggingface.co/m-a-p/*" }, { "url": "https://creativecommons.org/licenses/by-nc/4.0/*" }]
+      "allow": [
+        { "url": "https://github.com/facebookresearch/demucs" },
+        { "url": "https://github.com/Yujia-Yan/Transkun" },
+        { "url": "https://github.com/CPJKU/beat_this" },
+        { "url": "https://huggingface.co/m-a-p/*" },
+        { "url": "https://creativecommons.org/licenses/by-nc/4.0/*" }
+      ]
     }
   ]
 }
