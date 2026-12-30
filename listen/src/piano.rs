@@ -17,6 +17,9 @@ const PEDALS: usize = 2;
 const CONTEXT: usize = 256;
 const LEAST: f32 = 1e-5;
 
+/// The span of a whole recording.
+pub const ALL: [(f64, f64); 1] = [(0.0, f64::INFINITY)];
+
 #[derive(Clone)]
 struct Heard {
     start: f64,
@@ -165,9 +168,25 @@ fn join(notes: &mut Vec<Heard>, heard: Vec<Heard>) {
     }
 }
 
+/// Ends the last note of each key at `next`, where hearing goes on, or a later note would be taken for the same.
+fn finish(notes: &mut [Vec<Heard>], next: f64) {
+    for last in notes.iter_mut().filter_map(|n| n.last_mut()) {
+        last.ends = true;
+        last.end = last.end.min(next);
+    }
+}
+
+/// Whether any of the spans is seen in the look that begins at `start`.
+fn is_wanted(start: f64, spans: &[(f64, f64)]) -> bool {
+    let end = start + (FRAMES * HOP) as f64 / f64::from(RATE);
+    spans.iter().any(|(from, to)| *from < end && start < *to)
+}
+
+/// All notes that begin in one of the spans, in seconds, and some around them.
 pub fn listen(
     models: &crate::model::Models,
     sound: &crate::audio::Sound,
+    spans: &[(f64, f64)],
 ) -> Result<Vec<scoregen_core::quantize::PerformedNote>, scoregen_core::message::Message> {
     let sound = sound.at_rate(RATE, &crate::audio::FINE);
     let channels: Vec<_> = sound
@@ -189,7 +208,14 @@ pub fn listen(
     let mut notes: Vec<Vec<Heard>> = vec![vec![]; KEYS];
     let mut starts = vec![MARGIN / HOP; KEYS];
     let frame_seconds = HOP as f64 / f64::from(RATE);
+    let time = |sample: usize| sample as f64 / f64::from(RATE) - (MARGIN / RATE as usize) as f64;
     for first in (0..channels[0].len()).step_by(STEP_FRAMES * HOP) {
+        let shift = time(first);
+        if !is_wanted(shift, spans) {
+            starts.fill(0);
+            finish(&mut notes, time(first + STEP_FRAMES * HOP));
+            continue;
+        }
         let seen: Vec<Vec<f32>> = channels
             .iter()
             .map(|c| {
@@ -238,7 +264,6 @@ pub fn listen(
         let outputs = touch.run([&inputs[0], &inputs[1]])?;
         let velocities = crate::model::values::<i64>(&outputs[0])?;
         let edges = crate::model::values::<f32>(&outputs[1])?;
-        let shift = first as f64 / f64::from(RATE) - (MARGIN / RATE as usize) as f64;
         let mut number = 0;
         for (key, path) in paths.iter().enumerate() {
             let mut heard = vec![];
@@ -327,6 +352,33 @@ mod tests {
         super::join(&mut notes, vec![note(12.0, 13.0, false, true)]);
         let found: Vec<_> = notes.iter().map(|n| (n.start, n.end, n.ends)).collect();
         assert_eq!(found, [(1.0, 9.5, true), (10.0, 11.0, true)]);
+    }
+
+    #[test]
+    fn a_note_does_not_go_on_after_a_gap() {
+        let note = |start, end, begins, ends| super::Heard {
+            start,
+            end,
+            velocity: 60,
+            begins,
+            ends,
+        };
+        let mut notes = vec![vec![note(7.5, 16.04, true, false)], vec![]];
+        super::finish(&mut notes, 16.02);
+        super::join(&mut notes[0], vec![note(16.03, 17.0, true, true)]);
+        let found: Vec<_> = notes[0].iter().map(|n| (n.start, n.end, n.ends)).collect();
+        assert_eq!(found, [(7.5, 16.02, true), (16.03, 17.0, true)]);
+    }
+
+    #[test]
+    fn only_looks_that_see_a_span_are_wanted() {
+        let spans = [(20.0, 22.0), (60.0, 61.0)];
+        let wanted: Vec<_> = (0..10)
+            .map(|i| f64::from(i) * 8.0 - 8.0)
+            .filter(|start| super::is_wanted(*start, &spans))
+            .collect();
+        assert_eq!(wanted, [8.0, 16.0, 48.0, 56.0]);
+        assert!(super::is_wanted(-8.0, &super::ALL));
     }
 
     #[test]

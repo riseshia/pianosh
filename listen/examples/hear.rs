@@ -68,7 +68,7 @@ fn main() -> Result<(), scoregen_core::message::Message> {
     let start = std::time::Instant::now();
     let found = match arguments[4].as_str() {
         "piano" => {
-            let notes = scoregen_listen::piano::listen(&models, &sound)?;
+            let notes = scoregen_listen::piano::listen(&models, &sound, &scoregen_listen::piano::ALL)?;
             let row = |n: &scoregen_core::quantize::PerformedNote| (n.onset, n.offset, n.pitch, n.velocity);
             serde_json::json!(notes.iter().map(row).collect::<Vec<_>>())
         }
@@ -92,14 +92,18 @@ fn main() -> Result<(), scoregen_core::message::Message> {
             let lead: scoregen_core::lead::Lead =
                 serde_json::from_str(&heard.expect("a song heard before")).expect("a song heard before");
             let rests = lead.rests();
-            let others = scoregen_listen::band(&models, &sound)?.others;
+            let (parts, _) = scoregen_listen::take_apart(&models, &sound)?;
+            let others = scoregen_listen::band(&models, &parts)?.others;
             serde_json::json!([rests, scoregen_listen::passages(&models, &sound, &others, &rests)?])
         }
-        "band" => serde_json::json!(scoregen_listen::band(&models, &sound)?),
+        "band" => {
+            let (parts, _) = scoregen_listen::take_apart(&models, &sound)?;
+            serde_json::json!(scoregen_listen::band(&models, &parts)?)
+        }
         // All that a score is made from, as the app keeps it.
         "lead" => {
-            let mut lead = scoregen_listen::lead(&models, &sound, |_| ())?;
-            let band = scoregen_listen::band(&models, &sound)?;
+            let (mut lead, parts) = scoregen_listen::lead(&models, &sound, |_| ())?;
+            let band = scoregen_listen::band(&models, &parts)?;
             lead.fills = scoregen_listen::passages(&models, &sound, &band.others, &lead.rests())?;
             lead.band = band;
             let mut found = serde_json::json!(lead);

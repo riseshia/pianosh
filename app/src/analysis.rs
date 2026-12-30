@@ -143,16 +143,16 @@ impl Listener {
         sound: &scoregen_listen::audio::Sound,
         task: &std::sync::Arc<scoregen_listen::task::Task>,
         report: &impl Fn(scoregen_core::message::Message),
-    ) -> Result<scoregen_core::lead::Lead<f32>, Halt> {
+    ) -> Result<(scoregen_core::lead::Lead<f32>, scoregen_listen::Parts), Halt> {
         let models = self.models(task, report)?;
         report("step.listening".into());
-        let lead = scoregen_listen::lead(&models, sound, |share| {
+        let heard = scoregen_listen::lead(&models, sound, |share| {
             report(scoregen_core::message::Message::with(
                 "step.listening-share",
                 format!("{:.0}", share * 100.0),
             ));
         })?;
-        Ok(lead)
+        Ok(heard)
     }
 
     /// `report` is told what is being worked on.
@@ -191,14 +191,22 @@ impl Listener {
                 short: None,
             });
         }
+        // Not kept in a file, for they are large and only needed again if the analysis stops before the next step ends.
+        let mut parts = None;
         let mut lead: scoregen_core::lead::Lead<f32> = once(&request.audio.with_file_name("heard-song.json"), || {
-            self.lead(&sound()?, request.task, &report)
+            let (lead, found) = self.lead(&sound()?, request.task, &report)?;
+            parts = Some(found);
+            Ok(lead)
         })?;
         // Kept apart from the song, for songs that were heard before the parts were.
         let band: scoregen_core::lead::Band = once(&request.audio.with_file_name("heard-band.json"), || {
             let models = self.models(request.task, &report)?;
             report("step.band".into());
-            Ok(scoregen_listen::band(&models, &sound()?)?)
+            let parts = match parts {
+                Some(parts) => parts,
+                None => scoregen_listen::take_apart(&models, &sound()?)?.0,
+            };
+            Ok(scoregen_listen::band(&models, &parts)?)
         })?;
         lead.fills = once(&request.audio.with_file_name("heard-rests.json"), || {
             Ok(scoregen_listen::passages(
