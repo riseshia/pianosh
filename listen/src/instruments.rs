@@ -149,8 +149,17 @@ impl<'a> Separator<'a> {
                 *sample /= total;
             }
         }
+        if !is_sound(&found) {
+            return Err("error.no-answer".into());
+        }
         Ok(found)
     }
+}
+
+/// A graphics card can fail without an error and give something that is not a number. Comparisons pass over it, so that a
+/// song would be taken for a piano and its bass for silence.
+fn is_sound(parts: &[[Vec<f32>; 2]]) -> bool {
+    parts.iter().flatten().flatten().all(|s| s.is_finite())
 }
 
 pub fn ready(sound: &crate::audio::Sound) -> crate::audio::Sound {
@@ -216,5 +225,13 @@ mod tests {
                 samples[i]
             );
         }
+    }
+
+    #[test]
+    fn what_is_not_a_number_is_no_sound() {
+        let mut parts = vec![[vec![0.0, 0.5], vec![-0.5, 0.0]]; 2];
+        assert!(super::is_sound(&parts));
+        parts[1][0][1] = f32::NAN;
+        assert!(!super::is_sound(&parts));
     }
 }
