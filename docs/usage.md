@@ -17,7 +17,21 @@ Audio is processed on your computer and is not uploaded.
 
 ## Install the app
 
-Download the app for Windows from [Releases](https://github.com/riseshia/pianosh/releases).
+Download the app from [Releases](https://github.com/riseshia/pianosh/releases).
+
+| System | File |
+|---|---|
+| Windows | `…-windows-x86_64.exe` |
+| Mac with Apple silicon | `…-macos-aarch64.zip` |
+| Mac with an Intel processor | `…-macos-x86_64.zip` |
+
+**Windows:** Open the file and follow the installer. If Windows shows a warning because it does not know the app, click **More info** > **Run anyway**.
+
+**macOS 14 or later:** The app for macOS has not been tested yet. Open the zip file and move the app to **Applications**. macOS blocks the first start, because the app is not registered with Apple:
+
+1. Open the app and close the message.
+2. Open **System Settings** > **Privacy & Security** and click **Open Anyway** next to the name of the app.
+3. Confirm that you want to open it.
 
 ## Set your hand span
 

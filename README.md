@@ -16,7 +16,7 @@ Homepage: [English](https://riseshia.github.io/pianosh/), [日本語](https://ri
 
 Download the app for Windows from [Releases](https://github.com/riseshia/pianosh/releases).
 
-The first release is in preparation.
+The first release is in preparation. It will also contain an app for macOS 14 or later, which has not been tried on a Mac yet.
 
 ## Documentation
 
