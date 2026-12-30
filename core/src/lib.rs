@@ -9,6 +9,7 @@ pub mod compose;
 pub mod difficulty;
 pub mod ease;
 pub mod figures;
+pub mod finger_numbers;
 pub mod fingering;
 pub mod hand;
 pub mod heard;

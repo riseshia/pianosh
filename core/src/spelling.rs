@@ -10,6 +10,14 @@ pub struct Name {
     pub octave: i32,
 }
 
+impl Name {
+    /// Lines and spaces of the staff, counted upwards.
+    pub fn line(self) -> i32 {
+        let within = "CDEFGAB".find(self.step).unwrap_or_default();
+        7 * self.octave + within as i32
+    }
+}
+
 pub type Names = std::collections::BTreeMap<(i32, i32), crate::spelling::Name>;
 
 /// Position on the line of fifths (F -1, C 0, G 1, ...) of the spelling closest to a center.
