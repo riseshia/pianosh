@@ -332,23 +332,31 @@ pub fn shorten(full: &crate::session::Song, heard: &Heard<'_>) -> Option<Short> 
         }
         Some(parts)
     };
-    // A chorus that has moved to another key would come unprepared after the verse.
-    let later = choruses[1..].iter().rev().flatten().copied();
-    let same = later.filter(|&c| song.is_same_chorus(chorus, c)).chain([chorus]);
+    let end_of = |run: &[usize]| {
+        let after = song.sections.iter().find(|s| Some(&s.0) > run.last());
+        after.map_or(own_end, |s| s.0)
+    };
+    let usual = end_of(&choruses[0]) - chorus;
+    // A chorus that has moved to another key would come unprepared after the verse. One that is sung more often than
+    // the first time is not begun until about as much of it is left.
+    let later = choruses[1..].iter().rev().filter_map(|run| {
+        let same = run.iter().filter(|&&c| song.is_same_chorus(chorus, c));
+        same.min_by_key(|&&c| end_of(run).abs_diff(c + usual)).copied()
+    });
     // Without the end of the recording, a chord of the band closes the song, the next one if this does not rest.
     let is_struck = |at: i32| full.notes.iter().any(|n| !is_tune(n) && n.start == at);
     let with_chord = |stop: usize| {
         let next = bars.get(stop).filter(|b| !song.rests(stop - 1) && is_struck(b.start));
         stop + usize::from(next.is_some())
     };
-    let plays_on = same
+    let plays_on = later
+        .chain([chorus])
         .filter_map(|c| from_chorus(c, with_chord(own_end)))
         .find(|parts| length(parts) <= *LENGTH.end());
     let (parts, stop) = if let Some(parts) = plays_on {
         (parts, own_end)
     } else {
-        let after = song.sections.iter().find(|s| Some(&s.0) > choruses[0].last());
-        let stop = after.map_or(own_end, |s| s.0);
+        let stop = end_of(&choruses[0]);
         (from_chorus(chorus, with_chord(stop))?, stop)
     };
 

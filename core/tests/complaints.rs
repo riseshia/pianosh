@@ -847,6 +847,29 @@ fn moved(mut lead: score::Lead, bars: std::ops::Range<usize>, semitones: i32) ->
 }
 
 #[test]
+fn a_last_chorus_is_as_long_as_the_first_one() {
+    let [a, b, c] = VERSE;
+    let [d, e, f] = CHORUS;
+    let [i, o] = BAND;
+    let (halves, whole, end): (&[Phrase], &[Phrase], &[Phrase]) = (&[d, e], &[d, e, d, f], &[i, o]);
+    // The last chorus begins at bar 44.
+    for (last, begins) in [(vec![halves; 6], 77), (vec![whole; 2], 61), (vec![halves; 1], 45)] {
+        let before: [(&str, &[Phrase]); 5] = [
+            ("intro", &[i]),
+            ("verse", &[a, b, c, a]),
+            ("chorus", &[d, e]),
+            ("chorus", &[d, f]),
+            ("bridge", &[f, a]),
+        ];
+        let mut parts = before.to_vec();
+        parts.extend(last.iter().map(|phrases| ("chorus", *phrases)));
+        parts.push(("outro", end));
+        let (lead, song) = converted(song_of(&parts));
+        assert_eq!(kept_bars(&lead, &song), [(1, 20), (begins, song.bars.len())]);
+    }
+}
+
+#[test]
 fn a_chorus_in_another_key_does_not_follow_the_verse() {
     let [a, b, _] = VERSE;
     let [d, e, f] = CHORUS;
@@ -867,10 +890,9 @@ fn a_chorus_in_another_key_does_not_follow_the_verse() {
         let (lead, song) = converted(lead);
         kept_bars(&lead, &song)
     };
-    let last = vec![(1, 12), (41, 60)];
-    assert_eq!(bars(lead.clone()), last);
+    assert_eq!(bars(lead.clone()), [(1, 12), (49, 60)]);
     // Where the song itself rises, it does so in the short version.
-    assert_eq!(bars(moved(lead.clone(), 48..60, 2)), last);
+    assert_eq!(bars(moved(lead.clone(), 48..60, 2)), [(1, 12), (41, 60)]);
     for semitones in [1, 2, 3, 5, 7, 11] {
         let bars = bars(moved(lead.clone(), 40..60, semitones));
         assert_eq!(bars, [(1, 12), (29, 60)], "{semitones}");
