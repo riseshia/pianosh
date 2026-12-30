@@ -161,11 +161,13 @@ fn fills(
     notes
 }
 
-/// Where a line of the tune returns, the band mostly plays the same after it, but not all of it is heard each time.
+/// Where a line of the tune returns over the same chords, the band mostly plays the same after it, but not all of it is
+/// heard each time.
 fn as_heard_best(
     fills: &[crate::note::Note],
     bars: &[crate::note::Bar],
     line: &[crate::note::Note],
+    spans: &[Span<'_>],
 ) -> Vec<crate::note::Note> {
     let inside = |notes: &[crate::note::Note], bar: crate::note::Bar| -> Vec<crate::note::Note> {
         let own = notes
@@ -179,16 +181,22 @@ fn as_heard_best(
     };
     let starts =
         |notes: &[crate::note::Note]| -> std::collections::BTreeSet<i32> { notes.iter().map(|n| n.start).collect() };
+    let chords = |bar: crate::note::Bar| -> Vec<(i32, &[i32])> {
+        let end = bar.start + bar.beats * TICKS;
+        let own = spans.iter().filter(|s| s.0 < end && s.1 > bar.start);
+        own.map(|s| (s.0.max(bar.start) - bar.start, s.2.tones.as_slice()))
+            .collect()
+    };
     let mut alike = std::collections::BTreeMap::<_, Vec<_>>::new();
     for &bar in bars {
         let tune: Vec<_> = inside(line, bar).iter().map(|n| (n.start, n.pitch)).collect();
         alike
-            .entry((bar.beats, tune))
+            .entry((bar.beats, tune, chords(bar)))
             .or_default()
             .push((bar, inside(fills, bar)));
     }
     let mut notes = vec![];
-    for ((_, tune), group) in alike {
+    for ((_, tune, _), group) in alike {
         for (bar, own) in &group {
             let best = group
                 .iter()
@@ -708,7 +716,7 @@ pub fn compose<T: crate::lead::Loudness>(lead: &crate::lead::Lead<T>) -> Option<
         .iter()
         .map(|c| (rounded(c.start, &beats, HALF), rounded(c.end, &beats, HALF), c))
         .collect();
-    let between = as_heard_best(&fills(lead, &beats, &line), &bars, &line);
+    let between = as_heard_best(&fills(lead, &beats, &line), &bars, &line, &spans);
     let faint = ending(&lead.loudness);
     // The last chord may be struck in the beat that dies away.
     let last = lead.stops.iter().map(|s| after(s.0, &beats));
@@ -1185,8 +1193,19 @@ mod tests {
             pitch: 67,
             ..sung(start)
         };
-        let found = super::as_heard_best(&[fill(72), fill(84), fill(168)], &bars, &line);
-        let starts: Vec<_> = found.iter().map(|n| n.start).collect();
-        assert_eq!(starts, [72, 84, 168, 180]);
+        let chords = [vec![0, 4, 7], vec![2, 6, 9]].map(|tones| crate::lead::ChordSpan {
+            start: 0.0,
+            end: 2.0,
+            bass: tones[0],
+            tones,
+        });
+        let starts = |second: &crate::lead::ChordSpan| -> Vec<i32> {
+            let spans = [(0, 96, &chords[0]), (96, 192, second)];
+            let found = super::as_heard_best(&[fill(72), fill(84), fill(168)], &bars, &line, &spans);
+            found.iter().map(|n| n.start).collect()
+        };
+        assert_eq!(starts(&chords[0]), [72, 84, 168, 180]);
+        // Over another chord the notes would be wrong.
+        assert_eq!(starts(&chords[1]), [72, 84, 168]);
     }
 }
