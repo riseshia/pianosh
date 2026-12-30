@@ -399,10 +399,9 @@ pub fn listen(
         *sample *= volume;
     }
     // A card may lack the memory for this, or not know how to do a part of it.
-    let song = match write_down(models, &sound, true, &mut report) {
-        Ok(song) => song,
-        Err(_) => write_down(models, &sound, false, &mut report)?,
-    };
+    let song = write_down(models, &sound, true, &mut report);
+    let again = || write_down(models, &sound, false, &mut report);
+    let song = models.task().or_on_processor(song, again)?;
     Ok(sheet(&song, sound.seconds()))
 }
 

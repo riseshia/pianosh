@@ -3314,6 +3314,7 @@ dependencies = [
  "scoregen-core",
  "serde_json",
  "symphonia",
+ "windows",
 ]
 
 [[package]]

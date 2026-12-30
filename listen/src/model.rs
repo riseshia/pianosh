@@ -1,10 +1,12 @@
 //! Neural networks in the format ONNX.
 
 /// The library that runs the networks, and the folder with what they have learned.
+#[derive(Clone)]
 pub struct Models {
     environment: ort::environment::Environment,
     weights: String,
     graphics: bool,
+    task: std::sync::Arc<crate::task::Task>,
 }
 
 macro_rules! graphs {
@@ -66,7 +68,7 @@ fn graph(name: &str) -> &'static [u8] {
     found.expect("the names are written in the code").1
 }
 
-fn words(error: impl std::fmt::Display) -> scoregen_core::message::Message {
+pub(crate) fn words(error: impl std::fmt::Display) -> scoregen_core::message::Message {
     scoregen_core::message::Message::with("error.use-model", error)
 }
 
@@ -86,14 +88,34 @@ impl Models {
             environment,
             weights: weights.to_str().ok_or_else(|| words(weights.display()))?.to_string(),
             graphics,
+            task: std::sync::Arc::default(),
         })
     }
 
+    /// The same for an analysis that can be stopped.
+    pub fn during(&self, task: &std::sync::Arc<crate::task::Task>) -> Self {
+        Self {
+            task: task.clone(),
+            ..self.clone()
+        }
+    }
+
+    pub(crate) fn task(&self) -> &crate::task::Task {
+        &self.task
+    }
+
+    /// Whether networks can be opened on a graphics card, without opening one.
+    pub(crate) fn reach_card(&self) -> Result<(), scoregen_core::message::Message> {
+        self.card_builder(Operations::Joined).map(|_| ())
+    }
+
     fn builder(&self) -> Result<ort::session::builder::SessionBuilder, scoregen_core::message::Message> {
-        ort::session::Session::builder(&self.environment)
+        let builder = ort::session::Session::builder(&self.environment)
             .map_err(words)?
             .with_config_entry("session.model_external_initializers_file_folder_path", &self.weights)
-            .map_err(words)
+            .map_err(words)?;
+        self.task.loads(&builder)?;
+        Ok(builder)
     }
 
     pub fn open(&self, name: &str, device: Device) -> Result<Network<'_>, scoregen_core::message::Message> {
@@ -101,9 +123,13 @@ impl Models {
         // Not every card can run every network, and the processor always can.
         let on_card =
             (self.graphics && device == Device::Graphics).then(|| self.on_graphics_card(graph, Operations::Joined));
+        let on_processor = || Ok((self.on_processor(graph)?, Device::Processor));
         let (session, device) = match on_card {
-            Some(Ok(session)) => (session, Device::Graphics),
-            _ => (self.on_processor(graph)?, Device::Processor),
+            Some(on_card) => {
+                let on_card = on_card.map(|session| (session, Device::Graphics));
+                self.task.or_on_processor(on_card, on_processor)?
+            }
+            None => on_processor()?,
         };
         Ok(Network {
             session,
@@ -135,6 +161,13 @@ impl Models {
         graph: &[u8],
         operations: Operations,
     ) -> Result<ort::session::Session, scoregen_core::message::Message> {
+        self.card_builder(operations)?.commit_from_memory(graph).map_err(words)
+    }
+
+    fn card_builder(
+        &self,
+        operations: Operations,
+    ) -> Result<ort::session::builder::SessionBuilder, scoregen_core::message::Message> {
         #[cfg(windows)]
         let provider = ort::ep::DirectML::default()
             .with_performance_preference(ort::ep::directml::PerformancePreference::HighPerformance)
@@ -150,10 +183,9 @@ impl Models {
         let builder = builder
             .with_config_entry("ep.dml.disable_graph_fusion", single)
             .map_err(words)?;
-        let mut builder = builder
+        builder
             .with_execution_providers([provider.error_on_failure()])
-            .map_err(words)?;
-        builder.commit_from_memory(graph).map_err(words)
+            .map_err(words)
     }
 }
 
@@ -183,22 +215,25 @@ impl Network<'_> {
         inputs: [&ort::value::DynValue; N],
     ) -> Result<Vec<ort::value::DynValue>, scoregen_core::message::Message> {
         let result = self.attempt(inputs);
-        let (Err(_), Device::Graphics, Some(spare)) = (&result, self.device, &self.spare) else {
+        let (Err(_), Device::Graphics, Some(spare)) = (&result, self.device, self.spare) else {
             return result;
         };
         // The card may have run out of memory.
-        self.session = self.models.on_processor(spare)?;
-        self.device = Device::Processor;
-        self.attempt(inputs)
+        self.models.task.or_on_processor(result, || {
+            self.session = self.models.on_processor(spare)?;
+            self.device = Device::Processor;
+            self.attempt(inputs)
+        })
     }
 
     fn attempt<const N: usize>(
         &mut self,
         inputs: [&ort::value::DynValue; N],
     ) -> Result<Vec<ort::value::DynValue>, scoregen_core::message::Message> {
+        let options = self.models.task.options()?;
         let outputs = self
             .session
-            .run(inputs.map(ort::session::SessionInputValue::from))
+            .run_with_options(inputs.map(ort::session::SessionInputValue::from), &*options)
             .map_err(words)?;
         Ok(outputs.into_iter().map(|(_, value)| value).collect())
     }
@@ -210,6 +245,7 @@ pub struct Loop {
     session: ort::session::Session,
     binding: ort::session::IoBinding,
     card: ort::memory::MemoryInfo<'static>,
+    task: std::sync::Arc<crate::task::Task>,
 }
 
 impl Loop {
@@ -238,6 +274,7 @@ impl Loop {
             session,
             binding,
             card: card.map_err(words)?,
+            task: models.task.clone(),
         })
     }
 
@@ -257,7 +294,11 @@ impl Loop {
         self.binding
             .bind_output_to_device(answer, &ort::memory::MemoryInfo::default())
             .map_err(words)?;
-        let mut outputs = self.session.run_binding(&self.binding).map_err(words)?;
+        let options = self.task.options()?;
+        let mut outputs = self
+            .session
+            .run_binding_with_options(&self.binding, &options)
+            .map_err(words)?;
         let found = take(outputs[answer].try_extract_tensor::<f32>().map_err(words)?.1);
         let state = outputs.remove(kept).ok_or("error.no-answer")?;
         drop(outputs);

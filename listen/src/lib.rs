@@ -2,12 +2,14 @@
 
 pub mod audio;
 pub mod beats;
+pub mod device;
 pub mod instruments;
 pub mod model;
 pub mod onsets;
 pub mod piano;
 pub mod song;
 mod spectrum;
+pub mod task;
 mod tokens;
 
 /// What a recording is, which decides how it is heard.
