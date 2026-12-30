@@ -83,7 +83,7 @@ The number next to each arrangement is its estimated difficulty. It goes up to 2
 2. To leave other sections with the same melody unchanged, clear **Change all … places with this melody**.
 3. Select an arrangement and click **Apply**.
 
-![A verse selected together with its repeat](images/section.png)
+![A section selected together with its repeat](images/section.png)
 
 Sections also have **Other styles**, which are alternative accompaniments. Click **Show more styles** to generate three more.
 
