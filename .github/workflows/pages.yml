@@ -5,6 +5,11 @@ on:
     branches: [main]
     paths:
       - site/**
+      - tools/site/**
+      - docs/usage*.md
+      - docs/images/**
+      - THIRD_PARTY_LICENSES.md
+      - licenses/**
       - .github/workflows/pages.yml
   workflow_dispatch:
 
@@ -16,7 +21,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  upload:
+  build:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -25,12 +30,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.15.1
+          package-manager-cache: false
+      - run: npm --prefix tools/site run build
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
-          path: site
+          path: target/site
 
   deploy:
-    needs: upload
+    needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

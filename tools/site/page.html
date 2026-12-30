@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="{{lang}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{title}}</title>
+<meta name="description" content="{{description}}">
+{{links}}
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="pianosh">
+<meta property="og:title" content="{{title}}">
+<meta property="og:description" content="{{description}}">
+<meta property="og:url" content="{{url}}">
+<meta property="og:locale" content="{{locale}}">
+<meta property="og:image" content="{{site}}images/share-{{lang}}.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="{{shareAlt}}">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/png" href="{{root}}icon.png">
+<link rel="apple-touch-icon" href="{{root}}icon.png">
+<link rel="stylesheet" href="{{root}}style.css">
+</head>
+<body>
+<a class="skip" href="#main">{{skip}}</a>
+<header>
+  <a class="name" href="{{home}}"><img src="{{root}}icon.png" width="34" height="34" alt="">pianosh</a>
+  <a href="{{other}}" lang="{{otherLang}}" hreflang="{{otherLang}}">{{otherName}}</a>
+</header>
+<main id="main" class="document {{kind}}">
+{{body}}
+</main>
+<footer>
+  <ul>
+    <li><a href="{{home}}">{{homeName}}</a></li>
+    <li><a href="{{guide}}">{{guideName}}</a></li>
+    <li><a href="{{licenses}}">{{licensesName}}</a></li>
+    <li><a href="https://github.com/riseshia/pianosh">{{codeName}}</a></li>
+  </ul>
+</footer>
+</body>
+</html>

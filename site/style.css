@@ -50,10 +50,23 @@ section ol { padding-left: 1.4rem; max-width: 40rem } li + li { margin-top: .8re
 .shot { margin-top: 1.7rem } .shot img { border: 1px solid var(--line) } .shot figcaption { margin-top: .5rem; font-size: .92rem; color: var(--soft) }
 footer { border-top: 1px solid var(--line); padding: 1.6rem 0 3rem } footer ul { display: flex; flex-wrap: wrap; gap: .3rem 1.8rem; margin: 0; padding: 0; list-style: none } footer li + li { margin: 0 } footer a { display: inline-block; padding: .35rem 0 }
 
+.document { display: grid; grid-template-columns: var(--margin) minmax(0, 1fr); padding: 2.4rem 0 3rem } .document > * { grid-column: 2 } .document > p { margin-top: 1rem }
+.contents { grid-column: 1 !important; grid-row: 3; align-self: start; position: sticky; top: 1.5rem; margin-top: 2.2rem; padding-right: 1.5rem; font-size: .95rem; line-height: 1.45 } .contents p { font-weight: 600 } .contents ul { margin: .5rem 0 0; padding: 0; list-style: none } .contents li + li { margin: 0 } .contents a { display: block; padding: .3rem 0 }
+article { grid-row: 3; margin-top: 1.5rem }
+article h2 { font-size: 1.45rem; margin: 2.8rem 0 .8rem } article h2, article h3 { scroll-margin-top: 1rem } article :is(ol, ul) { padding-left: 1.4rem; max-width: 40rem } article li + li { margin-top: .4rem }
+article > :is(p, ol, ul, table, figure, .alert) + * { margin-top: 1rem } article > * + h2 { margin-top: 2.8rem !important } article > * + h3 { margin-top: 1.8rem !important }
+article figure img { border: 1px solid var(--line) } article figcaption { margin-top: .4rem; font-size: .92rem }
+table { width: 100%; max-width: 46rem; border-collapse: collapse; line-height: 1.5 } th, td { padding: .6rem .9rem .6rem 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top } th { color: var(--soft); font-size: .92rem; font-weight: 600 } tbody th { color: inherit; font-size: inherit }
+.alert { max-width: 40rem; padding: .9rem 1.1rem; border-left: 4px solid var(--changed); background: var(--paper) } .alert p + p { margin-top: .2rem }
+code { font-size: .88em; overflow-wrap: anywhere }
+
 @media (max-width: 46rem) {
   header, main, footer { width: calc(100% - 2rem) }
   .opening { padding: 1.6rem 0 2rem }
   .sheet { margin-inline: -1rem; border-inline: 0; padding: 1rem } .sheet > div { display: block; padding: .5rem 0 .7rem } .sheet picture { display: block; margin-top: .5rem } .sheet span { padding: 0 } .sheet figcaption { margin-left: 0 }
   section { display: block; padding: 2rem 0 } section > h2 { margin-bottom: .9rem; padding: 0 }
   .shot img { max-width: 21rem }
+  .document { display: block; padding: 1.2rem 0 2rem } .contents { position: static; margin-top: 1.5rem; padding: 0 } th, td { padding-right: .7rem }
+  /* File names leave no room for columns. */
+  .licenses :is(table, tbody, tr, td) { display: block } .licenses thead { display: none } .licenses td { padding: 0; border: 0 } .licenses tr { padding: .8rem 0; border-bottom: 1px solid var(--line) } .licenses td + td::before { content: attr(data-label) ": "; color: var(--soft) }
 }

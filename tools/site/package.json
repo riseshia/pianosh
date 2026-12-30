@@ -1,0 +1,11 @@
+{
+  "name": "pianosh-site",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "npm ci --ignore-scripts --no-audit --no-fund && node build.js"
+  },
+  "dependencies": {
+    "marked": "18.4.2"
+  }
+}
