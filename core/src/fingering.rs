@@ -23,8 +23,8 @@ fn is_black(place: f64) -> bool {
 /// All ways to put fingers on `count` keys without crossing them.
 pub fn choices(count: usize) -> Vec<Fingers> {
     crate::difficulty::finger_choices(count)
-        .into_iter()
-        .map(|fingers| fingers.into_iter().map(|f| f - 1).collect())
+        .iter()
+        .map(|fingers| fingers.iter().map(|f| f - 1).collect())
         .collect()
 }
 
@@ -173,18 +173,23 @@ fn voice(from: (usize, f64), to: (usize, f64), hurry: f64, chords: f64) -> [f64;
     ]
 }
 
-/// How usual it is to go from one chord with its fingers to the next.
-pub fn after(from: (&Chord, &[usize]), to: (&Chord, &[usize])) -> f64 {
-    let hurry = crate::fingering::hurry(from.0, to.0);
-    let chords = yes(from.1.len() > 1 || to.1.len() > 1);
-    let end = |(chord, fingers): (&Chord, &[usize]), low: bool| {
-        let i = if low { 0 } else { fingers.len() - 1 };
-        (fingers[i], chord.places[i])
+/// How usual it is to go from one chord with its fingers to the next with others.
+pub fn after(from: &Chord, to: &Chord) -> impl Fn(&[usize], &[usize]) -> f64 {
+    let hurry = crate::fingering::hurry(from, to);
+    let chords = yes(from.places.len() > 1 || to.places.len() > 1);
+    // For the fingers of each outer voice, because most choices share them.
+    let voices = |x: f64, y: f64| -> [[[f64; PAIRS]; 5]; 5] {
+        std::array::from_fn(|a| std::array::from_fn(|b| voice((a, x), (b, y), hurry, chords)))
     };
-    let [low, high] = [true, false].map(|low| voice(end(from, low), end(to, low), hurry, chords));
-    let mut score = Score(0.0);
-    for (i, weight) in PAIR_WEIGHTS.into_iter().enumerate() {
-        score.add(weight, (low[i] + high[i]) / 2.0);
+    let last = |chord: &Chord| chord.places[chord.places.len() - 1];
+    let (lows, highs) = (voices(from.places[0], to.places[0]), voices(last(from), last(to)));
+    move |from, to| {
+        let low = &lows[from[0]][to[0]];
+        let high = &highs[from[from.len() - 1]][to[to.len() - 1]];
+        let mut score = Score(0.0);
+        for (i, weight) in PAIR_WEIGHTS.into_iter().enumerate() {
+            score.add(weight, (low[i] + high[i]) / 2.0);
+        }
+        score.0
     }
-    score.0
 }

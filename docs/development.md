@@ -31,7 +31,7 @@ The tests use made-up songs. Before and after a change to the conversion or the 
 mise run songs
 ```
 
-This converts every `data/judge/songs/*.lead.json` of the main checkout and prints only what became worse (`-`) or better (`+`) than in the baseline, with the bar and the time. It takes less than a minute and needs no models. The `data` folder is not in the repository, because it has data from real recordings. The [judge](design.md#judging-a-score) decides what a fault is.
+This converts every `data/judge/songs/*.lead.json` of the main checkout and prints only what became worse (`-`) or better (`+`) than in the baseline, with the bar and the time. It needs no models and works on half of the cores, unless `mise run songs -j 4` says how many. How a hand holds the grips is kept in `target/grips.json` until `core/src/pose.rs` changes. The `data` folder is not in the repository, because it has data from real recordings. The [judge](design.md#judging-a-score) decides what a fault is.
 
 | Exit code | Meaning |
 |---|---|

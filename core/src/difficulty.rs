@@ -110,14 +110,19 @@ fn transition_cost(from: (&[usize], &[i32]), to: (&[usize], &[i32])) -> f64 {
     crate::sum::sum(pairs) / (from.0.len() * to.0.len()) as f64
 }
 
-/// Every choice of this many fingers, in dictionary order.
-pub(crate) fn finger_choices(count: usize) -> Vec<Vec<usize>> {
-    let mut choices: Vec<Vec<usize>> = (0_u32..32)
-        .filter(|mask| mask.count_ones() as usize == count)
-        .map(|mask| (1..=5).filter(|finger| mask >> (finger - 1) & 1 == 1).collect())
-        .collect();
-    choices.sort();
-    choices
+/// Every choice of this many fingers, in dictionary order. None of more than a hand has.
+pub(crate) fn finger_choices(count: usize) -> &'static [Vec<usize>] {
+    static CHOICES: std::sync::LazyLock<[Vec<Vec<usize>>; 6]> = std::sync::LazyLock::new(|| {
+        std::array::from_fn(|count| {
+            let mut choices: Vec<Vec<usize>> = (0_u32..32)
+                .filter(|mask| mask.count_ones() as usize == count)
+                .map(|mask| (1..=5).filter(|finger| mask >> (finger - 1) & 1 == 1).collect())
+                .collect();
+            choices.sort();
+            choices
+        })
+    });
+    CHOICES.get(count).map_or(&[], |choices| choices)
 }
 
 /// The first of the smallest, where `Iterator::min_by` also gives the first but cannot compare floats by itself.
@@ -127,7 +132,7 @@ pub(crate) fn cheapest(costs: &[f64]) -> usize {
 
 struct Shapes {
     pitches: Vec<i32>,
-    options: Vec<(Vec<usize>, f64)>,
+    options: Vec<(&'static [usize], f64)>,
 }
 
 fn shapes_of(chord: &crate::difficulty::Chord, hand: crate::note::Hand) -> crate::difficulty::Shapes {
@@ -144,15 +149,15 @@ fn shapes_of(chord: &crate::difficulty::Chord, hand: crate::note::Hand) -> crate
     };
     let black = |pitch: i32| f64::from(u8::from(crate::difficulty::is_black(pitch)));
     let options = crate::difficulty::finger_choices(pitches.len())
-        .into_iter()
+        .iter()
         .map(|fingers| {
             let thumb = if fingers[0] == 1 {
                 black(real[0]) - black(pitches[0])
             } else {
                 0.0
             };
-            let cost = crate::difficulty::shape_cost(&fingers, &pitches) + thumb;
-            (fingers, cost)
+            let cost = crate::difficulty::shape_cost(fingers, &pitches) + thumb;
+            (&fingers[..], cost)
         })
         .collect();
     crate::difficulty::Shapes { pitches, options }
@@ -176,17 +181,13 @@ pub fn finger_hand(chords: &[crate::difficulty::Chord], hand: crate::note::Hand)
         let (before, after) = (&pair[0], &pair[1]);
         let mut pointers = Vec::new();
         let next = after.options.iter().map(|(fingers, shape)| {
-            let candidates: Vec<f64> = before
-                .options
-                .iter()
-                .zip(&totals)
-                .map(|((previous, _), total)| {
-                    total + crate::difficulty::transition_cost((previous, &before.pitches), (fingers, &after.pitches))
-                })
-                .collect();
-            let best = crate::difficulty::cheapest(&candidates);
+            let ways = before.options.iter().zip(&totals).map(|((previous, _), total)| {
+                total + crate::difficulty::transition_cost((previous, &before.pitches), (fingers, &after.pitches))
+            });
+            let better = |best: (usize, f64), way: (usize, f64)| if way.1 < best.1 { way } else { best };
+            let (best, cost) = ways.enumerate().reduce(better).expect("a hand has fingers");
             pointers.push(best);
-            candidates[best] + shape
+            cost + shape
         });
         totals = next.collect();
         back.push(pointers);
@@ -198,7 +199,11 @@ pub fn finger_hand(chords: &[crate::difficulty::Chord], hand: crate::note::Hand)
     }
     path.reverse();
 
-    let fingers: Vec<Vec<usize>> = path.iter().zip(&shapes).map(|(&i, s)| s.options[i].0.clone()).collect();
+    let fingers: Vec<Vec<usize>> = path
+        .iter()
+        .zip(&shapes)
+        .map(|(&i, s)| s.options[i].0.to_vec())
+        .collect();
     let costs = (0..path.len())
         .map(|i| {
             let shape = shapes[i].options[path[i]].1;

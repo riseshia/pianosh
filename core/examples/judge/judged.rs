@@ -1,8 +1,5 @@
 //! All that is wrong with a song, from what was heard to what is shown.
 
-/// With less of the time in the same harmony, the places of a person's notes in the song are not known well enough.
-const SURE: f64 = 0.7;
-
 /// What there is to compare a song with.
 #[derive(Default)]
 pub struct Witnesses {
@@ -53,34 +50,29 @@ pub fn judge(lead: &crate::score::Lead, song: &scoregen_core::session::Song, wit
     let played = session.state().beat_seconds;
     let first = crate::score::Score::new("original", lead, song, &original);
 
-    let mut person = vec![];
-    let mut bustle = None;
-    let aligned = witnesses.person.as_ref();
-    let aligned = aligned.map(|notes| crate::person::on_beats(notes, lead));
-    if let Some((_, agreement)) = &aligned {
-        judgement
-            .numbers
-            .insert("time in the same harmony as a person".to_string(), *agreement);
+    let person = witnesses.person.as_ref();
+    let person = person.map(|notes| crate::person::on_beats(notes, lead));
+    if person.as_ref().is_some_and(|p| !p.is_sure()) {
+        judgement.faults.push(crate::score::Fault {
+            version: "heard".to_string(),
+            ..first.fault("a person's notes find no place in the song", 0.0, 1.0, String::new())
+        });
     }
-    if let Some((notes, _)) = aligned.filter(|(_, agreement)| *agreement >= SURE) {
-        person = notes;
-        let low: Vec<_> = person
-            .iter()
-            .filter(|n| n.1 < crate::score::MIDDLE)
-            .map(|n| n.0)
-            .collect();
-        let theirs = first.by_block(&low);
-        judgement.bustle.push(("a person".to_string(), theirs.clone()));
+    let person = person.filter(crate::person::Aligned::is_sure);
+    let mut bustle = vec![];
+    if let Some(person) = &person {
+        bustle = first.bustle_of(person);
+        judgement.bustle.push(("a person".to_string(), bustle.clone()));
         judgement.numbers.insert(
             "left hand rises and falls with a person's".to_string(),
-            correlation(&first.bustle(), &theirs),
+            correlation(&first.bustle(), &bustle),
         );
-        let share = tune_of_a_person(&first, &person);
+        let share = tune_of_a_person(&first, person);
         judgement
             .numbers
             .insert("notes of the tune that a person plays too".to_string(), share);
-        bustle = Some(theirs);
     }
+    let person = person.map_or(vec![], |p| p.notes);
     if let Some(voice) = &witnesses.voice {
         let heard = crate::heard::faults(&first, voice, &person);
         judgement.faults.extend(heard.faults);
@@ -128,7 +120,7 @@ pub fn judge(lead: &crate::score::Lead, song: &scoregen_core::session::Song, wit
                 let name = format!("attacks of the left hand kept in {name}");
                 judgement.numbers.insert(name, share);
             }
-            faults.extend(score.busier_than(bustle.as_deref().unwrap_or_default()));
+            faults.extend(score.busier_than(&bustle));
             judgement.bustle.push((name.to_string(), score.bustle()));
         }
         // The patterns are another way to play, not easier than each other.
@@ -200,18 +192,13 @@ fn proposed(
     .collect()
 }
 
-fn tune_of_a_person(score: &crate::score::Score<'_>, person: &[(f64, i32)]) -> f64 {
-    let (first, last) = person
-        .iter()
-        .fold((f64::MAX, 0.0_f64), |(a, b), n| (a.min(n.0), b.max(n.0)));
-    let tune: Vec<_> = score.notes.iter().filter(|n| score.is_tune(n)).collect();
-    let within: Vec<_> = tune
-        .into_iter()
-        .filter(|n| (first..=last).contains(&crate::score::start(n)))
-        .collect();
-    let too = within.iter().filter(|n| {
-        let same = |p: &&(f64, i32)| (p.0 - crate::score::start(n)).abs() < 0.25 && (p.1 - n.pitch) % 12 == 0;
-        person.iter().any(|p| same(&p))
+fn tune_of_a_person(score: &crate::score::Score<'_>, person: &crate::person::Aligned) -> f64 {
+    let is_played = |at: f64| person.passages.iter().any(|p| (p.0..p.1).contains(&at));
+    let tune = score.notes.iter().filter(|n| score.is_tune(n));
+    let tune: Vec<_> = tune.filter(|n| is_played(crate::score::start(n))).collect();
+    let too = tune.iter().filter(|n| {
+        let same = |p: &(f64, i32)| (p.0 - crate::score::start(n)).abs() < 0.25 && (p.1 - n.pitch) % 12 == 0;
+        person.notes.iter().any(same)
     });
-    too.count() as f64 / within.len().max(1) as f64
+    too.count() as f64 / tune.len().max(1) as f64
 }

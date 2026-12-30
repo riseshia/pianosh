@@ -283,28 +283,39 @@ pub fn play(attacks: &[crate::hand::Attack], hand: crate::note::Hand, size: crat
     let mut before = READY;
     for pair in moments.windows(2) {
         let (old, new) = (&pair[0], &pair[1]);
+        let after = crate::fingering::after(&old.chord, &new.chord);
         let usual: Vec<Vec<f64>> = new
             .choices
             .iter()
-            .map(|b| {
-                let after = |a: &Vec<usize>| crate::fingering::after((&old.chord, a), (&new.chord, b));
-                old.choices.iter().map(after).collect()
-            })
+            .map(|b| old.choices.iter().map(|a| after(a, b)).collect())
             .collect();
         let last = &traces[traces.len() - 1];
+        // By choice of fingers, what each way costs at least, the cheapest first. Most need not be looked at then.
+        let ways: Vec<Vec<(f64, usize)>> = usual
+            .iter()
+            .map(|usual| {
+                let states = old.states.iter().zip(last).enumerate();
+                let mut ways: Vec<_> = states.map(|(i, (from, t))| (t.cost - usual[from.choice], i)).collect();
+                ways.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+                ways
+            })
+            .collect();
         let next = new
             .states
             .iter()
             .map(|state| {
+                let holding = cost(&Effort {
+                    joints: state.pose.joints,
+                    ..Effort::default()
+                });
                 let mut best: Option<(f64, usize, Effort, [f64; 3])> = None;
-                for (i, (from, trace)) in old.states.iter().zip(last).enumerate() {
-                    let least = trace.cost - usual[state.choice][from.choice];
-                    if best.as_ref().is_some_and(|b| least >= b.0) {
-                        continue;
+                for &(least, i) in &ways[state.choice] {
+                    if best.as_ref().is_some_and(|b| least + holding > b.0) {
+                        break;
                     }
-                    let (effort, velocity) = going((old, from, trace), (new, state), before);
+                    let (effort, velocity) = going((old, &old.states[i], &last[i]), (new, state), before);
                     let total = least + cost(&effort);
-                    if best.as_ref().is_none_or(|b| total < b.0) {
+                    if best.as_ref().is_none_or(|b| (total, i) < (b.0, b.1)) {
                         best = Some((total, i, effort, velocity));
                     }
                 }
