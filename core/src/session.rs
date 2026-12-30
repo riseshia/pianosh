@@ -238,6 +238,58 @@ fn at_once<T: Send>(count: usize, work: impl Fn(usize) -> T + Sync) -> Vec<T> {
     })
 }
 
+/// Position and pitch. How long a note of the tune is held, and how loud, depends on the arrangement.
+type Places = std::collections::BTreeSet<(i32, i32)>;
+
+fn place(n: &crate::note::Note) -> (i32, i32) {
+    (n.start, n.pitch)
+}
+
+/// Gives bars that are the same in the original the same accompaniment again. A stage looks at one section after the
+/// other, and what surrounds a bar decides which of its strokes stay.
+fn changed_alike(
+    original: &crate::arrange::HandPair,
+    hands: &crate::arrange::HandPair,
+    bars: &[crate::note::Bar],
+    sung: &Places,
+) -> crate::arrange::HandPair {
+    let of = |hands: &crate::arrange::HandPair, bar| [&hands.0, &hands.1].map(|h| crate::restyle::in_bar(h, bar));
+    let is_sung = |n: &crate::note::Note| sung.contains(&place(n));
+    let strength = |played: &[Vec<crate::note::Note>; 2]| {
+        let own: Vec<_> = played.iter().flatten().filter(|n| !is_sung(n)).collect();
+        own.iter().map(|n| n.velocity).sum::<i32>() / own.len().max(1) as i32
+    };
+    let mut first = std::collections::BTreeMap::new();
+    let (mut right, mut left) = (vec![], vec![]);
+    for &bar in bars {
+        let written = of(original, bar);
+        let content = |notes: &Vec<crate::note::Note>| -> Vec<(i32, i32, bool)> {
+            notes
+                .iter()
+                .map(|n| (n.start - bar.start, n.pitch, is_sung(n)))
+                .collect()
+        };
+        let known = *first.entry((bar.beats, written.each_ref().map(content))).or_insert(bar);
+        let by = strength(&written) - strength(&of(original, known));
+        for ((own, same), hand) in of(hands, bar)
+            .into_iter()
+            .zip(of(hands, known))
+            .zip([&mut right, &mut left])
+        {
+            hand.extend(own.into_iter().filter(is_sung));
+            hand.extend(same.into_iter().filter(|n| !is_sung(n)).map(|n| crate::note::Note {
+                start: n.start - known.start + bar.start,
+                velocity: n.velocity + by,
+                ..n
+            }));
+        }
+    }
+    for hand in [&mut right, &mut left] {
+        hand.sort_by_key(|n| (n.start, n.pitch));
+    }
+    (right, left)
+}
+
 impl Session {
     /// # Panics
     ///
@@ -294,6 +346,17 @@ impl Session {
             }
             _ => crate::restyle::restyle(&right, &left, &song.bars, stage, &melody, &sung, Some(&ranges)),
         });
+        let places = sung.iter().map(place).collect();
+        let stages = stages
+            .iter()
+            .enumerate()
+            .map(|(stage, hands)| {
+                if stage == 0 {
+                    return hands.clone();
+                }
+                crate::session::changed_alike(&full, hands, &song.bars, &places)
+            })
+            .collect();
         let signatures = crate::key::key_signatures(&[right.clone(), left.clone()].concat(), &song.bars);
         let line = if song.tune.is_some() { &sung } else { &melody };
         let passages: Vec<_> = ranges
@@ -963,5 +1026,36 @@ impl Session {
         let name = format!("{} - {arrangement}", self.song.name);
         let name: String = name.chars().map(plain).collect();
         name.trim_matches(|c| c == '.' || c == ' ').to_string()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn bars_alike_get_the_same_accompaniment() {
+        let note = |start, pitch, velocity| crate::note::Note {
+            start,
+            duration: 24,
+            pitch,
+            velocity,
+            onset: 0.0,
+        };
+        let bars = [0, 96].map(|start| crate::note::Bar { start, beats: 4 });
+        let tune = [note(0, 72, 90), note(96, 72, 100)];
+        let sung = tune.iter().map(super::place).collect();
+        let written = |start, velocity| [note(start, 48, velocity), note(start + 48, 55, velocity)];
+        let original = (tune.to_vec(), [written(0, 60), written(96, 70)].concat());
+        let hands = (tune.to_vec(), vec![note(0, 48, 60), note(48, 55, 60), note(96, 48, 70)]);
+        let alike = super::changed_alike(&original, &hands, &bars, &sung);
+        assert_eq!(alike, original);
+        // A note of the tune can be held for longer than it was written.
+        let mut held = hands.clone();
+        held.0[1].duration = 96;
+        assert_eq!(super::changed_alike(&original, &held, &bars, &sung).0, held.0);
+        // Where the tune is another, the bar is another.
+        let tune = [note(0, 72, 90), note(96, 74, 100)];
+        let sung = tune.iter().map(super::place).collect();
+        let [original, hands] = [original.1, hands.1].map(|left| (tune.to_vec(), left));
+        assert_eq!(super::changed_alike(&original, &hands, &bars, &sung), hands);
     }
 }
