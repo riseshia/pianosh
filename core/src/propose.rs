@@ -13,13 +13,6 @@ pub struct Attack {
     pub length: i32,
     pub tones: Vec<usize>,
 }
-#[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
-pub struct Fill {
-    pub bar: i32,
-    pub at: i32,
-    pub length: i32,
-    pub pitch: i32,
-}
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Color {
@@ -62,7 +55,6 @@ pub struct Spec {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bass: Option<Bass>,
     pub right: Right,
-    pub fills: Vec<Fill>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ending: Option<Ending>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -74,7 +66,6 @@ pub struct Passage {
     pub right: Vec<crate::note::Note>,
     pub left: Vec<crate::note::Note>,
     pub bars: Vec<crate::note::Bar>,
-    pub first_number: i32,
     pub signatures: Vec<i32>,
     pub melody: Vec<crate::note::Note>,
     pub sung: Vec<crate::note::Note>,
@@ -1032,31 +1023,6 @@ impl Known {
             &spec.left
         };
         let mut right = self.right_hand(spec.right);
-        let mut fills = spec.fills.clone();
-        fills.sort_by_key(|f| (f.bar, f.at));
-        for f in fills {
-            let i = (f.bar - p.first_number) as usize;
-            let Some(&bar) = p.bars.get(i) else { continue };
-            let start = bar.start + f.at * SIXTEENTH;
-            if !(60..=88).contains(&f.pitch)
-                || !crate::key::in_key(f.pitch, p.signatures[i])
-                || !(bar.start..crate::restyle::bar_end(bar)).contains(&start)
-                || right.iter().any(|n| n.start <= start && start < n.start + n.duration)
-            {
-                continue;
-            }
-            let end = right.iter().map(|n| n.start).filter(|&s| s > start).fold(
-                (start + f.length.max(1) * SIXTEENTH).min(crate::restyle::bar_end(*p.bars.last().unwrap())),
-                i32::min,
-            );
-            right.push(crate::note::Note {
-                start,
-                duration: end - start,
-                pitch: f.pitch,
-                velocity: 74,
-                onset: 0.,
-            });
-        }
         right.sort_by_key(|n| (n.start, n.pitch));
         let (left, kept) = self.accompaniment(pattern, spec.color, &right);
         let mut left = self.bass_line(left, &kept, spec.bass.unwrap_or(Bass::Plain));
@@ -1093,53 +1059,6 @@ impl Known {
             hand.sort_by_key(|n| (n.start, n.pitch));
         }
         (right, left)
-    }
-
-    fn connecting_notes(&self, tune: &[crate::note::Note]) -> Vec<Fill> {
-        let mut fills = vec![];
-        let p = &self.passage;
-        for pair in crate::note::group_by_start(tune).windows(2) {
-            let group = &pair[0].1;
-            let following = pair[1].0;
-            let silent = group.iter().map(|n| n.start + n.duration).max().unwrap();
-            if following - silent < 2 * TICKS || following % (TICKS / 2) != 0 {
-                continue;
-            }
-            let steps = 4.min((following - silent) / (TICKS / 2) - 1) as usize;
-            let target = pair[1].1.last().unwrap().pitch;
-            let up = group.last().unwrap().pitch <= target;
-            let mut walk: Vec<_> = (60..=88)
-                .filter(|&pitch| {
-                    crate::key::in_key(pitch, p.signatures[p.index(following)])
-                        && if up { pitch < target } else { pitch > target }
-                })
-                .collect();
-            if up {
-                walk.reverse();
-            }
-            walk.truncate(steps);
-            walk.reverse();
-            for (k, &pitch) in walk.iter().enumerate() {
-                let at = following - (walk.len() - k) as i32 * TICKS / 2;
-                let bar = p.index(at);
-                // The first note is heard alone against the chord, so it has to belong to it.
-                if k == 0
-                    && !self.measures[bar]
-                        .harmony
-                        .iter()
-                        .any(|h| h.start <= at && at < h.end && h.chord.contains(&(pitch % 12)))
-                {
-                    break;
-                }
-                fills.push(Fill {
-                    bar: p.first_number + bar as i32,
-                    at: (at - p.bars[bar].start) / SIXTEENTH,
-                    length: 2,
-                    pitch,
-                });
-            }
-        }
-        fills
     }
 }
 
@@ -1354,7 +1273,6 @@ impl Pool {
             right: local_right,
             left,
             bars: p.bars.clone(),
-            first_number: p.first_number,
             signatures: p.signatures.clone(),
             melody: p.melody.clone(),
             sung: p.sung.clone(),
@@ -1438,7 +1356,6 @@ impl Pool {
                 color: Color::Plain,
                 bass: Some(Bass::Plain),
                 right: Right::Tune,
-                fills: vec![],
                 ending: None,
                 key: None,
             };
@@ -1480,10 +1397,6 @@ impl Pool {
             .find(|idea| Some(&idea.figure) == spec.figure.as_ref())
         {
             result.left = idea.pattern.clone();
-        }
-        if !result.fills.is_empty() {
-            result.fills.clear();
-            result.fills = self.known.connecting_notes(&self.known.hands(&result).0);
         }
         result
     }

@@ -139,11 +139,9 @@ fn silent_pattern_still_strikes_the_changed_bass() {
             .chain([41, 45, 48].map(|pitch| note(48, 48, pitch)))
             .collect(),
         bars: bars(1),
-        first_number: 1,
         signatures: vec![0],
     };
-    let json =
-        serde_json::json!({"left":[[{"at":0,"length":16,"tones":[0]}]],"color":"plain","right":"tune","fills":[]});
+    let json = serde_json::json!({"left":[[{"at":0,"length":16,"tones":[0]}]],"color":"plain","right":"tune"});
     let spec = serde_json::from_value(json.clone()).unwrap();
     assert_eq!(serde_json::to_value(&spec).unwrap(), json);
     let (_, left) = scoregen_core::propose::realize(&spec, &passage);
@@ -226,7 +224,6 @@ fn a_proposal_leaves_what_is_sung() {
             right,
             left,
             bars: vec![scoregen_core::note::Bar { start: 0, beats: 4 }],
-            first_number: 1,
             signatures: vec![0],
             sung,
         };
@@ -239,7 +236,7 @@ fn a_proposal_leaves_what_is_sung() {
         ] {
             let spec = serde_json::json!({
                 "left": [[{"at": 0, "length": 4, "tones": [0]}, {"at": 4, "length": 12, "tones": [1, 2]}]],
-                "color": "plain", "right": kind, "fills": [],
+                "color": "plain", "right": kind,
             });
             let (right, left) = scoregen_core::propose::realize(&serde_json::from_value(spec).unwrap(), &passage);
             // The hands are separated once more when the sections are joined.
