@@ -230,10 +230,27 @@ pub struct Grammar {
     shifts: usize,
     /// The last token since the last shift.
     last: Option<u32>,
+    /// Whether this moment has its note, or is from the earlier window, where a new note would be thrown away.
+    settled: bool,
 }
 
 impl Grammar {
+    /// `told` is what a later window is told of the song so far.
+    pub fn after(told: &[u32]) -> Self {
+        let mut grammar = Self::default();
+        for &token in told {
+            grammar.take(token);
+        }
+        grammar.settled = !told.is_empty();
+        grammar
+    }
+
     pub fn take(&mut self, token: u32) {
+        if PITCH.contains(&token) {
+            self.settled = true;
+        } else if SHIFT.contains(&token) && token > SHIFT.start {
+            self.settled = false;
+        }
         if SHIFT.contains(&token) {
             self.shifts += 1;
             self.last = None;
@@ -270,7 +287,29 @@ impl Grammar {
     pub fn best(&self, scores: &[f32]) -> u32 {
         let candidates = self.allowed().into_iter().flatten();
         let better = |a: u32, b: u32| if scores[b as usize] > scores[a as usize] { b } else { a };
-        candidates.reduce(better).unwrap_or(END)
+        let best = candidates.reduce(better).unwrap_or(END);
+        self.nearly_sung(scores, best).unwrap_or(best)
+    }
+
+    /// What to write instead of going on by `shift` where a sung note is nearly as likely. The network is unsure of a
+    /// call or a slide, though it is there.
+    fn nearly_sung(&self, scores: &[f32], shift: u32) -> Option<u32> {
+        /// Where the network is sure that nothing is sung, a note is far below this.
+        const NOTE: f32 = 0.25;
+        const SOONER: f32 = 0.1;
+        let allowed = self.allowed();
+        if self.settled || !(SHIFT.start + 1..SHIFT.end).contains(&shift) || !allowed.contains(&PITCH) {
+            return None;
+        }
+        let weight = |t: u32| (scores[t as usize] - scores[shift as usize]).exp();
+        let all: f32 = allowed.into_iter().flatten().map(weight).sum();
+        let likeliest = |tokens: std::ops::Range<u32>, least: f32| {
+            let best = tokens.max_by(|a, b| weight(*a).total_cmp(&weight(*b)));
+            best.filter(|t| weight(*t) >= least * all)
+        };
+        let note = likeliest(PITCH, NOTE).filter(|t| *t < PITCH.start + INSTRUMENTAL)?;
+        // The note may begin a little later. Then the network is asked again there.
+        likeliest(SHIFT.start + 1..shift, SOONER).or(Some(note))
     }
 }
 
@@ -345,5 +384,65 @@ mod tests {
         grammar.take(PITCH.start);
         scores[DURATION.start as usize] = 4.0;
         assert_eq!(grammar.best(&scores), DURATION.start);
+    }
+
+    /// The best token after `told` and `new`, for tokens with these chances.
+    fn best(told: &[u32], new: &[u32], chances: &[(u32, f32)]) -> u32 {
+        let mut scores = vec![f32::NEG_INFINITY; DURATION.end as usize];
+        for (token, chance) in chances {
+            scores[*token as usize] = chance.ln();
+        }
+        let mut grammar = Grammar::after(told);
+        for token in new {
+            grammar.take(*token);
+        }
+        grammar.best(&scores)
+    }
+
+    const REST: u32 = SHIFT.start + 4;
+    const NOTE: u32 = PITCH.start + 78;
+    const BEAT: u32 = EIGHTH.start;
+
+    #[test]
+    fn a_note_that_is_nearly_as_likely_as_a_rest_is_written() {
+        let sooner = SHIFT.start + 1;
+        assert_eq!(best(&[], &[BEAT], &[(REST, 0.6), (NOTE, 0.4)]), NOTE);
+        assert_eq!(best(&[], &[BEAT], &[(REST, 0.5), (NOTE, 0.35), (sooner, 0.15)]), sooner);
+        assert_eq!(best(&[], &[BEAT], &[(REST, 0.9), (NOTE, 0.1)]), REST);
+    }
+
+    #[test]
+    fn many_unlikely_notes_are_no_note() {
+        let mut chances = vec![(REST, 0.6)];
+        chances.extend((0..8).map(|i| (NOTE + i, 0.05)));
+        assert_eq!(best(&[], &[BEAT], &chances), REST);
+    }
+
+    #[test]
+    fn a_likelier_instrument_is_no_singer() {
+        let played = NOTE + INSTRUMENTAL;
+        assert_eq!(best(&[], &[BEAT], &[(REST, 0.4), (played, 0.32), (NOTE, 0.28)]), REST);
+    }
+
+    #[test]
+    fn a_moment_gets_one_note_at_most() {
+        let chances = [(REST, 0.6), (NOTE, 0.4)];
+        assert_eq!(best(&[], &[BEAT, NOTE], &chances), REST);
+        // This stays at the same moment.
+        assert_eq!(best(&[], &[BEAT, NOTE, SHIFT.start], &chances), REST);
+        assert_eq!(best(&[], &[BEAT, NOTE, REST, BEAT], &chances), NOTE);
+        assert_eq!(best(&[], &[BEAT], &[(SHIFT.start, 0.6), (NOTE, 0.4)]), SHIFT.start);
+    }
+
+    #[test]
+    fn a_meter_is_not_followed_by_a_note() {
+        assert_eq!(best(&[], &[METER.start], &[(REST, 0.6), (NOTE, 0.4)]), REST);
+    }
+
+    #[test]
+    fn nothing_is_added_to_what_an_earlier_window_wrote() {
+        let chances = [(REST, 0.6), (NOTE, 0.4)];
+        assert_eq!(best(&[SHIFT.start, BEAT], &[], &chances), REST);
+        assert_eq!(best(&[SHIFT.start, BEAT], &[REST, BEAT], &chances), NOTE);
     }
 }

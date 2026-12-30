@@ -35,6 +35,8 @@ flowchart LR
 
 **Songs are arranged, not transcribed.** A note-by-note transcription of a band contains more notes than two hands can play. The app extracts the melody and chords instead and generates an accompaniment (`core/src/compose.rs`).
 
+The song model writes a melody note by note and always takes what is likeliest next. Where it goes on without a note although one sung note had a probability of a quarter or more and was likelier than any played one, the app writes it (`listen/src/tokens.rs`). This happens at calls and slides, and rarely: three notes in nine songs. Notes are not searched for in the isolated voice, because that finds mostly the ends of written notes and speech.
+
 The left hand is calm where the recording is quiet and busy where it is loud. Quiet passages have broken chords, in eighths, or in quarters if a beat is shorter than 0.45 seconds, because eighths would make them the busiest part of a fast song. Loud passages have the rhythm of the bass and every beat that the bass leaves out. If that makes more than five attacks a second, only the eighths that lead to a strong beat are kept.
 
 Some rules come from comparing the scores with piano arrangements by people, among them the 909 of POP909:

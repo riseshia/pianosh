@@ -188,10 +188,7 @@ fn answer(
     stop: f64,
     report: &mut dyn FnMut(f64),
 ) -> Result<Vec<u32>, scoregen_core::message::Message> {
-    let mut grammar = crate::tokens::Grammar::default();
-    for &token in &prefix[crate::tokens::QUESTION.len()..] {
-        grammar.take(token);
-    }
+    let mut grammar = crate::tokens::Grammar::after(&prefix[crate::tokens::QUESTION.len()..]);
     let mut written = prefix.to_vec();
     let mut known = 0;
     while written.len() < MOST_TOKENS {
