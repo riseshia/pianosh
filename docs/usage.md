@@ -94,7 +94,7 @@ Sections also have **Other styles**, which are alternative accompaniments. Click
 | PDF | **Save PDF** | Printing on A4 |
 | MusicXML | **···** > **Save MusicXML** | Editing in notation software such as MuseScore |
 
-To edit the title, composer and arranger, click **···** > **Details**.
+To edit the title and composer, click **···** > **Details**.
 
 ## Shortcuts
 

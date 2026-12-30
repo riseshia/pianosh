@@ -5,9 +5,6 @@ struct Entry {
     title: String,
     #[serde(default)]
     composer: String,
-    /// None for the name in the settings.
-    #[serde(default)]
-    arranger: Option<String>,
     audio: String,
     /// Not known before the analysis.
     kind: Option<String>,
@@ -40,7 +37,6 @@ pub struct Listed {
     id: String,
     title: String,
     composer: String,
-    arranger: Option<String>,
     kind: Option<String>,
     vocal: bool,
     short: bool,
@@ -219,7 +215,6 @@ impl Library {
             id: id.clone(),
             title: entry.title.clone(),
             composer: entry.composer.clone(),
-            arranger: entry.arranger.clone(),
             kind: entry.kind.clone(),
             vocal: entry.vocal,
             short: entry.short,
@@ -247,7 +242,6 @@ impl Library {
         let entry = Entry {
             title,
             composer: String::new(),
-            arranger: None,
             audio,
             kind: None,
             vocal,
@@ -325,7 +319,6 @@ impl Library {
         id: &str,
         title: String,
         composer: String,
-        arranger: Option<String>,
     ) -> Result<(), scoregen_core::message::Message> {
         let mut songs = lock(&self.songs);
         let song = songs.get_mut(id).ok_or(GONE)?;
@@ -336,7 +329,6 @@ impl Library {
         let entry = Entry {
             title,
             composer,
-            arranger,
             ..song.entry.clone()
         };
         write(&self.folder.join(id).join("song.json"), &entry)?;

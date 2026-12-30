@@ -9,8 +9,6 @@ Object.entries(LOCALES).forEach(([value, name]) => $('locale').append(new Option
 $('locale').onchange = () => { localStorage.setItem('locale', $('locale').value); location.reload() }
 invoke('hand').then(({ span }) => { $('span').value = span }).catch(complain)
 $('span').onchange = () => { complain(); invoke('set_hand', { size: { span: $('span').valueAsNumber || 0 } }).catch(complain) }
-$('arranger').value = localStorage.getItem('arranger') ?? ''
-$('arranger').oninput = () => localStorage.setItem('arranger', $('arranger').value.trim())
 
 async function show() {
   const { bytes, complete } = await invoke('model'), size = (bytes / 1e9).toFixed(1)

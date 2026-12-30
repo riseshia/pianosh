@@ -105,19 +105,15 @@ let paper = null, shown = null
 const engraved = new Map()
 /** Engraving takes long, and people go back and forth between two versions. */
 function engravedOnce(musicxml, gaps) {
-  const key = JSON.stringify([musicxml, song.title, creators()])
-  const pages = engraved.get(key) ?? sheets(musicxml, gaps, song.title, creators())
+  const key = JSON.stringify([musicxml, song.title, byline()])
+  const pages = engraved.get(key) ?? sheets(musicxml, gaps, song.title, byline())
   engraved.delete(key)
   engraved.set(key, pages)
   if (engraved.size > 4) engraved.delete(engraved.keys().next().value)
   return { key, ...pages }
 }
-const usualArranger = () => localStorage.getItem('arranger') ?? ''
-const credits = () => ({ title: song.title, composer: song.composer, arranger: song.arranger ?? usualArranger() })
-function creators() {
-  const { composer, arranger } = credits()
-  return [composer && t('credits.by-composer', { name: composer }), arranger && t('credits.by-arranger', { name: arranger })].filter(Boolean)
-}
+const credits = () => ({ title: song.title, composer: song.composer })
+const byline = () => song.composer && t('credits.by-composer', { name: song.composer })
 $('details').onclick = () => {
   Object.entries(credits()).forEach(([name, value]) => { $(name).value = value })
   $('credits').returnValue = ''
@@ -126,9 +122,8 @@ $('details').onclick = () => {
 $('credits').querySelector('[type=button]').onclick = () => $('credits').close()
 $('credits').onclose = async () => {
   if (!$('credits').returnValue) return
-  const [title, composer, arranger] = ['title', 'composer', 'arranger'].map(name => $(name).value.trim())
-  // The usual name is not written down with the song, so that it follows the settings.
-  const changed = { title: title || song.title, composer, arranger: arranger === usualArranger() ? null : arranger }
+  const [title, composer] = ['title', 'composer'].map(name => $(name).value.trim())
+  const changed = { title: title || song.title, composer }
   try {
     await invoke('set_credits', { id: open.id, ...changed })
     Object.assign(song, changed)
@@ -495,7 +490,7 @@ $('musicxml').onclick = () => save('musicxml', path => call('save_musicxml', { c
 // What is only being tried out is not saved.
 $('pdf').onclick = () => save('pdf', async path => {
   const { musicxml, gaps } = await call('score', { passage: { first: 0, count: state.bars }, credits: credits() })
-  await invoke('save_pdf', { pages: engravedOnce(musicxml, gaps).pages, title: song.title, author: creators().join(', '), path })
+  await invoke('save_pdf', { pages: engravedOnce(musicxml, gaps).pages, title: song.title, author: byline(), path })
 }).catch(fail)
 
 follow()

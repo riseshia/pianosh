@@ -53,7 +53,6 @@ impl Value {
 pub struct Credits {
     pub title: String,
     pub composer: String,
-    pub arranger: String,
 }
 
 pub struct Score<'a> {
@@ -454,18 +453,14 @@ fn direction(placement: &str, content: &str, offset: i32, staff: usize, sound: O
 impl Score<'_> {
     pub fn to_musicxml(&self) -> String {
         use std::fmt::Write;
-        let creators: String = [
-            ("composer", &self.credits.composer),
-            ("arranger", &self.credits.arranger),
-        ]
-        .iter()
-        .filter(|(_, name)| !name.is_empty())
-        .map(|(role, name)| format!("<creator type=\"{role}\">{}</creator>", escape(name)))
-        .collect();
+        let composer = match self.credits.composer.as_str() {
+            "" => String::new(),
+            name => format!("<creator type=\"composer\">{}</creator>", escape(name)),
+        };
         let mut out = format!(
             "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<!DOCTYPE score-partwise PUBLIC \"-//Recordare//DTD MusicXML 4.0 \
              Partwise//EN\" \"http://www.musicxml.org/dtds/partwise.dtd\">\n<score-partwise version=\"4.0\"><work><work-title>{}\
-             </work-title></work><identification>{creators}<encoding><software>scoregen</software></encoding></identification><part-list><score-part id=\"P1\"><part-name/></score-part></part-list>\
+             </work-title></work><identification>{composer}<encoding><software>scoregen</software></encoding></identification><part-list><score-part id=\"P1\"><part-name/></score-part></part-list>\
              <part id=\"P1\">\n",
             escape(&self.credits.title)
         );

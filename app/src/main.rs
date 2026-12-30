@@ -100,9 +100,8 @@ fn set_credits(
     id: &str,
     title: String,
     composer: String,
-    arranger: Option<String>,
 ) -> Result<(), scoregen_core::message::Message> {
-    library.set_credits(id, title, composer, arranger)
+    library.set_credits(id, title, composer)
 }
 
 #[tauri::command(async)]

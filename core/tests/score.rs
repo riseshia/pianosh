@@ -44,7 +44,6 @@ fn compared(
         credits: &scoregen_core::score::Credits {
             title: "Tom & Jerry <1>".to_string(),
             composer: "A & B".to_string(),
-            arranger: String::new(),
         },
         right,
         left: &[],
