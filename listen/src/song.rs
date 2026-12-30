@@ -90,7 +90,8 @@ fn spectrogram(samples: &[f32], start: f64) -> Vec<f32> {
 enum Decoder<'a> {
     Processor {
         network: crate::model::Network<'a>,
-        memory: &'a ort::value::DynValue,
+        /// Of each layer.
+        memory: Vec<ort::value::DynValue>,
         past: ort::value::DynValue,
         known: usize,
     },
@@ -103,11 +104,15 @@ enum Decoder<'a> {
 impl<'a> Decoder<'a> {
     fn on_processor(
         models: &'a crate::model::Models,
-        memory: &'a ort::value::DynValue,
+        memory: ort::value::DynValue,
     ) -> Result<Self, scoregen_core::message::Message> {
+        let values = crate::model::values::<f32>(&memory)?;
+        let size = values.len() / KEPT[0];
+        let shape = [1, KEPT[1], size / KEPT[1] / KEPT[2], KEPT[2]];
+        let layers = values.chunks(size).map(|v| crate::model::tensor(&shape, v.to_vec()));
         Ok(Self::Processor {
             network: models.open("song_decoder", crate::model::Device::Processor)?,
-            memory,
+            memory: layers.collect::<Result<_, _>>()?,
             past: crate::model::tensor::<f32>(&[KEPT[0], KEPT[1], 0, KEPT[2]], vec![])?,
             known: 0,
         })
@@ -147,7 +152,10 @@ impl<'a> Decoder<'a> {
                     crate::model::tensor(&[1, new.len()], (*known as i64..all as i64).collect())?,
                     crate::model::tensor(&[1, 1, new.len(), all], (0..new.len() * all).map(hidden).collect())?,
                 ];
-                let mut outputs = network.run([&inputs[0], &inputs[1], &inputs[2], memory, past])?;
+                let mut outputs = network.run::<{ KEPT[0] + 4 }>(std::array::from_fn(|i| match i {
+                    0..3 => &inputs[i],
+                    _ => memory.get(i - 3).unwrap_or(past),
+                }))?;
                 *past = outputs.pop().ok_or("error.no-answer")?;
                 *known = all;
                 Ok(take(crate::model::values(&outputs[0])?))
@@ -458,10 +466,10 @@ fn write_down(
     let plan = windows(duration);
     let memories = encode(models, sound, &plan, on_card)?;
     let mut song: Vec<Placed> = vec![];
-    for (window, memory) in plan.iter().zip(&memories) {
+    for (window, memory) in plan.iter().zip(memories) {
         let (prefix, base) = told(&song, window).unwrap_or((crate::tokens::QUESTION.to_vec(), 0));
         let mut decoder = if on_card {
-            Decoder::on_card(models, memory)?
+            Decoder::on_card(models, &memory)?
         } else {
             Decoder::on_processor(models, memory)?
         };
