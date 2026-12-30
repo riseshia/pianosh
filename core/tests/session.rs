@@ -316,3 +316,37 @@ fn a_figure_made_for_a_bar_is_silent_with_the_band() {
     let tune = song.tune.map(|t| t.notes).unwrap_or_default();
     assert!(after.contains(long) && after.iter().all(|n| n.start < from || tune.contains(n)));
 }
+
+#[test]
+fn a_bar_is_not_held_into_its_stop_because_another_is_longer() {
+    let mut song = recordings().remove(0).song;
+    let bar = |start, duration| {
+        [43, 72, 76].map(|pitch| scoregen_core::note::Note {
+            start,
+            duration,
+            pitch,
+            velocity: 80,
+            onset: 0.0,
+        })
+    };
+    song.notes = [bar(0, 96), bar(96, 60)].concat();
+    song.bars = [0, 96]
+        .map(|start| scoregen_core::note::Bar { start, beats: 4 })
+        .to_vec();
+    song.sections = vec![];
+    song.tune = None;
+    song.stops = vec![(156, 192)];
+    let session = scoregen_core::session::Session::new(song, None, HAND);
+    for stage in 0..session.state().stages.len() {
+        let hands = session.hands(Some(scoregen_core::session::Preview {
+            section: None,
+            stage,
+            everywhere: true,
+        }));
+        let mut all = hands.0.iter().chain(&hands.1);
+        assert!(
+            all.all(|n| n.start >= 192 || n.start + n.duration <= 156 || n.start + n.duration <= 96),
+            "stage {stage}: {hands:?}"
+        );
+    }
+}

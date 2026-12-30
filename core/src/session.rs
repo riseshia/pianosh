@@ -66,6 +66,21 @@ impl Song {
         played
     }
 
+    /// Lets go of what a bar has from another one where the band does not stop. Bars are alike if the same notes are
+    /// struck, and a stop after the last of them only makes these shorter. What the original holds there stays.
+    fn cut_at_stops(&self, mut notes: Vec<crate::note::Note>) -> Vec<crate::note::Note> {
+        // After the end, the last chord rings on.
+        for &(from, _) in self.stops.iter().filter(|s| s.1 != i32::MAX) {
+            let rings = |n: &crate::note::Note| n.start < from && from < n.start + n.duration;
+            let written: std::collections::BTreeSet<i32> =
+                self.notes.iter().filter(|n| rings(n)).map(|n| n.pitch).collect();
+            for n in notes.iter_mut().filter(|n| rings(n) && !written.contains(&n.pitch)) {
+                n.duration = from - n.start;
+            }
+        }
+        notes
+    }
+
     /// Every tempo of the song, with the ending measured from the one before it.
     fn tempos(&self) -> Vec<(i32, f64)> {
         let closes = self.slowing.first().map_or(i32::MAX, |s| s.0);
@@ -433,11 +448,12 @@ impl Session {
                 }
                 let (right, left) = crate::session::changed_alike(&full, hands, &song.bars, &places);
                 if [crate::restyle::EASED, crate::restyle::EASY].contains(&stage) {
-                    return (right, left);
+                    return (song.cut_at_stops(right), song.cut_at_stops(left));
                 }
                 // A stop belongs to its place and not to all bars alike.
                 let left = song.with_stops(left);
-                (right, within_reach(&left, crate::note::Hand::Left, size, &places))
+                let left = within_reach(&left, crate::note::Hand::Left, size, &places);
+                (song.cut_at_stops(right), left)
             })
             .collect();
         let signatures = crate::key::key_signatures(&[right.clone(), left.clone()].concat(), &song.bars);
