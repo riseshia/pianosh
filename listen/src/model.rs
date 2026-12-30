@@ -228,6 +228,11 @@ pub fn values<T: ort::value::PrimitiveTensorElementType>(
     value.try_extract_tensor::<T>().map(|(_, values)| values).map_err(words)
 }
 
+/// Graphics hardware can go wrong without an error.
+fn are_finite<T: Copy + Into<f32>>(values: &[T]) -> bool {
+    values.iter().all(|v| (*v).into().is_finite())
+}
+
 impl Network<'_> {
     pub fn device(&self) -> Device {
         self.device
@@ -260,8 +265,10 @@ impl Network<'_> {
             .run_with_options(inputs.map(ort::session::SessionInputValue::from), &*options)
             .map_err(words)?;
         let outputs: Vec<_> = outputs.into_iter().map(|(_, value)| value).collect();
-        // Graphics hardware can go wrong without an error.
-        let wrong = |value| values::<f32>(value).is_ok_and(|v| v.iter().any(|v| !v.is_finite()));
+        let wrong = |value| {
+            values::<f32>(value).is_ok_and(|v| !are_finite(v))
+                || values::<half::f16>(value).is_ok_and(|v| !are_finite(v))
+        };
         if self.device == Device::Graphics && outputs.iter().any(wrong) {
             return Err("error.no-answer".into());
         }
@@ -329,10 +336,29 @@ impl Loop {
             .session
             .run_binding_with_options(&self.binding, &options)
             .map_err(words)?;
-        let found = take(outputs[answer].try_extract_tensor::<f32>().map_err(words)?.1);
+        let (_, answers) = outputs[answer].try_extract_tensor::<f32>().map_err(words)?;
+        // The state is not read, for it stays on the card. But the answers are worked out from it.
+        if !are_finite(answers) {
+            return Err("error.no-answer".into());
+        }
+        let found = take(answers);
         let state = outputs.remove(kept).ok_or("error.no-answer")?;
         drop(outputs);
         self.binding.bind_input(next, &state).map_err(words)?;
         Ok(found)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn numbers_of_both_sizes_are_checked() {
+        use half::f16;
+
+        assert!(super::are_finite(&[0.0_f32, -1.0]));
+        assert!(!super::are_finite(&[0.0_f32, f32::NAN]));
+        assert!(super::are_finite(&[f16::ZERO, f16::MAX]));
+        assert!(!super::are_finite(&[f16::ZERO, f16::NAN]));
+        assert!(!super::are_finite(&[f16::NEG_INFINITY]));
     }
 }
