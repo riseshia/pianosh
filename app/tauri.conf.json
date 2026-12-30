@@ -14,7 +14,7 @@
   "bundle": {
     "active": true,
     "targets": "all",
-    "icon": ["icons/icon.png", "icons/icon.ico"],
+    "icon": ["icons/icon.png", "icons/icon.ico", "icons/icon.icns"],
     "windows": { "nsis": { "languages": ["English", "Japanese", "Korean"] } },
     "macOS": { "minimumSystemVersion": "14.0", "signingIdentity": "-", "hardenedRuntime": false }
   }
