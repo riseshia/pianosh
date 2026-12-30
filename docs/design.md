@@ -28,25 +28,39 @@ flowchart LR
 
 | Task | Model | Used for |
 |---|---|---|
-| Detect the type of music, isolate the bass | HTDemucs | All music |
-| Transcribe notes | Transkun | Piano recordings |
+| Detect the type of music, take the band apart | HTDemucs | All music |
+| Transcribe notes | Transkun | Piano recordings, and the instruments of a band |
+| Pitch of the bass, strokes of kick and snare | None (signal processing) | Other music |
 | Detect beats | Beat This! | Piano recordings |
 | Extract melody, chords, beats and sections | SheetSage2 with MERT-v2 | Other music |
 
-**Songs are arranged, not transcribed.** A note-by-note transcription of a band contains more notes than two hands can play. The app extracts the melody and chords instead and generates an accompaniment (`core/src/compose.rs`).
+**Songs are reduced to what two hands can play.** A note-by-note transcription of a band contains far more. The app keeps the melody and chooses from the rest what matters most (`core/src/compose.rs`). The score made this way follows the recording as closely as a very good amateur can play it. Making it simpler is left to the arrangements.
 
 The song model writes a melody note by note and always takes what is likeliest next. Where it goes on without a note although one sung note had a probability of a quarter or more and was likelier than any played one, the app writes it (`listen/src/tokens.rs`). This happens at calls and slides, and rarely: three notes in nine songs. Notes are not searched for in the isolated voice, because that finds mostly the ends of written notes and speech.
 
-The left hand is calm where the recording is quiet and busy where it is loud. Quiet passages have broken chords, in eighths, or in quarters if a beat is shorter than 0.45 seconds, because eighths would make them the busiest part of a fast song. Loud passages have the rhythm of the bass and every beat that the bass leaves out. If that makes more than five attacks a second, only the eighths that lead to a strong beat are kept.
+`core/src/heard.rs` compares what the parts of the band play, bar by bar:
 
-Some rules come from comparing the scores with piano arrangements by people, among them the 909 of POP909:
+- Strokes are placed on sixteenths, or on eighths if a beat is shorter than 0.45 seconds. A low string begins too slowly to show alone that it is between two eighths, so there a drum or another instrument has to agree.
+- Bars that return with the same melody and chords are compared. All of them get the part of the bar that is most like the others, because that is one that somebody has played, and a vote on each note would not be. A bar keeps its own part if the drums change with it or if the bar beside it differs too.
+- The quietest quarter of the notes around a bar is left out unless they come back, because most of them are mistakes.
 
-- A piano note dies away where a singer would hold it. Under a note of the tune that lasts for a beat and a half or more, the right hand therefore goes on with single chord notes, mostly where the left hand rests. It leaves the place free if the band plays something there.
-- In loud passages, long notes of the tune are played in octaves, with fewer chord notes in between.
-- Where a line of the tune ends, the last eighth of the left hand leads to the next bass by step, unless the song is too fast for it.
-- The rhythm of the left hand follows the bass in every other bar separately, because a bass often answers itself.
+The left hand (`core/src/left.rs`) plays what a pianist would play for the same bass and drums. A bass that repeats a note sounds full only because others play above it:
 
-Where the melody rests for two beats or more, the band often plays something that belongs to the song. The app removes the voice, drums and bass from these places and listens to the remainder with the piano model. It then listens to the original recording in the same way and adds the notes that the removal took away. The right hand plays what is found there.
+- It strikes the bass at each new chord, and in the middle of the bar if the drums do not answer there. What is left of the rhythm goes up and down through the chord above the bass. The snare becomes a chord.
+- The rhythm is one that the bass has played in that section, the one most like all the others. If every other bar differs, two bars take turns. A section that returns with the same bass gets the same rhythm.
+- Notes of the bass that come back in most bars are kept, and so is a walk to the first note of the next bar.
+- The easier arrangements begin with fewer strokes of the same rhythm: the bass at each chord, the strong beats, and the one place off the beat that makes the rhythm what it is. `ease` only removes what is too hard and would leave most of the accompaniment as it is.
+
+The right hand plays below the melody what the instruments play there, on the same beat and while a note is held.
+
+Where too little is heard, some rules fill the gap:
+
+- A bar with fewer than three strokes gets a broken chord that comes to rest, in eighths, or in quarters if a beat is shorter than 0.45 seconds, because eighths would make the quiet passages the busiest part of a fast song.
+- A piano note dies away where a singer would hold it. Under a note of the tune that lasts for a beat and a half or more, the right hand therefore goes on with single chord notes, mostly where the left hand rests.
+
+In loud passages, long notes of the tune are played in octaves, with fewer chord notes in between. Like some of the other rules, this comes from comparing the scores with piano arrangements by people, among them the 909 of POP909.
+
+Where the melody rests for two beats or more, the band often plays something that belongs to the song. There, the app also listens to the original recording and adds the notes that taking it apart has removed. The right hand plays what is found.
 
 Sometimes the whole band falls silent for a moment. The app finds these stops where the recording is suddenly at least 15 decibels quieter than the music around it. Both hands and the pedal rest there, and a low note marks where the band comes back. Without the silence, a listener does not recognise the passage even if the notes after it are right.
 
@@ -54,7 +68,7 @@ A silence from which the band does not come back is the end. Once a recording st
 
 The accompaniment follows the balance of the recording. The app measures how loud the singer and the band without its drums are in each bar, and plays the accompaniment as far below the tune, from 4 to 10 decibels. A passage that the band plays by itself keeps its strength.
 
-**Analysis results are cached.** Inference takes minutes and arranging takes about a second. The results are stored with the song, so it can be arranged again without repeating the inference.
+**Analysis results are cached.** Inference takes minutes and arranging takes about a second. The results are stored with the song, so it can be converted again without repeating the inference. Songs that were analysed before the parts of the band were kept need only this part of it once. Until then they open with the score they have.
 
 Inference uses the GPU (DirectML on Windows, Metal through ONNX Runtime's WebGPU plugin on macOS, CUDA on Linux) and falls back to the CPU. On macOS the decoder of the song model always runs on the CPU, which is faster for its many small steps.
 

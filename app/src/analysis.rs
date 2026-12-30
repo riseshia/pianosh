@@ -208,7 +208,7 @@ impl Listener {
                 &lead.rests(),
             )?)
         })?;
-        lead.band = Some(band);
+        lead.band = band;
         report("step.arranging".into());
         let mut lead = lead.with_steady_start();
         if !request.vocal {

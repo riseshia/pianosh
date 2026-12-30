@@ -83,7 +83,7 @@ pub fn lead(
         sections: sheet.sections,
         stops,
         fills: vec![],
-        band: None,
+        band: scoregen_core::lead::Band::default(),
     })
 }
 

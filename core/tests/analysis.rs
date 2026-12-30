@@ -38,6 +38,7 @@ fn shared(song: impl serde::Serialize, arranged: bool) -> serde_json::Value {
     if let Some(fields) = song.as_object_mut() {
         fields.remove("swing");
         fields.remove("paces");
+        fields.remove("easier");
         for section in fields["sections"].as_array_mut().into_iter().flatten() {
             section.as_object_mut().expect("section").remove("name");
         }
@@ -117,6 +118,9 @@ fn check_lead<T: scoregen_core::lead::Loudness + serde::de::DeserializeOwned>(i:
     check(case, "meter", score.meter);
     let full = scoregen_core::build::from_lead(&format!("lead{i}"), &lead, case["band"] == true).expect("song");
     check_song(case, "full", &full, true);
+    let kept: scoregen_core::session::Song =
+        serde_json::from_value(serde_json::to_value(&full).expect("song")).expect("song");
+    assert!(full.easier.is_some() && kept.easier == full.easier, "lead{i}");
     // Only the melody is this loud.
     let expected: Vec<scoregen_core::note::Note> =
         serde_json::from_value(case["full"]["notes"].clone()).expect("notes");

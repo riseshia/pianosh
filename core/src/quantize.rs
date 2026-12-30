@@ -21,6 +21,9 @@ pub struct Transcription {
 #[derive(Debug, serde::Serialize)]
 pub struct Quantized {
     pub notes: Vec<crate::note::Note>,
+    /// As in `Song`.
+    #[serde(skip)]
+    pub easier: Option<[Vec<crate::note::Note>; 2]>,
     pub bars: Vec<crate::note::Bar>,
     pub meter: i32,
     pub beats: Vec<f64>,
@@ -259,6 +262,7 @@ pub fn quantize(input: &Transcription) -> Option<Quantized> {
         }
     }
     Some(Quantized {
+        easier: None,
         notes: result.into_values().collect(),
         bars,
         meter: grid.meter,

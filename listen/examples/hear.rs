@@ -101,7 +101,7 @@ fn main() -> Result<(), scoregen_core::message::Message> {
             let mut lead = scoregen_listen::lead(&models, &sound, |_| ())?;
             let band = scoregen_listen::band(&models, &sound)?;
             lead.fills = scoregen_listen::passages(&models, &sound, &band.others, &lead.rests())?;
-            lead.band = Some(band);
+            lead.band = band;
             let mut found = serde_json::json!(lead);
             found["listen"] = serde_json::json!(stamp());
             found

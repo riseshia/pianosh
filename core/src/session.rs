@@ -8,6 +8,10 @@ const STAGES: usize = crate::restyle::STAGES.len();
 pub struct Song {
     pub name: String,
     pub notes: Vec<crate::note::Note>,
+    /// The same with less for the left hand, for "A little easier" and "Easy", if `compose` makes them. Songs that
+    /// an earlier version made do not have it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub easier: Option<[Vec<crate::note::Note>; 2]>,
     pub bars: Vec<crate::note::Bar>,
     pub seconds_per_beat: f64,
     /// Seconds from the first beat to the last.
@@ -265,16 +269,23 @@ impl Session {
             };
             crate::ease::ease(&player, &hands.0, &hands.1, &song.bars, &tune)
         };
-        let thinner = |how| crate::voicing::thinner(&right, &left, &song.bars, &sung, how);
+        let easier = |i: usize| match &song.easier {
+            Some(versions) => crate::restyle::full_hands(&versions[i], song.tune.as_ref()),
+            None => full.clone(),
+        };
+        let thinner = |i: usize, how| {
+            let (right, left) = easier(i);
+            crate::voicing::thinner(&right, &left, &song.bars, &sung, how)
+        };
         let little = eased(
-            &thinner(crate::voicing::Thinner::Doubled),
+            &thinner(0, crate::voicing::Thinner::Doubled),
             crate::ease::a_little_below(effort(&full)),
         );
         let stages = crate::session::at_once(STAGES, |stage| match stage {
             crate::restyle::EASED => little.clone(),
             crate::restyle::EASY => {
                 let enough = effort(&little) - crate::ease::STEP;
-                let hands = thinner(crate::voicing::Thinner::Spare);
+                let hands = thinner(1, crate::voicing::Thinner::Spare);
                 crate::ease::CLEARLY_BELOW
                     .into_iter()
                     .map(|aim| eased(&hands, aim))

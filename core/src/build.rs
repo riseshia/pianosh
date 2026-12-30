@@ -2,6 +2,7 @@ fn song(name: &str, score: crate::quantize::Quantized) -> crate::session::Song {
     crate::session::Song {
         name: name.to_owned(),
         notes: score.notes,
+        easier: score.easier,
         bars: score.bars,
         seconds_per_beat: crate::quantize::interval(&score.beats),
         duration: score.beats[score.beats.len() - 1] - score.beats[0],
@@ -148,8 +149,20 @@ pub fn short_version(
         }
         paces.extend(carried.iter().map(|(position, share)| (position + p.shift, *share)));
     }
+    let easier = full.easier.as_ref().map(|versions| {
+        versions.each_ref().map(|notes| {
+            // The chord that closes a version without a join is new.
+            let closing = cut
+                .notes
+                .iter()
+                .filter(|n| cut.passages.len() == 1 && n.start >= cut.passages[0].end);
+            let carried = cut.passages.iter().flat_map(|p| p.carry(notes));
+            carried.chain(closing.copied()).collect()
+        })
+    });
     Some(crate::session::Song {
         name: format!("{}.short", full.name),
+        easier,
         notes: cut.notes,
         bars: cut.bars,
         seconds_per_beat: crate::quantize::interval(&cut.beats),
@@ -183,6 +196,7 @@ mod tests {
                 .collect();
             super::paces(&crate::quantize::Quantized {
                 notes: vec![],
+                easier: None,
                 bars,
                 meter: 4,
                 beats,

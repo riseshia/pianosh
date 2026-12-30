@@ -7,7 +7,7 @@ pub struct ChordSpan {
 }
 
 /// What the instruments play, part by part.
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
 pub struct Band {
     /// One note at a time.
     pub bass: Vec<crate::quantize::PerformedNote>,
@@ -40,9 +40,9 @@ pub struct Lead<T = f64> {
     /// Where the whole band falls silent for a moment, in seconds.
     #[serde(default)]
     pub stops: Vec<(f64, f64)>,
-    /// Songs that were heard by an earlier version do not have it.
+    /// Empty in songs that were heard by an earlier version.
     #[serde(default)]
-    pub band: Option<Band>,
+    pub band: Band,
 }
 
 impl<T> Lead<T> {
@@ -211,7 +211,7 @@ mod tests {
             backing: vec![],
             fills: vec![],
             stops: vec![],
-            band: None,
+            band: crate::lead::Band::default(),
         };
         let found = lead(doubled.into_iter().chain(song.clone()).collect()).with_steady_start();
         assert_eq!(found.beats[..5], [0.0, 0.45, 0.95, 1.45, 1.95]);
