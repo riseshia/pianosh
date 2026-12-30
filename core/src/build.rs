@@ -3,6 +3,7 @@ fn song(name: &str, score: crate::quantize::Quantized) -> crate::session::Song {
         name: name.to_owned(),
         notes: score.notes,
         easier: score.easier,
+        stops: score.stops,
         bars: score.bars,
         seconds_per_beat: crate::quantize::interval(&score.beats),
         duration: score.beats[score.beats.len() - 1] - score.beats[0],
@@ -160,9 +161,24 @@ pub fn short_version(
             carried.chain(closing.copied()).collect()
         })
     });
+    let stops = cut.passages.iter().flat_map(|p| {
+        // A version without a join closes with a chord of its own.
+        let is_open = cut.notes.iter().all(|n| n.start < p.end + p.shift);
+        let own = full.stops.iter().filter(|s| s.0 < p.end && p.start < s.1);
+        own.map(move |&(from, to)| {
+            let until = if is_open && to == i32::MAX {
+                to
+            } else {
+                to.min(p.end) + p.shift
+            };
+            (from.max(p.start) + p.shift, until)
+        })
+    });
+    let stops = stops.collect();
     Some(crate::session::Song {
         name: format!("{}.short", full.name),
         easier,
+        stops,
         notes: cut.notes,
         bars: cut.bars,
         seconds_per_beat: crate::quantize::interval(&cut.beats),
@@ -197,6 +213,7 @@ mod tests {
             super::paces(&crate::quantize::Quantized {
                 notes: vec![],
                 easier: None,
+                stops: vec![],
                 bars,
                 meter: 4,
                 beats,

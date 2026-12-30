@@ -62,7 +62,7 @@ In loud passages, long notes of the tune are played in octaves, with fewer chord
 
 Where the melody rests for two beats or more, the band often plays something that belongs to the song. There, the app also listens to the original recording and adds the notes that taking it apart has removed. The right hand plays what is found.
 
-Sometimes the whole band falls silent for a moment. The app finds these stops where the recording is suddenly at least 15 decibels quieter than the music around it. Both hands and the pedal rest there, and a low note marks where the band comes back. Without the silence, a listener does not recognise the passage even if the notes after it are right.
+Sometimes the whole band falls silent for a moment. The app finds these stops where the recording is suddenly at least 15 decibels quieter than the music around it. Both hands and the pedal rest there, and a low note marks where the band comes back. Without the silence, a listener does not recognise the passage even if the notes after it are right. The stops are kept with the song, so that arrangements made of a figure for a whole bar rest there as well, and after the end.
 
 A silence from which the band does not come back is the end. Once a recording stays 20 decibels below its usual level, nothing new is played and the last chord rings on.
 

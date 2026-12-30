@@ -909,6 +909,7 @@ pub fn compose<T: crate::lead::Loudness>(lead: &crate::lead::Lead<T>) -> Option<
     Some(crate::quantize::Quantized {
         notes: balanced(notes),
         easier: Some(easier),
+        stops: silent,
         bars,
         meter,
         beats,

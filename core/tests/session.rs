@@ -286,3 +286,33 @@ fn a_preview_shows_what_will_be_changed() {
         }
     }
 }
+
+#[test]
+fn a_figure_made_for_a_bar_is_silent_with_the_band() {
+    let mut song = recordings().remove(0).song;
+    let held = |song: &scoregen_core::session::Song| {
+        let mut session = scoregen_core::session::Session::new(song.clone(), None, HAND);
+        session.set_stage(5, None, true);
+        session.hands(None).1
+    };
+    let before = held(&song);
+    let long = before.iter().find(|n| n.duration >= 48).unwrap();
+    let (from, to) = (long.start + 12, long.start + 24);
+    song.stops = vec![(from, to)];
+    let after = held(&song);
+    assert!(after.iter().all(|n| n.start + n.duration <= from || n.start >= to));
+    let back = after.iter().find(|n| (n.start, n.pitch) == (to, long.pitch)).unwrap();
+    assert_eq!(back.start + back.duration, long.start + long.duration);
+    // After the end there is no return.
+    song.stops = vec![(from, i32::MAX)];
+    let after = held(&song);
+    dbg!(
+        long,
+        from,
+        after.contains(long),
+        after.iter().filter(|n| n.start >= from).take(4).collect::<Vec<_>>(),
+        song.tune.as_ref().map(|t| t.notes.len())
+    );
+    let tune = song.tune.map(|t| t.notes).unwrap_or_default();
+    assert!(after.contains(long) && after.iter().all(|n| n.start < from || tune.contains(n)));
+}

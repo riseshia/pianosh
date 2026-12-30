@@ -24,6 +24,9 @@ pub struct Quantized {
     /// As in `Song`.
     #[serde(skip)]
     pub easier: Option<[Vec<crate::note::Note>; 2]>,
+    /// As in `Song`.
+    #[serde(skip)]
+    pub stops: Vec<(i32, i32)>,
     pub bars: Vec<crate::note::Bar>,
     pub meter: i32,
     pub beats: Vec<f64>,
@@ -263,6 +266,7 @@ pub fn quantize(input: &Transcription) -> Option<Quantized> {
     }
     Some(Quantized {
         easier: None,
+        stops: vec![],
         notes: result.into_values().collect(),
         bars,
         meter: grid.meter,

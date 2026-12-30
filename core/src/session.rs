@@ -24,6 +24,9 @@ pub struct Song {
     /// Positions from which the song goes on at another tempo, with its share of the normal one.
     #[serde(default)]
     pub paces: Vec<(i32, f64)>,
+    /// Where the whole band is silent for a moment, from one position to another, and after its end.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stops: Vec<(i32, i32)>,
     /// Share of an eighth after which its second sixteenth is played.
     #[serde(default = "straight")]
     pub swing: f64,
@@ -34,6 +37,35 @@ fn straight() -> f64 {
 }
 
 impl Song {
+    /// Without what a figure made for a whole bar plays while the band is silent. What it held comes back with the band.
+    fn with_stops(&self, left: Vec<crate::note::Note>) -> Vec<crate::note::Note> {
+        let sung: Places = self.tune.iter().flat_map(|t| &t.notes).map(place).collect();
+        let (tune, mut played): (Vec<_>, Vec<_>) = left.into_iter().partition(|n| sung.contains(&place(n)));
+        for &(from, to) in &self.stops {
+            if to == i32::MAX {
+                // The last chord rings on.
+                played.retain(|n| n.start < from);
+                continue;
+            }
+            let returns: Vec<_> = played
+                .iter()
+                .filter(|n| n.start < to && n.start + n.duration > to)
+                .map(|n| crate::note::Note {
+                    start: to,
+                    duration: n.start + n.duration - to,
+                    ..*n
+                })
+                .collect();
+            crate::note::rest(&mut played, &[(from, to)]);
+            if played.iter().all(|n| n.start != to) {
+                played.extend(returns);
+            }
+        }
+        played.extend(tune);
+        played.sort_by_key(|n| (n.start, n.pitch));
+        played
+    }
+
     /// Every tempo of the song, with the ending measured from the one before it.
     fn tempos(&self) -> Vec<(i32, f64)> {
         let closes = self.slowing.first().map_or(i32::MAX, |s| s.0);
@@ -354,7 +386,13 @@ impl Session {
                 if stage == 0 {
                     return hands.clone();
                 }
-                crate::session::changed_alike(&full, hands, &song.bars, &places)
+                let (right, left) = crate::session::changed_alike(&full, hands, &song.bars, &places);
+                if [crate::restyle::EASED, crate::restyle::EASY].contains(&stage) {
+                    return (right, left);
+                }
+                // A stop belongs to its place and not to all bars alike.
+                let left = song.with_stops(left);
+                (right, left)
             })
             .collect();
         let signatures = crate::key::key_signatures(&[right.clone(), left.clone()].concat(), &song.bars);
@@ -675,8 +713,13 @@ impl Session {
     }
 
     fn add_proposals(&mut self, section: usize, specs: Vec<crate::propose::Spec>) {
+        let passage = &self.passages[section];
+        let written: Places = passage.right.iter().map(place).collect();
+        let is_silent = |at: i32| self.song.stops.iter().any(|&(from, to)| (from..to).contains(&at));
         for spec in specs {
-            let hands = crate::propose::realize(&spec, &self.passages[section]);
+            let (mut right, left) = crate::propose::realize(&spec, passage);
+            right.retain(|n| written.contains(&place(n)) || !is_silent(n.start));
+            let hands = (right, self.song.with_stops(left));
             let difficulty = self.section_difficulty(&hands, section);
             self.proposals[section].push(Proposal {
                 spec,
