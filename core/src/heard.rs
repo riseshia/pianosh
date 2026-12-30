@@ -344,15 +344,17 @@ impl Rests {
                     (0..=12).contains(&(top - n.pitch))
                 };
                 if is_near {
-                    let n = crate::note::Note { start: together, ..n };
+                    let n = crate::note::Note {
+                        start: together,
+                        duration: (n.start + n.duration - together).max(HALF),
+                        ..n
+                    };
                     notes.entry((together, n.pitch)).or_insert(n);
                 }
             }
         }
         let (bars, silent) = song;
         for &(from, to) in &self.spans {
-            // What was struck in an earlier bar is over.
-            let bar = bars.iter().rfind(|b| b.start <= from).map_or(0, |b| b.start);
             let end = if to == i32::MAX {
                 let own = bars.iter().map(|b| b.start + b.beats * TICKS).find(|end| *end > from);
                 let tune = line.last().map(|n| n.start + n.duration);
@@ -366,12 +368,7 @@ impl Rests {
             });
             for is_high in [false, true] {
                 let own = |k: &&(i32, i32)| (k.1 >= MIDDLE) == is_high;
-                let Some(start) = notes
-                    .range((bar, 0)..(from + 1, 0))
-                    .map(|n| n.0)
-                    .rfind(own)
-                    .map(|k| k.0)
-                else {
+                let Some(start) = notes.range(..(from + 1, 0)).map(|n| n.0).rfind(own).map(|k| k.0) else {
                     continue;
                 };
                 let next = notes
@@ -548,5 +545,40 @@ mod tests {
         assert_eq!(notes.into_keys().collect::<Vec<_>>(), [(72, 50), (96, 31)]);
         // A low tune is not the left hand's to give up.
         assert_eq!(joined([(84, 28)], 0.2), [(84, 28), (96, 52)]);
+    }
+
+    fn kept<const N: usize>(rests: &super::Rests, notes: [(i32, i32, i32); N]) -> Vec<(i32, i32, i32)> {
+        let as_note = |(start, pitch, duration)| {
+            (
+                (start, pitch),
+                crate::note::Note {
+                    duration,
+                    ..note(start, pitch)
+                },
+            )
+        };
+        let mut notes = notes.map(as_note).into();
+        rests.keep(&mut notes, &[], &Default::default(), (&bars(), &[]));
+        notes.values().map(|n| (n.start, n.pitch, n.duration)).collect()
+    }
+
+    #[test]
+    fn a_chord_rings_through_a_rest_that_begins_in_a_later_bar() {
+        let rests = super::Rests {
+            spans: vec![(120, 240)],
+            ..Default::default()
+        };
+        let notes = [(0, 64, 96), (120, 48, 24), (240, 64, 24)];
+        assert_eq!(kept(&rests, notes), [(0, 64, 240), (120, 48, 120), (240, 64, 24)]);
+    }
+
+    #[test]
+    fn a_broken_chord_that_is_struck_together_ends_as_before() {
+        let rests = super::Rests {
+            broken: Some((192, 216)),
+            ..Default::default()
+        };
+        let notes = [(192, 48, 96), (216, 55, 72)];
+        assert_eq!(kept(&rests, notes), [(216, 48, 72), (216, 55, 72)]);
     }
 }
