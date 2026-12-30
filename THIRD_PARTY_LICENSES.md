@@ -18,7 +18,7 @@ The links in the License column lead to the full texts.
 
 | Component | Purpose | License |
 |---|---|---|
-| [ONNX Runtime](https://github.com/microsoft/onnxruntime) | Runs the networks | [MIT](licenses/ONNXRuntime.txt) |
+| [ONNX Runtime](https://github.com/microsoft/onnxruntime), with its WebGPU plugin on macOS | Runs the networks | [MIT](licenses/ONNXRuntime.txt) |
 | [DirectML](https://www.nuget.org/packages/Microsoft.AI.DirectML) | Runs them on graphics cards in Windows | [Microsoft](https://www.nuget.org/packages/Microsoft.AI.DirectML/1.15.4/License), may be passed on with apps |
 | [Microsoft Visual C++ runtime](https://learn.microsoft.com/en-us/cpp/windows/redistributing-visual-cpp-files) | Needed by ONNX Runtime in Windows | Microsoft, may be passed on with apps |
 | [Tauri](https://tauri.app) and other Rust libraries | The app itself | MIT or Apache 2.0, Symphonia MPL 2.0 |

@@ -29,7 +29,7 @@ This checks the formatting, runs Clippy and the tests of `core` and `listen`, li
 cargo build --release -p pianosh
 ```
 
-To analyse audio, the app also needs the ONNX Runtime library (on Windows also `DirectML.dll`) in a `models` folder next to the executable, or in `Contents/Resources` of a macOS app. It is not in this repository. `release/package.sh` shows where it comes from. The app downloads the weights of the models itself, see [Design](design.md#models).
+To analyse audio, the app also needs the ONNX Runtime library (on Windows also `DirectML.dll`, on macOS also `libonnxruntime_providers_webgpu.dylib`) in a `models` folder next to the executable, or in `Contents/Resources` of a macOS app. It is not in this repository. `release/package.sh` shows where it comes from. The app downloads the weights of the models itself, see [Design](design.md#models).
 
 Only Windows has been tested. The app compiles for macOS but has not been seen to run there, and the paths for Linux are untested.
 

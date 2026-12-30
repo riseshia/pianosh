@@ -57,6 +57,14 @@ case $platform in
     tar -xzf "$work/onnxruntime.tgz" -C "$work"
     cp -L "$work/$name/lib/libonnxruntime.dylib" "$ship/models"
     cp "$work/$name/ThirdPartyNotices.txt" "$ship/licenses/ONNXRuntime-ThirdPartyNotices.txt"
+    # Python calls this a wheel. It is a zip file.
+    fetch https://files.pythonhosted.org/packages/b7/36/87398c782af00f7f49efbff0b2e17f650b22788939e9b440a3e576ff73db/onnxruntime_ep_webgpu-0.6.0-py3-none-macosx_14_0_universal2.whl \
+      a4cb7f57f74dcebf6b420413dbc6c7624fa8153ff546dbff2a21109935274cc5 "$work/webgpu.zip"
+    mkdir "$work/webgpu"
+    tar -xf "$work/webgpu.zip" -C "$work/webgpu"
+    cp "$work/webgpu/onnxruntime_ep_webgpu/libonnxruntime_providers_webgpu.dylib" "$ship/models"
+    cp "$work/webgpu/onnxruntime_ep_webgpu-0.6.0.dist-info/licenses/ThirdPartyNotices.txt" \
+      "$ship/licenses/ONNXRuntime-WebGPU-ThirdPartyNotices.txt"
     ;;
   *)
     echo "Unknown platform: $platform" >&2
@@ -79,7 +87,8 @@ case $platform in
     codesign --verify --deep --strict --verbose=2 "$app"
     ditto -c -k --sequesterRsrc --keepParent "$app" "$file"
     resources=pianosh.app/Contents/Resources
-    expected=(pianosh.app/Contents/MacOS/pianosh "$resources/models/libonnxruntime.dylib")
+    expected=(pianosh.app/Contents/MacOS/pianosh "$resources"/models/libonnxruntime{,_providers_webgpu}.dylib
+      "$resources/licenses/ONNXRuntime-WebGPU-ThirdPartyNotices.txt")
     ;;
 esac
 
