@@ -1,5 +1,5 @@
 [tools]
-rust = { version = "1.99.0", components = "clippy,rustfmt" }
+rust = { version = "1.101.0", components = "clippy,rustfmt" }
 # Checks the workflows. It was called jactionlint before version 3. The short name is unknown to older versions of mise.
 "github:jdx/arbitre" = "3.2.0"
 # arbitre uses it for the scripts in workflows.
