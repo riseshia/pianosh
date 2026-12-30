@@ -210,6 +210,27 @@ fn as_heard_best(
     notes
 }
 
+/// Leaves out a fill from which the right hand does not reach the top of what it plays next.
+fn leave_in_time(notes: &mut Notes, fills: &[crate::note::Note], seconds: f64) {
+    for (start, group) in crate::note::group_by_start(fills) {
+        let top = |start: i32| {
+            notes
+                .range((start, MIDDLE)..=(start, i32::MAX))
+                .next_back()
+                .map(|n| n.0.1)
+        };
+        let next = notes.range((start + 1, 0)..).map(|n| n.0).find(|k| k.1 >= MIDDLE);
+        let is_late = next.is_some_and(|&(next, _)| {
+            let time = f64::from(next - start) * seconds / f64::from(TICKS);
+            let leap = top(start).zip(top(next)).map_or(0, |(a, b)| (a - b).abs());
+            f64::from(leap) > crate::playability::furthest(time)
+        });
+        if is_late {
+            notes.retain(|k, _| k.0 != start || group.iter().all(|n| n.pitch != k.1));
+        }
+    }
+}
+
 fn groove(bars: &[crate::note::Bar], onsets: &[f64]) -> Vec<i32> {
     let mut counts = std::collections::BTreeMap::new();
     for bar in bars {
@@ -860,6 +881,7 @@ pub fn compose<T: crate::lead::Loudness>(lead: &crate::lead::Lead<T>) -> Option<
             notes.entry((n.start, n.pitch)).or_insert(n);
         }
     }
+    leave_in_time(&mut notes, &between, tempo);
     let silent: Vec<_> = stops
         .iter()
         .map(|&(a, b, _)| (a, b))
@@ -1139,6 +1161,20 @@ mod tests {
         let notes = super::accompany(BAR, &tune, &[], 0, &[(0, 96, &chord)], &style);
         let has = |pitch: i32| notes.iter().any(|n| (n.start, n.pitch) == (48, pitch));
         assert!(has(57) && has(81) && !has(69), "{notes:?}");
+    }
+
+    #[test]
+    fn a_fill_leaves_time_to_reach_the_tune() {
+        let at = |start, pitch| crate::note::Note { pitch, ..sung(start) };
+        let left = |fills: &[crate::note::Note]| -> Vec<(i32, i32)> {
+            let all = [fills, &[at(96, 85), at(96, 76)]].concat();
+            let mut notes = all.into_iter().map(|n| ((n.start, n.pitch), n)).collect();
+            super::leave_in_time(&mut notes, fills, 0.3);
+            notes.into_keys().filter(|k| k.0 < 96).collect()
+        };
+        assert_eq!(left(&[at(72, 61), at(90, 61)]), [(72, 61)]);
+        // The top is near.
+        assert_eq!(left(&[at(90, 61), at(90, 78)]), [(90, 61), (90, 78)]);
     }
 
     #[test]

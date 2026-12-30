@@ -21,6 +21,11 @@ pub struct Issue {
     pub kind: crate::playability::Kind,
 }
 
+/// Semitones that a hand can go to land in time.
+pub fn furthest(seconds: f64) -> f64 {
+    LEAP_BASE + LEAP_PER_SECOND * seconds
+}
+
 pub fn find_issues(
     right: &[crate::note::Note],
     left: &[crate::note::Note],
@@ -52,7 +57,7 @@ pub fn find_issues(
             }
             if let Some((at, before_low, before_high)) = previous {
                 let travel = (low - before_low).abs().min((high - before_high).abs());
-                let reach = LEAP_BASE + LEAP_PER_SECOND * f64::from(start - at) * seconds_per_tick;
+                let reach = crate::playability::furthest(f64::from(start - at) * seconds_per_tick);
                 if f64::from(travel) > reach {
                     found(*start, crate::playability::Kind::Leap);
                 }
