@@ -84,9 +84,9 @@ pub struct Model {
 /// What an analysis would run on.
 #[derive(serde::Serialize)]
 pub struct Device {
-    /// The graphics card, if one would be used.
+    /// The name of the graphics card, if one would be used and it is known.
     card: Option<String>,
-    /// Why none would be used.
+    /// Why no graphics card would be used, if so.
     reason: Option<scoregen_core::message::Message>,
     /// Whether the last analysis had to do with the processor what it wanted to do with a graphics card.
     fell_back: bool,
@@ -234,7 +234,7 @@ impl Library {
     pub fn device(&self) -> Device {
         let fell_back = std::fs::read_to_string(self.folder.join(FELL_BACK)).is_ok_and(|text| text == "true");
         let (card, reason) = match self.listener.card() {
-            Ok(card) => (Some(card), None),
+            Ok(card) => (card, None),
             Err(reason) => (None, Some(reason)),
         };
         Device {

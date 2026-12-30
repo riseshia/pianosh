@@ -3,17 +3,14 @@
 /// Whether the encoder of songs, by far the largest network, can run on a graphics card of this system.
 const HAS_WAY: bool = cfg!(any(windows, target_os = "macos"));
 
-/// The name of the graphics card that an analysis would use now, or why there is none.
-pub fn card(models: &crate::model::Models) -> Result<String, scoregen_core::message::Message> {
+/// The name of the graphics card that an analysis would use now, if the system tells it, or why no card would be used.
+pub fn card(models: &crate::model::Models) -> Result<Option<String>, scoregen_core::message::Message> {
     if !HAS_WAY {
         return Err("device.no-way".into());
     }
     // ONNX Runtime itself is asked first, since only it knows whether it can use a card.
-    models
-        .reach_card()
-        .ok()
-        .and_then(|()| name())
-        .ok_or_else(|| "device.no-card".into())
+    models.reach_card().map_err(|_| "device.no-card")?;
+    Ok(name())
 }
 
 /// The driver's name for the adapter that DirectML takes when it is asked for high performance.
@@ -60,14 +57,16 @@ fn name() -> Option<String> {
                 .ok()?;
             Some(value)
         };
-        let adapter = (0..adapters.GetAdapterCount())
-            .filter_map(|i| adapters.GetAdapter::<DXCore::IDXCoreAdapter>(i).ok())
-            .find(|a| {
-                property(a, DXCore::IsHardware).is_some_and(|v| v[0] != 0)
-                    && a.IsAttributeSupported(&DXCore::DXCORE_ADAPTER_ATTRIBUTE_D3D12_GRAPHICS)
-            })?;
-        let name = property(&adapter, DXCore::DriverDescription)?;
-        Some(String::from_utf8_lossy(&name).trim_end_matches('\0').to_string())
+        for i in 0..adapters.GetAdapterCount() {
+            // One that cannot be asked may be the one that is used, so the next must not be named in its place.
+            let adapter: DXCore::IDXCoreAdapter = adapters.GetAdapter(i).ok()?;
+            let is_hardware = property(&adapter, DXCore::IsHardware)?.first() == Some(&1);
+            if is_hardware && adapter.IsAttributeSupported(&DXCore::DXCORE_ADAPTER_ATTRIBUTE_D3D12_GRAPHICS) {
+                let name = property(&adapter, DXCore::DriverDescription)?;
+                return Some(String::from_utf8_lossy(&name).trim_end_matches('\0').to_string());
+            }
+        }
+        None
     }
 }
 

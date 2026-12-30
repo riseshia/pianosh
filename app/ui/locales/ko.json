@@ -99,6 +99,7 @@
   "device.looking": "확인하는 중…",
   "device.card": "그래픽 카드: {name}",
   "device.processor": "프로세서",
+  "device.unnamed-card": "그래픽 카드",
   "device.no-card": "쓸 수 있는 그래픽 카드가 없어요. 곡마다 시간이 오래 걸릴 수 있어요.",
   "device.no-way": "이 운영 체제에서는 아직 그래픽 카드를 쓰지 못해요. 곡마다 시간이 오래 걸릴 수 있어요.",
   "device.fell-back": "지난 분석에서는 그래픽 카드로 하지 못한 부분이 있어서 프로세서로 했어요.",

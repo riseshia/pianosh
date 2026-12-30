@@ -11,7 +11,7 @@ invoke('hand').then(({ span }) => { $('span').value = span }).catch(complain)
 $('span').onchange = () => { complain(); invoke('set_hand', { size: { span: $('span').valueAsNumber || 0 } }).catch(complain) }
 
 invoke('device').then(({ card, reason, fell_back }) => {
-  $('device').textContent = card ? t('device.card', { name: card }) : t('device.processor')
+  $('device').textContent = reason ? t('device.processor') : card ? t('device.card', { name: card }) : t('device.unnamed-card')
   say('reason', reason ? told(reason) : fell_back ? t('device.fell-back') : '')
 }).catch(complain)
 

@@ -118,7 +118,7 @@ impl Listener {
     }
 
     /// The name of the graphics card that an analysis would use now, or why there is none.
-    pub fn card(&self) -> Result<String, scoregen_core::message::Message> {
+    pub fn card(&self) -> Result<Option<String>, scoregen_core::message::Message> {
         scoregen_listen::device::card(self.opened()?)
     }
 
