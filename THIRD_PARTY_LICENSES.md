@@ -1,6 +1,6 @@
 # Third-party licenses
 
-The full texts are in [licenses](licenses).
+The links in the License column lead to the full texts.
 
 ## In this repository
 
@@ -19,7 +19,8 @@ The full texts are in [licenses](licenses).
 | [Beat This!](https://github.com/CPJKU/beat_this) | Hears the beats of a piano | [MIT](licenses/BeatThis.txt) |
 | [HTDemucs](https://github.com/facebookresearch/demucs) | Tells the instruments apart | [MIT](licenses/Demucs.txt) |
 | [ONNX Runtime](https://github.com/microsoft/onnxruntime) | Runs the networks | [MIT](licenses/ONNXRuntime.txt) |
-| [DirectML](https://www.nuget.org/packages/Microsoft.AI.DirectML) | Runs them on graphics cards in Windows | Microsoft, may be passed on with apps |
+| [DirectML](https://www.nuget.org/packages/Microsoft.AI.DirectML) | Runs them on graphics cards in Windows | [Microsoft](https://www.nuget.org/packages/Microsoft.AI.DirectML/1.15.4/License), may be passed on with apps |
+| [Microsoft Visual C++ runtime](https://learn.microsoft.com/en-us/cpp/windows/redistributing-visual-cpp-files) | Needed by ONNX Runtime in Windows | Microsoft, may be passed on with apps |
 | [Tauri](https://tauri.app) and other Rust libraries | The app itself | MIT or Apache 2.0, Symphonia MPL 2.0 |
 
 ## Downloaded at run time
