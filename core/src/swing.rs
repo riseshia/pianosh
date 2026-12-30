@@ -5,6 +5,9 @@ pub const STRAIGHT: f64 = 0.5;
 /// Halfway from there to the two to one of a triplet, less is a matter of touch.
 const LEAST: f64 = 0.58;
 const MOST: f64 = 0.75;
+/// In seconds. Musicians hardly ever play the short note of a pair faster (Friberg and Sundstrom, 2002), however fast
+/// the song is. What seems to be shorter is an eighth that was found late.
+const SHORTEST: f64 = 0.1;
 /// Fewer strokes between the eighths, or fewer of them in one place, prove nothing.
 const ENOUGH: usize = 24;
 const AGREEING: f64 = 0.7;
@@ -54,7 +57,12 @@ pub fn swing(beats: &[f64], strokes: &[f64]) -> f64 {
         return STRAIGHT;
     }
     let found = middle(together);
-    if found < LEAST { STRAIGHT } else { found.min(MOST) }
+    let short = (1.0 - found) * crate::quantize::interval(beats) / 2.0;
+    if found < LEAST || short < SHORTEST {
+        STRAIGHT
+    } else {
+        found.min(MOST)
+    }
 }
 
 /// Position in the beat's own ticks at which a written position is played.
@@ -90,6 +98,15 @@ mod tests {
         for other in [vec![], beats.clone(), triplets] {
             assert!((super::swing(&beats, &other) - super::STRAIGHT).abs() < 1e-9);
         }
+    }
+
+    #[test]
+    fn a_fast_song_with_a_late_bass_is_straight() {
+        let beats: Vec<f64> = (0..200).map(|i| f64::from(i) * 0.31).collect();
+        // Eighths that are found up to 50 ms late.
+        let late = |i: i32| f64::from(i) * 0.155 + 0.01 * f64::from(i * 7 % 6) - if i % 3 == 0 { 0.04 } else { 0.0 };
+        let strokes: Vec<f64> = (1..390).map(late).collect();
+        assert!((super::swing(&beats, &strokes) - super::STRAIGHT).abs() < 1e-9);
     }
 
     #[test]
