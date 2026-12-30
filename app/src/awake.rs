@@ -9,6 +9,8 @@ pub struct Awake {
 
 impl Awake {
     pub fn begin() -> Self {
+        #[cfg(windows)]
+        full_speed(true);
         Self {
             #[cfg(target_os = "macos")]
             activity: objc2_foundation::NSProcessInfo::processInfo().beginActivityWithOptions_reason(
@@ -25,4 +27,38 @@ impl Drop for Awake {
         // SAFETY: This is what the beginning of the activity returned.
         unsafe { objc2_foundation::NSProcessInfo::processInfo().endActivity(&self.activity) }
     }
+}
+
+#[cfg(windows)]
+impl Drop for Awake {
+    fn drop(&mut self) {
+        full_speed(false);
+    }
+}
+
+/// Windows may put an app whose window is not in focus on the efficient cores alone, unless the app refuses. Without
+/// `wanted` Windows decides again.
+#[cfg(windows)]
+fn full_speed(wanted: bool) {
+    use windows::Win32::System::Threading;
+
+    let state = Threading::PROCESS_POWER_THROTTLING_STATE {
+        Version: Threading::PROCESS_POWER_THROTTLING_CURRENT_VERSION,
+        ControlMask: if wanted {
+            Threading::PROCESS_POWER_THROTTLING_EXECUTION_SPEED
+        } else {
+            0
+        },
+        StateMask: 0,
+    };
+    // SAFETY: The pointer and the size are those of `state`, which outlives the call.
+    // Windows 10 before 1709 does not know this, and the analysis is only slower without it.
+    let _ = unsafe {
+        Threading::SetProcessInformation(
+            Threading::GetCurrentProcess(),
+            Threading::ProcessPowerThrottling,
+            (&raw const state).cast(),
+            size_of_val(&state) as u32,
+        )
+    };
 }
