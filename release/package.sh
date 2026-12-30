@@ -5,9 +5,6 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-# Address of the folder with the files in models.sha256. Nobody has decided yet where they are published.
-models=
-
 platform=$1
 version=$(release/version.sh)
 work=target/package
@@ -25,7 +22,7 @@ fetch() {
 }
 
 ship=$work/pianosh-$version
-mkdir -p "$ship/models/song"
+mkdir -p "$ship/models"
 cp -R LICENSE THIRD_PARTY_LICENSES.md licenses "$ship"
 
 onnxruntime=https://github.com/microsoft/onnxruntime/releases/download
@@ -71,14 +68,6 @@ case $platform in
     ;;
 esac
 
-if [ -z "$models" ]; then
-  echo "::error::The converted models have no public source yet, and the app cannot analyse anything without them. Once it is decided where they are published, set 'models' in release/package.sh." >&2
-  exit 1
-fi
-while read -r sum name; do
-  fetch "$models/${name##*/}" "$sum" "$ship/models/$name"
-done < release/models.sha256
-
 # The app finds these files as its resources, which are beside the executable on Windows.
 bundle() {
   cargo tauri bundle --bundles "$1" --config "{\"bundle\":{\"resources\":{\"../$ship/\":\"\"}}}"
@@ -93,7 +82,6 @@ case $platform in
   macos-*)
     bundle app
     app=target/release/bundle/macos/pianosh.app
-    (cd "$app/Contents/Resources/models" && checked) < release/models.sha256
     test -f "$app/Contents/Resources/models/libonnxruntime.dylib"
     codesign --verify --deep --strict --verbose=2 "$app"
     ditto -c -k --sequesterRsrc --keepParent "$app" "$file.zip"
