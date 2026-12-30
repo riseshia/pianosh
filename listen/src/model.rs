@@ -59,7 +59,8 @@ enum Operations {
 }
 
 pub struct Network<'a> {
-    session: ort::session::Session,
+    /// None only after a failure on the card that the processor could not make up for.
+    session: Option<ort::session::Session>,
     models: &'a Models,
     /// What the processor can run when the card fails.
     spare: Option<&'static [u8]>,
@@ -152,7 +153,7 @@ impl Models {
             None => on_processor()?,
         };
         Ok(Network {
-            session,
+            session: Some(session),
             models: self,
             spare: Some(graph),
             device,
@@ -165,7 +166,7 @@ impl Models {
             return Err("error.no-card".into());
         }
         Ok(Network {
-            session: self.on_graphics_card(graph(name), Operations::Single)?,
+            session: Some(self.on_graphics_card(graph(name), Operations::Single)?),
             models: self,
             spare: None,
             device: Device::Graphics,
@@ -249,7 +250,9 @@ impl Network<'_> {
         };
         // The card may have run out of memory.
         self.models.task.or_on_processor(result, || {
-            self.session = self.models.on_processor(spare)?;
+            // Both at once may be more than the memory holds.
+            self.session = None;
+            self.session = Some(self.models.on_processor(spare)?);
             self.device = Device::Processor;
             self.attempt(inputs)
         })
@@ -260,8 +263,8 @@ impl Network<'_> {
         inputs: [&ort::value::DynValue; N],
     ) -> Result<Vec<ort::value::DynValue>, scoregen_core::message::Message> {
         let options = self.models.task.options()?;
-        let outputs = self
-            .session
+        let session = self.session.as_mut().ok_or("error.no-answer")?;
+        let outputs = session
             .run_with_options(inputs.map(ort::session::SessionInputValue::from), &*options)
             .map_err(words)?;
         let outputs: Vec<_> = outputs.into_iter().map(|(_, value)| value).collect();
