@@ -175,7 +175,10 @@ impl<'a> Short<'a> {
                 .iter()
                 .all(|n| n.start == bar.start && n.start + n.duration >= end(&bar));
         let moves = last.iter().any(|n| 2 * (n.start - bar.start) >= bar.beats * TICKS);
-        let bass = held.iter().map(|n| n.pitch).min().unwrap_or_default() % 12;
+        // It may have been struck before the last note of the tune.
+        let sounds = |n: &&scoregen_core::note::Note| n.velocity != 96 && n.start + n.duration > bar.start;
+        let bass = self.song.notes.iter().filter(sounds).map(|n| n.pitch).min();
+        let bass = bass.map(|p| p % 12);
         let own = self.lead.chords.last().map(|c| c.bass % 12);
         // The tonics of the major key and of its relative minor.
         let key = *scoregen_core::key::key_signatures(&self.song.notes, &self.song.bars).last()?;
@@ -194,7 +197,7 @@ impl<'a> Short<'a> {
             .any(|n| n.start + n.duration > self.song.bars[self.song.bars.len() - 1].start);
         let what = if !rings || self.is_closed && (!is_held || moves) {
             "does not come to rest at the end"
-        } else if own != Some(bass) && !home.contains(&bass) {
+        } else if bass.is_some_and(|b| own != Some(b) && !home.contains(&b)) {
             "ends away from home"
         } else if before
             .is_some_and(|b| loudest(&mut last.iter()).is_some_and(|l| f64::from(l) > LOUDER * f64::from(b)))

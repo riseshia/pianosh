@@ -623,6 +623,33 @@ fn a_sung_note_that_is_held_over_a_jump_is_kept() {
 }
 
 #[test]
+fn a_last_chord_is_played_though_its_strokes_were_not_heard() {
+    let mut lead = repeating_song();
+    let bar = 4.0 * BEAT;
+    let heard = |beat: usize, pitch: i32| scoregen_core::quantize::PerformedNote {
+        onset: beat as f64 * BEAT,
+        offset: (beat as f64 + 0.9) * BEAT,
+        pitch,
+        velocity: 80,
+    };
+    // The dominant for two bars, and then only the label of the tonic.
+    let dominant = lead.chords[3].clone();
+    for c in &mut lead.chords[85..87] {
+        c.tones.clone_from(&dominant.tones);
+        c.bass = dominant.bass;
+    }
+    lead.instrumental.retain(|n| n.0 < 87.0 * bar - 0.1);
+    lead.band.bass = (0..87 * 4).map(|beat| heard(beat, 31)).collect();
+    let (lead, song) = converted(lead);
+    let short = short::Short::new(&lead, &song).expect("a short version");
+    let found = short.faults();
+    assert!(found.iter().all(|f| f.what != "ends away from home"), "{found:?}");
+    let last = accompaniment(&song, 87..88);
+    assert_eq!(last.iter().map(|n| n.pitch % 12).min(), Some(0), "{last:?}");
+    assert!(last.iter().all(|n| n.start == 87 * 96), "{last:?}");
+}
+
+#[test]
 fn a_section_may_be_a_verse_or_a_chorus_by_another_name() {
     let (lead, song) = converted(repeating_song());
     let bars = kept_bars(&lead, &song);
@@ -1333,6 +1360,15 @@ mod the_judge {
         let end = away.song.notes.iter_mut().filter(|n| n.start >= last);
         end.for_each(|n| n.pitch += 1);
         finds(&away, "ends away from home");
+        // Under the last note of the tune, only a chord from before rings on.
+        let mut tied = short();
+        tied.song.notes.retain(|n| n.start < last || n.velocity == 96);
+        let low = |n: &&mut scoregen_core::note::Note| n.velocity != 96 && n.start >= last - 96;
+        for n in tied.song.notes.iter_mut().filter(low) {
+            n.duration = last + 96 - n.start;
+            n.pitch = 54;
+        }
+        finds(&tied, "ends away from home");
         let mut loud = short();
         let end = loud
             .song

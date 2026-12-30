@@ -276,23 +276,26 @@ pub fn rests(
     // Where the band comes back.
     low.extend(silent.iter().map(|s| s.1).filter(|to| *to != i32::MAX));
     let high: std::collections::BTreeSet<i32> = onsets(true).collect();
-    let Some(&last) = low.iter().chain(&high).max() else {
+    let Some(&heard) = low.iter().chain(&high).max() else {
         return Rests::default();
     };
-    // The tune is heard by itself, and hardly ends on nothing.
-    let last = line.last().map_or(last, |n| last.max(n.start));
     // An instrument that goes along with the tune does not carry the rhythm.
     let mut struck = low.clone();
     struck.extend(high.iter().filter(|at| line.iter().all(|n| n.start != **at)));
-    struck.insert(last);
+    struck.insert(heard);
+    // A new chord is a stroke even if none was heard, until the sound has died away.
+    let over = silent.iter().find(|s| s.1 == i32::MAX).map_or(i32::MAX, |s| s.0);
     let changes = spans
         .windows(2)
         .filter(|w| (&w[0].2.tones, w[0].2.bass) != (&w[1].2.tones, w[1].2.bass));
-    struck.extend(changes.map(|w| w[1].0).filter(|at| *at < last));
+    struck.extend(changes.map(|w| w[1].0).filter(|at| *at < over));
+    // The tune is heard by itself, and hardly ends on nothing.
+    struck.extend(line.last().map(|n| n.start));
+    let last = struck.last().copied().unwrap_or(heard);
     let struck: Vec<i32> = struck.into_iter().collect();
     let is_rest = |w: &&[i32]| {
         let bar = bars.iter().rfind(|b| b.start <= w[0]);
-        bar.is_some_and(|b| w[1] - w[0] >= b.beats * TICKS)
+        w[0] >= heard || bar.is_some_and(|b| w[1] - w[0] >= b.beats * TICKS)
     };
     let mut rests: Vec<(i32, i32)> = struck.windows(2).filter(is_rest).map(|w| (w[0], w[1])).collect();
     rests.push((last, i32::MAX));
