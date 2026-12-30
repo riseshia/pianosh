@@ -6,6 +6,9 @@ pub struct Models {
     environment: ort::environment::Environment,
     weights: String,
     graphics: bool,
+    /// Where ONNX Runtime keeps the device of the plugin for Metal.
+    #[cfg(target_os = "macos")]
+    metal: Option<usize>,
     task: std::sync::Arc<crate::task::Task>,
 }
 
@@ -72,6 +75,17 @@ pub(crate) fn words(error: impl std::fmt::Display) -> scoregen_core::message::Me
     scoregen_core::message::Message::with("error.use-model", error)
 }
 
+/// The plugin has to lie beside the library.
+#[cfg(target_os = "macos")]
+fn metal(environment: &ort::environment::Environment, library: &std::path::Path) -> Option<usize> {
+    let devices = || environment.devices().map(|d| ort::AsPointer::ptr(&d).addr());
+    // ONNX Runtime has an older provider of the same name, which makes mistakes.
+    let others: Vec<_> = devices().collect();
+    let plugin = std::path::absolute(library.with_file_name("libonnxruntime_providers_webgpu.dylib")).ok()?;
+    environment.register_ep_library("webgpu", plugin).ok()?;
+    devices().find(|d| !others.contains(d))
+}
+
 impl Models {
     /// There can be one in a process. Without `graphics` everything runs on the processor.
     pub fn new(
@@ -84,11 +98,16 @@ impl Models {
             .with_telemetry(false)
             .build()
             .map_err(words)?;
+        #[cfg(target_os = "macos")]
+        let metal = graphics.then(|| metal(&environment, library)).flatten();
+        #[cfg(target_os = "macos")]
+        let graphics = metal.is_some();
         Ok(Self {
             environment,
             weights: weights.to_str().ok_or_else(|| words(weights.display()))?.to_string(),
-            // Core ML cannot load most of the networks, and what it makes of the others is not a number.
-            graphics: graphics && !cfg!(target_os = "macos"),
+            graphics,
+            #[cfg(target_os = "macos")]
+            metal,
             task: std::sync::Arc::default(),
         })
     }
@@ -173,7 +192,7 @@ impl Models {
         let provider = ort::ep::DirectML::default()
             .with_performance_preference(ort::ep::directml::PerformancePreference::HighPerformance)
             .build();
-        #[cfg(not(windows))]
+        #[cfg(not(any(windows, target_os = "macos")))]
         let provider = ort::ep::CUDA::default().build();
         // DirectML works only without these two.
         let builder = self.builder()?.with_memory_pattern(false).map_err(words)?;
@@ -182,9 +201,15 @@ impl Models {
         let builder = builder
             .with_config_entry("ep.dml.disable_graph_fusion", single)
             .map_err(words)?;
-        builder
-            .with_execution_providers([provider.error_on_failure()])
-            .map_err(words)
+        #[cfg(not(target_os = "macos"))]
+        let builder = builder.with_execution_providers([provider.error_on_failure()]);
+        #[cfg(target_os = "macos")]
+        let builder = {
+            let mut devices = self.environment.devices();
+            let metal = devices.find(|d| Some(ort::AsPointer::ptr(d).addr()) == self.metal);
+            builder.with_devices([metal.ok_or("error.no-card")?], None)
+        };
+        builder.map_err(words)
     }
 }
 

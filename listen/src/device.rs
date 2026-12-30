@@ -1,7 +1,7 @@
 //! What an analysis runs on.
 
 /// Whether the encoder of songs, by far the largest network, can run on a graphics card of this system.
-const HAS_WAY: bool = cfg!(windows);
+const HAS_WAY: bool = cfg!(any(windows, target_os = "macos"));
 
 /// The name of the graphics card that an analysis would use now, or why there is none.
 pub fn card(models: &crate::model::Models) -> Result<String, scoregen_core::message::Message> {
@@ -71,7 +71,15 @@ fn name() -> Option<String> {
     }
 }
 
-#[cfg(not(windows))]
+/// The WebGPU plugin takes the default device, and Macs with Apple silicon have no other.
+#[cfg(target_os = "macos")]
+fn name() -> Option<String> {
+    use objc2_metal::MTLDevice;
+
+    Some(objc2_metal::MTLCreateSystemDefaultDevice()?.name().to_string())
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 fn name() -> Option<String> {
     None
 }

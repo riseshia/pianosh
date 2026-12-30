@@ -398,10 +398,15 @@ pub fn listen(
     for sample in &mut sound.channels[0] {
         *sample *= volume;
     }
-    // A card may lack the memory for this, or not know how to do a part of it.
-    let song = write_down(models, &sound, true, &mut report);
-    let again = || write_down(models, &sound, false, &mut report);
-    let song = models.task().or_on_processor(song, again)?;
+    // The graphs for cards are not exact enough on Metal, which runs the others.
+    let song = if cfg!(target_os = "macos") {
+        write_down(models, &sound, false, &mut report)?
+    } else {
+        // A card may lack the memory for this, or not know how to do a part of it.
+        let song = write_down(models, &sound, true, &mut report);
+        let again = || write_down(models, &sound, false, &mut report);
+        models.task().or_on_processor(song, again)?
+    };
     Ok(sheet(&song, sound.seconds()))
 }
 
@@ -424,7 +429,13 @@ fn encode(
         let mut network = if on_card {
             models.only_on_card(&format!("song_encoder_card_{part}"))?
         } else {
-            models.open(&format!("song_encoder_{part}"), crate::model::Device::Processor)?
+            // Elsewhere the card has just failed.
+            let device = if cfg!(target_os = "macos") {
+                crate::model::Device::Graphics
+            } else {
+                crate::model::Device::Processor
+            };
+            models.open(&format!("song_encoder_{part}"), device)?
         };
         for state in &mut states {
             *state = match state.as_slice() {

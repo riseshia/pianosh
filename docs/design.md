@@ -54,7 +54,7 @@ The accompaniment follows the balance of the recording. The app measures how lou
 
 **Analysis results are cached.** Inference takes minutes and arranging takes about a second. The results are stored with the song, so it can be arranged again without repeating the inference.
 
-Inference uses the GPU (DirectML on Windows, CUDA on Linux) and falls back to the CPU. On macOS it uses the CPU.
+Inference uses the GPU (DirectML on Windows, Metal through ONNX Runtime's WebGPU plugin on macOS, CUDA on Linux) and falls back to the CPU. On macOS the decoder of the song model always runs on the CPU, which is faster for its many small steps.
 
 ### Models
 
@@ -64,7 +64,7 @@ A network consists of a graph, which says what to calculate, and of weights, whi
 
 **A graph contains nothing learned.** Besides references, only numbers that belong to a formula are left in it, such as the square root of two. Where a network uses weights in another form than they are published in, for example turned or in full precision, the graph does that step. ONNX Runtime takes it once, when it loads the graph. The same goes for tables of positions.
 
-The graphs were made outside this repository: the networks were exported from PyTorch (opset 17), with changes for what DirectML cannot do or does wrong. A script then compared each value in the export with the published files, by its SHA-256. It replaced what it found with a reference and tables with their formula, and stopped at any other number. The results were compared with those of the export on real recordings.
+The graphs were made outside this repository: the networks were exported from PyTorch (opset 17), with changes for what DirectML cannot do or does wrong. An operation may have at most 10 inputs and outputs together on Metal, so the graphs `song_encoder_0` to `song_encoder_5` split into ten in two steps. A script then compared each value in the export with the published files, by its SHA-256. It replaced what it found with a reference and tables with their formula, and stopped at any other number. The results were compared with those of the export on real recordings.
 
 If an author publishes a new file, its graph has to be made again, and `app/src/weights.rs` needs the new address, size and SHA-256.
 
