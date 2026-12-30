@@ -107,6 +107,56 @@ pub fn onsets(samples: &[f32]) -> Vec<f64> {
     found
 }
 
+/// Frequencies in which a drum is louder than the others.
+pub const KICK: std::ops::Range<f32> = 35.0..110.0;
+pub const SNARE: std::ops::Range<f32> = 2000.0..6000.0;
+
+/// Where drums are struck, by how suddenly it gets louder in these frequencies.
+pub fn strokes(samples: &[f32], range: std::ops::Range<f32>) -> Vec<f64> {
+    /// In decibels.
+    const LEAST: f32 = 8.0;
+    const FFT: usize = 1024;
+    const HOP: usize = 128;
+    /// Frames over which it gets louder.
+    const RISE: usize = 4;
+    /// Frames between two strokes, a little less than a tenth of a second.
+    const APART: usize = 16;
+    /// Decibels below the usual stroke. Less is what another part has left behind.
+    const FAINT: f32 = 14.0;
+    let bin = |hertz: f32| (hertz * FFT as f32 / RATE as f32).round() as usize;
+    let bins = bin(range.start)..bin(range.end) + 1;
+    let mut levels: Vec<f32> = vec![];
+    let window = crate::spectrum::hann(FFT);
+    crate::spectrum::transform(samples, &window, HOP, crate::spectrum::Edge::Silent, |_, spectrum| {
+        let power: f32 = spectrum[bins.clone()].iter().map(|c| c.norm_sqr()).sum();
+        levels.push(10.0 * power.max(1e-6).log10());
+    });
+    let mut ordered = levels.clone();
+    ordered.sort_by(f32::total_cmp);
+    let usual = ordered[ordered.len() * 95 / 100];
+    let rises: Vec<f32> = (0..levels.len())
+        .map(|i| levels[i] - levels[i.saturating_sub(RISE)])
+        .collect();
+    let mut found: Vec<usize> = vec![];
+    for i in 1..rises.len().saturating_sub(1) {
+        let is_peak = rises[i] >= LEAST && rises[i] >= rises[i - 1] && rises[i] > rises[i + 1];
+        let loudest = levels[i..].iter().take(RISE).copied().fold(f32::MIN, f32::max);
+        if !is_peak || loudest < usual - FAINT {
+            continue;
+        }
+        match found.last_mut() {
+            Some(last) if i - *last < APART => {
+                if rises[i] > rises[*last] {
+                    *last = i;
+                }
+            }
+            _ => found.push(i),
+        }
+    }
+    let time = |i: usize| (i.saturating_sub(RISE / 2) * HOP) as f64 / f64::from(RATE);
+    found.into_iter().map(time).collect()
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -141,5 +191,26 @@ mod tests {
             assert!((f - expected).abs() < 0.05, "{found:?}");
         }
         assert!(super::onsets(&[0.0; 30000]).is_empty());
+    }
+
+    #[test]
+    fn a_kick_is_not_a_snare() {
+        let mut samples = vec![0.0_f32; 3 * super::RATE as usize];
+        for (start, hertz) in [(0.5, 60.0), (1.0, 3000.0), (1.5, 60.0), (2.0, 3000.0)] {
+            let first = (start * f64::from(super::RATE)) as usize;
+            for i in 0..4000 {
+                let phase = i as f32 * hertz * std::f32::consts::TAU / super::RATE as f32;
+                samples[first + i] += (-(i as f32) / 900.0).exp() * phase.sin();
+            }
+        }
+        for (range, expected) in [(super::KICK, [0.5, 1.5]), (super::SNARE, [1.0, 2.0])] {
+            let found = super::strokes(&samples, range);
+            assert_eq!(found.len(), 2, "{found:?}");
+            assert!(
+                found.iter().zip(expected).all(|(f, e)| (f - e).abs() < 0.03),
+                "{found:?}"
+            );
+        }
+        assert!(super::strokes(&[0.0; 30000], super::KICK).is_empty());
     }
 }

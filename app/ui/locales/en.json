@@ -197,6 +197,7 @@
   "step.download": "Downloading the models, {detail} GB (only once)",
   "step.listening": "Hearing the melody and chords",
   "step.listening-share": "Hearing the melody and chords {detail}%",
+  "step.band": "Hearing the bass, drums and instruments",
   "step.transcribing": "Writing down the piano",
   "step.bars": "Fitting beats and bars",
   "step.arranging": "Arranging it for piano",

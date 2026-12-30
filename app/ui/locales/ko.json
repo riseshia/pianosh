@@ -197,6 +197,7 @@
   "step.download": "모델을 받는 중 {detail}GB (처음 한 번만)",
   "step.listening": "원곡에서 멜로디와 화음을 뽑는 중",
   "step.listening-share": "원곡에서 멜로디와 화음을 뽑는 중 {detail}%",
+  "step.band": "베이스와 드럼, 반주 악기를 듣는 중",
   "step.transcribing": "피아노 소리를 받아 적는 중",
   "step.bars": "박자와 마디를 맞추는 중",
   "step.arranging": "피아노곡으로 편곡하는 중",

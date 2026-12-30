@@ -1,4 +1,4 @@
-//! Prints what each part hears: hear <library> <models> <audio> <piano|beats|kind|parts|onsets|resampled|rests|song|lead> [cpu]
+//! Prints what each part hears: hear <library> <models> <audio> <piano|beats|kind|parts|onsets|resampled|rests|band|song|lead> [cpu]
 
 /// The judge of the scores checks with it whether an analysis is up to date.
 #[path = "../../core/examples/judge/version.rs"]
@@ -14,6 +14,7 @@ macro_rules! contents {
 fn stamp() -> version::Stamp {
     let files = contents![
         "src/audio.rs",
+        "src/bass.rs",
         "src/beats.rs",
         "src/instruments.rs",
         "src/lib.rs",
@@ -91,12 +92,16 @@ fn main() -> Result<(), scoregen_core::message::Message> {
             let lead: scoregen_core::lead::Lead =
                 serde_json::from_str(&heard.expect("a song heard before")).expect("a song heard before");
             let rests = lead.rests();
-            serde_json::json!([rests, scoregen_listen::passages(&models, &sound, &rests)?])
+            let others = scoregen_listen::band(&models, &sound)?.others;
+            serde_json::json!([rests, scoregen_listen::passages(&models, &sound, &others, &rests)?])
         }
+        "band" => serde_json::json!(scoregen_listen::band(&models, &sound)?),
         // All that a score is made from, as the app keeps it.
         "lead" => {
             let mut lead = scoregen_listen::lead(&models, &sound, |_| ())?;
-            lead.fills = scoregen_listen::passages(&models, &sound, &lead.rests())?;
+            let band = scoregen_listen::band(&models, &sound)?;
+            lead.fills = scoregen_listen::passages(&models, &sound, &band.others, &lead.rests())?;
+            lead.band = Some(band);
             let mut found = serde_json::json!(lead);
             found["listen"] = serde_json::json!(stamp());
             found

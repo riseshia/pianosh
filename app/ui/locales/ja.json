@@ -197,6 +197,7 @@
   "step.download": "モデルをダウンロードしています {detail}GB (初回のみ)",
   "step.listening": "原曲からメロディーと和音を聴き取っています",
   "step.listening-share": "原曲からメロディーと和音を聴き取っています {detail}%",
+  "step.band": "ベースとドラム、伴奏の楽器を聴き取っています",
   "step.transcribing": "ピアノの音を採譜しています",
   "step.bars": "拍と小節を合わせています",
   "step.arranging": "ピアノ用に編曲しています",

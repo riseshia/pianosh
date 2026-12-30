@@ -194,13 +194,21 @@ impl Listener {
         let mut lead: scoregen_core::lead::Lead<f32> = once(&request.audio.with_file_name("heard-song.json"), || {
             self.lead(&sound()?, request.task, &report)
         })?;
+        // Kept apart from the song, for songs that were heard before the parts were.
+        let band: scoregen_core::lead::Band = once(&request.audio.with_file_name("heard-band.json"), || {
+            let models = self.models(request.task, &report)?;
+            report("step.band".into());
+            Ok(scoregen_listen::band(&models, &sound()?)?)
+        })?;
         lead.fills = once(&request.audio.with_file_name("heard-rests.json"), || {
             Ok(scoregen_listen::passages(
                 &self.models(request.task, &report)?,
                 &sound()?,
+                &band.others,
                 &lead.rests(),
             )?)
         })?;
+        lead.band = Some(band);
         report("step.arranging".into());
         let mut lead = lead.with_steady_start();
         if !request.vocal {
