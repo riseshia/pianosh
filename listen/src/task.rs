@@ -10,6 +10,15 @@ struct State {
     fell_back: bool,
 }
 
+impl State {
+    fn check(&self) -> Result<(), scoregen_core::message::Message> {
+        if self.stopped {
+            return Err("song.cancelled".into());
+        }
+        Ok(())
+    }
+}
+
 #[derive(Default)]
 pub struct Task(std::sync::Mutex<State>);
 
@@ -36,16 +45,14 @@ impl Task {
     }
 
     pub fn check(&self) -> Result<(), scoregen_core::message::Message> {
-        if self.is_stopped() {
-            return Err("song.cancelled".into());
-        }
-        Ok(())
+        self.state().check()
     }
 
     /// To run a network with.
     pub(crate) fn options(&self) -> Result<std::sync::Arc<ort::session::RunOptions>, scoregen_core::message::Message> {
-        self.check()?;
+        // Under one lock with the rest, or a stop in between would find no options to end.
         let mut state = self.state();
+        state.check()?;
         if let Some(options) = &state.options {
             return Ok(options.clone());
         }
@@ -59,8 +66,10 @@ impl Task {
         &self,
         builder: &ort::session::builder::SessionBuilder,
     ) -> Result<(), scoregen_core::message::Message> {
-        self.state().loading = Some(builder.canceler());
-        self.check()
+        let mut state = self.state();
+        state.check()?;
+        state.loading = Some(builder.canceler());
+        Ok(())
     }
 
     /// Whether any network was run.
@@ -82,8 +91,11 @@ impl Task {
         if on_card.is_ok() {
             return on_card;
         }
-        self.check()?;
-        self.state().fell_back = true;
+        {
+            let mut state = self.state();
+            state.check()?;
+            state.fell_back = true;
+        }
         on_processor()
     }
 }
