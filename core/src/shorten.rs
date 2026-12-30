@@ -52,15 +52,22 @@ impl Passage {
             };
             (from..to).contains(&n.start)
         };
+        // The band may begin something new with the chord that closes the song here.
+        let closing = self.strokes - 1;
+        let before = notes
+            .iter()
+            .filter(|n| !is_tune(n) && (closing - 4 * TICKS..closing).contains(&n.start));
+        let loudest = before.map(|n| n.velocity).max().unwrap_or(i32::MAX);
         notes
             .iter()
             .filter(is_inside)
             .map(|&n| {
                 let room = if is_tune(&n) { self.held } else { self.end } - n.start;
-                let is_last = !is_tune(&n) && n.start + 1 == self.strokes && self.strokes < self.end;
+                let is_last = !is_tune(&n) && n.start == closing && self.strokes < self.end;
                 crate::note::Note {
                     start: n.start + self.shift,
                     duration: if is_last { room } else { n.duration.min(room) },
+                    velocity: if is_last { n.velocity.min(loudest) } else { n.velocity },
                     ..n
                 }
             })

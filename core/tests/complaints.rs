@@ -914,6 +914,19 @@ fn the_first_chorus_closes_a_short_version_if_no_other_fits() {
 }
 
 #[test]
+fn a_chord_that_closes_the_first_chorus_is_not_louder_than_it() {
+    let mut lead = moved(repeating_song(), 64..88, 3);
+    // The chorus dies down, and the band comes back with the interlude.
+    lead.backing[46 * 4..48 * 4].fill(0.02);
+    lead.backing[48 * 4..56 * 4].fill(0.1);
+    let (lead, song) = converted(lead);
+    assert_eq!(kept_bars(&lead, &song), [(13, 49)]);
+    let short = short::Short::new(&lead, &song).expect("a short version");
+    let found = short.faults();
+    assert!(found.iter().all(|f| f.what == "the same phrase again"), "{found:?}");
+}
+
+#[test]
 fn a_song_without_a_chorus_after_a_verse_has_no_short_version() {
     for names in [["verse"; 3], ["chorus", "verse", "verse"], ["", "intro", "chorus"]] {
         let mut lead = song();
