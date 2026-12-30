@@ -922,7 +922,9 @@ pub fn compose<T: crate::lead::Loudness>(lead: &crate::lead::Lead<T>) -> Option<
             .is_some_and(|l| (&l.2.tones, l.2.bass) == (&s.2.tones, s.2.bass))
     };
     let last_chord = spans.iter().rev().take_while(is_last).last().map_or(0, |s| s.0);
-    let balanced = |notes: Notes| {
+    let rests = crate::heard::rests(&lead.band, &beats, &bars, &line, &spans, &silent, (resolved, step));
+    let balanced = |mut notes: Notes| {
+        rests.keep(&mut notes, &line, &right, (&bars, &silent));
         let mut notes: Vec<_> = notes.into_values().collect();
         balance(&mut notes, lead, &bars, &line, &between, last_chord);
         notes

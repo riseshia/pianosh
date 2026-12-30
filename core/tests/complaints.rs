@@ -481,6 +481,66 @@ fn the_last_chord_is_not_louder_than_what_it_closes() {
     assert!(loudest(bars - 1, bars) <= loudest(bars - 6, bars - 3));
 }
 
+/// The accompaniment of these bars, counted from 0.
+fn accompaniment(song: &Song, bars: std::ops::Range<i32>) -> Vec<scoregen_core::note::Note> {
+    let own = |n: &&scoregen_core::note::Note| n.velocity != 96 && (bars.start * 96..bars.end * 96).contains(&n.start);
+    song.notes.iter().filter(own).copied().collect()
+}
+
+/// The band strikes nothing between these times, over one chord.
+fn resting(mut lead: score::Lead, from: f64, to: f64) -> score::Lead {
+    let rests = |at: f64| from < at && at < to;
+    lead.band.bass.retain(|n| !rests(n.onset));
+    lead.band.others.retain(|n| !rests(n.onset));
+    lead.band.kicks.retain(|t| !rests(*t));
+    lead.band.snares.retain(|t| !rests(*t));
+    let chord = lead.chords.iter().find(|c| c.end > from).expect("a chord").clone();
+    for c in lead.chords.iter_mut().filter(|c| from < c.start && c.start < to) {
+        c.tones.clone_from(&chord.tones);
+        c.bass = chord.bass;
+    }
+    lead
+}
+
+#[test]
+fn a_chord_rings_while_the_band_rests() {
+    let bar = 4.0 * BEAT;
+    let lead = resting(song(), 9.0 * bar, 12.0 * bar - 0.1);
+    let mut unknown = lead.clone();
+    unknown.band = scoregen_core::lead::Band::default();
+    let (_, song) = converted(lead);
+    let struck = accompaniment(&song, 9..12);
+    assert!(!struck.is_empty());
+    assert!(struck.iter().all(|n| n.start == 9 * 96), "{struck:?}");
+    let low = struck.iter().min_by_key(|n| n.pitch).expect("a bass");
+    assert_eq!(low.duration, 3 * 96);
+    assert!(!accompaniment(&song, 12..13).is_empty());
+    // Nobody knows whether it rests.
+    let (_, song) = converted(unknown);
+    assert!(!accompaniment(&song, 10..12).is_empty());
+}
+
+#[test]
+fn a_last_chord_that_is_broken_slowly_is_struck_once() {
+    let bar = 4.0 * BEAT;
+    let (last, end) = (22.0 * bar, 24.0 * bar);
+    let mut lead = resting(song(), last - 0.1, end);
+    lead.vocal.retain(|n| n.0 < last - 0.1);
+    for (i, pitch) in [43, 50, 59, 67].into_iter().enumerate() {
+        lead.band.others.push(scoregen_core::quantize::PerformedNote {
+            onset: last + 0.08 * i as f64,
+            offset: end,
+            pitch,
+            velocity: 70,
+        });
+    }
+    let (_, song) = converted(lead);
+    let struck = accompaniment(&song, 22..24);
+    let times: std::collections::BTreeSet<_> = struck.iter().map(|n| n.start).collect();
+    assert_eq!(times.len(), 1, "{struck:?}");
+    assert!(struck.len() >= 3, "{struck:?}");
+}
+
 #[test]
 fn a_chorus_that_is_sung_twice_is_played_once() {
     let [a, b, _] = VERSE;

@@ -240,6 +240,155 @@ pub fn parts(
         .collect()
 }
 
+/// Where the band strikes nothing for a bar or more, so that what was struck last rings on.
+#[derive(Debug, Default)]
+pub struct Rests {
+    /// From the last stroke before to the next one. After the last one of all, there is no next.
+    spans: Vec<(i32, i32)>,
+    /// What each hand could take over in between, together with the tune.
+    low: std::collections::BTreeSet<i32>,
+    high: std::collections::BTreeSet<i32>,
+    /// The first and the last stroke of a last chord that is broken slowly.
+    broken: Option<(i32, i32)>,
+}
+
+/// `roll` is the longest time from the first to the last note of a broken chord.
+pub fn rests(
+    band: &crate::lead::Band,
+    beats: &[f64],
+    bars: &[crate::note::Bar],
+    line: &[crate::note::Note],
+    spans: &[(i32, i32, &crate::lead::ChordSpan)],
+    silent: &[(i32, i32)],
+    (step, roll): (i32, i32),
+) -> Rests {
+    let place = |time: f64| (crate::quantize::ticks(time, beats) / f64::from(step)).round() as i32 * step;
+    let onsets = |is_high: bool| {
+        let own = band
+            .others
+            .iter()
+            .filter(move |n| (n.pitch >= crate::compose::MIDDLE) == is_high);
+        own.map(|n| place(n.onset))
+    };
+    let mut low: std::collections::BTreeSet<i32> = onsets(false).collect();
+    low.extend(band.bass.iter().map(|n| place(n.onset)));
+    low.extend(band.kicks.iter().chain(&band.snares).map(|t| place(*t)));
+    // Where the band comes back.
+    low.extend(silent.iter().map(|s| s.1).filter(|to| *to != i32::MAX));
+    let high: std::collections::BTreeSet<i32> = onsets(true).collect();
+    let Some(&last) = low.iter().chain(&high).max() else {
+        return Rests::default();
+    };
+    // The tune is heard by itself, and hardly ends on nothing.
+    let last = line.last().map_or(last, |n| last.max(n.start));
+    // An instrument that goes along with the tune does not carry the rhythm.
+    let mut struck = low.clone();
+    struck.extend(high.iter().filter(|at| line.iter().all(|n| n.start != **at)));
+    struck.insert(last);
+    let changes = spans
+        .windows(2)
+        .filter(|w| (&w[0].2.tones, w[0].2.bass) != (&w[1].2.tones, w[1].2.bass));
+    struck.extend(changes.map(|w| w[1].0).filter(|at| *at < last));
+    let struck: Vec<i32> = struck.into_iter().collect();
+    let is_rest = |w: &&[i32]| {
+        let bar = bars.iter().rfind(|b| b.start <= w[0]);
+        bar.is_some_and(|b| w[1] - w[0] >= b.beats * TICKS)
+    };
+    let mut rests: Vec<(i32, i32)> = struck.windows(2).filter(is_rest).map(|w| (w[0], w[1])).collect();
+    rests.push((last, i32::MAX));
+    // Its notes are struck one after the other and ring on together. A single one before the others is only its bass.
+    let ring = band
+        .others
+        .iter()
+        .filter(|n| place(n.offset) > last && place(n.onset) >= last - roll);
+    let first = ring.map(|n| place(n.onset)).min();
+    let first = first.filter(|first| low.iter().chain(&high).any(|at| *first < *at && *at < last));
+    Rests {
+        spans: rests,
+        low,
+        high,
+        broken: first.map(|first| (first, last)),
+    }
+}
+
+impl Rests {
+    /// Leaves out what nobody strikes. `right` are the notes of the tune and between its lines.
+    pub fn keep(
+        &self,
+        notes: &mut std::collections::BTreeMap<(i32, i32), crate::note::Note>,
+        line: &[crate::note::Note],
+        right: &std::collections::BTreeSet<(i32, i32)>,
+        song: (&[crate::note::Bar], &[(i32, i32)]),
+    ) {
+        const MIDDLE: i32 = crate::compose::MIDDLE;
+        if let Some((first, last)) = self.broken {
+            let together = line
+                .iter()
+                .map(|n| n.start)
+                .rfind(|at| (first..=last).contains(at))
+                .unwrap_or(last);
+            let is_part =
+                |k: &(i32, i32)| (first..=last).contains(&k.0) && !line.iter().any(|n| (n.start, n.pitch) == *k);
+            let chord: Vec<_> = notes.keys().copied().filter(is_part).collect();
+            let lowest = chord.iter().map(|k| k.1).min().unwrap_or(0);
+            let top = line.iter().find(|n| n.start == together).map(|n| n.pitch);
+            let top = top.or(chord.iter().map(|k| k.1).max()).unwrap_or(0);
+            for key in chord {
+                let Some(n) = notes.remove(&key) else { continue };
+                let is_near = if n.pitch < MIDDLE {
+                    n.pitch - lowest <= 12
+                } else {
+                    (0..=12).contains(&(top - n.pitch))
+                };
+                if is_near {
+                    let n = crate::note::Note { start: together, ..n };
+                    notes.entry((together, n.pitch)).or_insert(n);
+                }
+            }
+        }
+        let (bars, silent) = song;
+        for &(from, to) in &self.spans {
+            // What was struck in an earlier bar is over.
+            let bar = bars.iter().rfind(|b| b.start <= from).map_or(0, |b| b.start);
+            let end = if to == i32::MAX {
+                let own = bars.iter().map(|b| b.start + b.beats * TICKS).find(|end| *end > from);
+                let tune = line.last().map(|n| n.start + n.duration);
+                own.max(tune).unwrap_or(from)
+            } else {
+                to
+            };
+            notes.retain(|k, _| {
+                let struck = if k.1 < MIDDLE { &self.low } else { &self.high };
+                k.0 <= from || k.0 >= to || right.contains(k) || to != i32::MAX && struck.contains(&k.0)
+            });
+            for is_high in [false, true] {
+                let own = |k: &&(i32, i32)| (k.1 >= MIDDLE) == is_high;
+                let Some(start) = notes
+                    .range((bar, 0)..(from + 1, 0))
+                    .map(|n| n.0)
+                    .rfind(own)
+                    .map(|k| k.0)
+                else {
+                    continue;
+                };
+                let next = notes
+                    .range((start + 1, 0)..)
+                    .map(|n| n.0)
+                    .find(own)
+                    .map_or(end, |k| k.0);
+                let stops = silent.iter().filter(|s| s.1 != i32::MAX);
+                let silence = stops.map(|s| s.0).filter(|at| *at > start);
+                let until = silence.fold(next.min(end), i32::min);
+                for (_, n) in notes.range_mut((start, 0)..(start + 1, 0)).filter(|n| own(&n.0)) {
+                    if !line.iter().any(|m| (m.start, m.pitch) == (n.start, n.pitch)) {
+                        n.duration = n.duration.max(until - start);
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// The nearest such tone to a pitch.
 pub fn near(tone: i32, pitch: i32) -> i32 {
     pitch + (tone - pitch + 6).rem_euclid(12) - 6
