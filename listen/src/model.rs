@@ -234,7 +234,13 @@ impl Network<'_> {
             .session
             .run_with_options(inputs.map(ort::session::SessionInputValue::from), &*options)
             .map_err(words)?;
-        Ok(outputs.into_iter().map(|(_, value)| value).collect())
+        let outputs: Vec<_> = outputs.into_iter().map(|(_, value)| value).collect();
+        // Graphics hardware can go wrong without an error.
+        let wrong = |value| values::<f32>(value).is_ok_and(|v| v.iter().any(|v| !v.is_finite()));
+        if self.device == Device::Graphics && outputs.iter().any(wrong) {
+            return Err("error.no-answer".into());
+        }
+        Ok(outputs)
     }
 }
 
