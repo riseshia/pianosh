@@ -1,0 +1,59 @@
+/* The colours are those of app/ui/editor.css, with a dark set that the app does not have. */
+:root {
+  color-scheme: light dark;
+  --ink: #1d1d1f; --soft: #5b5a57; --line: #d3d2cd; --desk: #edece9; --paper: #fff;
+  --pick: #1f57c8; --on-pick: #fff; --changed: #b04205;
+  --margin: 13rem;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --ink: #e8e7e3; --soft: #aeaca6; --line: #3c3d40; --desk: #18191b; --paper: #222326; --pick: #9dbdff; --on-pick: #14203a; --changed: #ff9457 }
+}
+* { box-sizing: border-box }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100% }
+body { margin: 0; background: var(--desk); color: var(--ink); font: 1.0625rem/1.65 "Segoe UI", system-ui, -apple-system, "Helvetica Neue", sans-serif; overflow-wrap: break-word }
+:lang(ja) { font-family: "Hiragino Sans", "Yu Gothic UI", "Meiryo", "Noto Sans JP", "Noto Sans CJK JP", system-ui, sans-serif }
+body:lang(ja) { font-size: 1rem; line-height: 1.85; line-break: strict }
+a { color: var(--pick); text-underline-offset: .18em }
+:focus-visible { outline: 3px solid var(--pick); outline-offset: 3px; border-radius: 2px }
+h1, h2, h3, p, dl, dd, ol, figure { margin: 0 }
+h1, h2, h3 { line-height: 1.25; text-wrap: balance }
+h1:lang(ja), h2:lang(ja), h3:lang(ja) { line-height: 1.45; word-break: auto-phrase }
+p { max-width: 40rem }
+strong { font-weight: 650 }
+p + p { margin-top: .9rem }
+img { display: block; width: 100%; height: auto }
+.skip { position: absolute; left: 1rem; top: -4rem; padding: .5rem 1rem; background: var(--paper) } .skip:focus { top: .5rem }
+
+header, main, footer { width: min(100% - 2.5rem, 66rem); margin-inline: auto }
+header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 1.1rem 0 }
+.name { display: flex; align-items: center; gap: .65rem; font-weight: 700; font-size: 1.15rem; color: inherit; text-decoration: none } .name img { width: 2.1rem }
+header > a:last-child { padding: .6rem 0 }
+
+.opening { padding: 3.2rem 0 2.6rem }
+h1 { font-size: clamp(2rem, 1.35rem + 2.7vw, 3.2rem); letter-spacing: -.02em; max-width: 18ch } h1:lang(ja) { font-size: clamp(1.75rem, 1.25rem + 2vw, 2.6rem); letter-spacing: 0; max-width: none } h1 span { display: inline-block }
+.opening > p { margin-top: 1.1rem; font-size: 1.15em }
+.get { display: flex; flex-direction: column; align-items: start; gap: 1.2rem; margin-top: 1.1rem }
+.button { padding: .7rem 1.25rem; border-radius: 6px; background: var(--pick); color: var(--on-pick); font-weight: 600; text-decoration: none } .button:hover { text-decoration: underline }
+
+/* One sheet: the names stand in the margin as the instruments do in a score, and the headings below keep that margin. */
+.sheet { background: var(--paper); border: 1px solid var(--line); padding: 1.6rem 1.8rem 1.3rem }
+.sheet > div { display: grid; grid-template-columns: calc(var(--margin) - 1.8rem) minmax(0, 1fr); align-items: center; padding: .55rem 0 }
+.sheet b { display: block; font-size: 1.1rem; line-height: 1.35 } .sheet span { display: block; font-size: .92rem; line-height: 1.45; color: var(--soft); padding-right: 1rem }
+.sheet figcaption { margin: 0 0 .8rem calc(var(--margin) - 1.8rem); font-size: .92rem; line-height: 1.55; color: var(--soft); max-width: 40rem } .sheet em { font-style: normal; font-weight: 600; color: var(--changed) }
+
+section { display: grid; grid-template-columns: var(--margin) minmax(0, 1fr); padding: 2.6rem 0; border-top: 1px solid var(--line) }
+.sheet + section { border-top: 0; margin-top: 1.4rem }
+section > h2 { font-size: 1.35rem; padding-right: 1.5rem }
+h3 { font-size: 1.08rem; margin: 1.8rem 0 .4rem }
+dt { font-weight: 600 } dd + dt { margin-top: 1rem } dd { max-width: 40rem }
+section ol { padding-left: 1.4rem; max-width: 40rem } li + li { margin-top: .8rem } li::marker { font-weight: 700 }
+.shot { margin-top: 1.7rem } .shot img { border: 1px solid var(--line) } .shot figcaption { margin-top: .5rem; font-size: .92rem; color: var(--soft) }
+footer { border-top: 1px solid var(--line); padding: 1.6rem 0 3rem } footer ul { display: flex; flex-wrap: wrap; gap: .3rem 1.8rem; margin: 0; padding: 0; list-style: none } footer li + li { margin: 0 } footer a { display: inline-block; padding: .35rem 0 }
+
+@media (max-width: 46rem) {
+  header, main, footer { width: calc(100% - 2rem) }
+  .opening { padding: 1.6rem 0 2rem }
+  .sheet { margin-inline: -1rem; border-inline: 0; padding: 1rem } .sheet > div { display: block; padding: .5rem 0 .7rem } .sheet picture { display: block; margin-top: .5rem } .sheet span { padding: 0 } .sheet figcaption { margin-left: 0 }
+  section { display: block; padding: 2rem 0 } section > h2 { margin-bottom: .9rem; padding: 0 }
+  .shot img { max-width: 21rem }
+}

@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>scoregen: piano sheet music from your recordings</title>
+<meta name="description" content="A desktop app that turns a song recording into piano sheet music, at a difficulty you choose. Recordings are processed on your own computer.">
+<link rel="canonical" href="https://riseshia.github.io/pianosh/">
+<link rel="alternate" hreflang="en" href="https://riseshia.github.io/pianosh/">
+<link rel="alternate" hreflang="ja" href="https://riseshia.github.io/pianosh/ja/">
+<link rel="alternate" hreflang="x-default" href="https://riseshia.github.io/pianosh/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="scoregen">
+<meta property="og:title" content="scoregen: piano sheet music from your recordings">
+<meta property="og:description" content="A desktop app that turns a song recording into piano sheet music, at a difficulty you choose. Recordings are processed on your own computer.">
+<meta property="og:url" content="https://riseshia.github.io/pianosh/">
+<meta property="og:locale" content="en_US">
+<meta property="og:locale:alternate" content="ja_JP">
+<meta property="og:image" content="https://riseshia.github.io/pianosh/images/share-en.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Two staves of piano music: the same bars as first arranged and made easier.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/png" href="icon.png">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header>
+  <a class="name" href="./"><img src="icon.png" width="34" height="34" alt="">scoregen</a>
+  <a href="ja/" lang="ja" hreflang="ja">日本語</a>
+</header>
+<main id="main">
+  <div class="opening">
+    <h1>Piano sheet music from your recordings</h1>
+    <p>scoregen turns a recording into piano sheet music and lets you choose how difficult it is. Your recordings are processed on your own computer.</p>
+    <div class="get">
+      <p><strong>The first release, for Windows, is still in preparation.</strong> There is nothing to download yet. It will appear on the <a href="https://github.com/riseshia/pianosh/releases">releases page</a>.</p>
+      <a class="button" href="https://github.com/riseshia/pianosh/blob/main/docs/usage.md">See how it works</a>
+    </div>
+  </div>
+
+  <figure class="sheet">
+    <figcaption>The same bars of Beethoven’s “Ode to Joy” in three of the app’s arrangements. Notes in <em>orange</em> differ from the first one. Difficulty goes up to 20, and higher is harder. This example was made from the melody and chords, not from a recording.</figcaption>
+    <div>
+      <p><b>Original</b><span>Difficulty 10.7</span><span>Full chords, with octaves in the left hand</span></p>
+      <picture><source media="(max-width: 46rem)" srcset="images/original-narrow.svg" width="850" height="308"><img src="images/original-wide.svg" width="1540" height="308" alt="Piano score with full chords in the right hand and octaves in the left."></picture>
+    </div>
+    <div>
+      <p><b>A little easier</b><span>Difficulty 8.6</span><span>Smaller chords, single notes in place of octaves</span></p>
+      <picture><source media="(max-width: 46rem)" srcset="images/easier-narrow.svg" width="850" height="307"><img src="images/easier-wide.svg" width="1540" height="307" alt="The same bars with fewer chord notes, and single notes in place of octaves."></picture>
+    </div>
+    <div>
+      <p><b>Very easy</b><span>Difficulty 5.1</span><span>The melody with one low note at a time</span></p>
+      <picture><source media="(max-width: 46rem)" srcset="images/easiest-narrow.svg" width="850" height="303"><img src="images/easiest-wide.svg" width="1540" height="303" alt="The same bars with only the melody in the right hand and long single notes in the left."></picture>
+    </div>
+  </figure>
+
+  <section>
+    <h2>Three steps</h2>
+    <ol>
+      <li><strong>Add a recording.</strong> Drop an mp3, wav, flac, m4a or ogg file on the song list. The analysis takes minutes. For anything but piano recordings, the app first asks to download 2.8 GB of data, once.</li>
+      <li><strong>Choose an arrangement.</strong> Compare, listen, and apply it to the whole song or to one section.</li>
+      <li><strong>Save the score.</strong> Save a PDF to print on A4, or a MusicXML file to edit in notation software such as MuseScore.</li>
+    </ol>
+  </section>
+
+  <section>
+    <h2>What you get</h2>
+    <dl>
+      <dt>From a piano recording</dt>
+      <dd>A score of the notes that were played.</dd>
+      <dt>From a song with vocals</dt>
+      <dd>A piano arrangement with the vocal melody in the right hand. You can also leave the vocals out and get an accompaniment to sing along to.</dd>
+      <dt>From instrumental music</dt>
+      <dd>A piano arrangement of the piece.</dd>
+    </dl>
+  </section>
+
+  <section>
+    <h2>Make it fit your hands</h2>
+    <div>
+    <p>Pick an arrangement and the score shows what would change. Listen to both versions, then apply the one you like. The original score is kept, and your changes are saved as a new version.</p>
+    <figure class="shot">
+      <picture><source media="(max-width: 46rem)" srcset="images/compare-en-narrow.webp" width="336" height="772"><img src="images/compare-en.webp" width="1360" height="880" loading="lazy" alt="The list of arrangements for the whole song, each with its difficulty. “A little easier” is selected, with buttons to listen, to switch between now and changed, and to apply it."></picture>
+      <figcaption>Trying “A little easier” before applying it. <a href="images/compare-en.webp">View the whole window</a></figcaption>
+    </figure>
+    <h3>Set your hand span</h3>
+    <p>Spread your hand and measure from the tip of the thumb to the tip of the little finger. The app uses this length to rate the difficulty and to make the “A little easier” and “Easy” arrangements.</p>
+    <h3>Change a single section</h3>
+    <p>You can change a difficult section and leave the rest as it is. Sections with the same melody have the same letter and change together. To change just one of them, clear the checkbox above the list. For the left hand, there are also patterns such as held chords, broken chords and oom-pah.</p>
+    <figure class="shot">
+      <picture><source media="(max-width: 46rem)" srcset="images/section-en-narrow.webp" width="336" height="318"><img src="images/section-en.webp" width="1360" height="880" loading="lazy" alt="The list of arrangements for section C, with a checked box: “Change all 2 places with this melody”."></picture>
+      <figcaption>Section C occurs twice, and both places are selected. <a href="images/section-en.webp">View the whole window</a></figcaption>
+    </figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>Limits</h2>
+    <div>
+    <p>For songs and instrumental music, the app picks out the melody and chords and writes a piano accompaniment by fixed rules. The result is an arrangement. It leaves out parts of the recording and will differ from published scores.</p>
+    <p>The app can mishear notes, beats and chords. It cannot edit single notes. To correct them, save the score as MusicXML and open it in notation software.</p>
+    <p>The easier arrangements do not slow the melody down, so a fast melody stays hard. The difficulty is an estimate for comparing versions of the same song. It is not an exam grade, and it is not meant for comparing different songs.</p>
+    </div>
+  </section>
+
+  <section>
+    <h2>Privacy</h2>
+    <div>
+    <p>The app does not upload your recordings or scores. It keeps a copy of each recording you add in its own folder on your computer, and deletes that copy when you delete the song from the list.</p>
+    <p>For songs and instrumental music, the app needs extra data, called a model, to hear the melody and chords. It asks you first, then downloads the model from Hugging Face, the site where its authors publish it (2.8 GB), and keeps it for later. The app downloads nothing else. Piano recordings work without it.</p>
+    </div>
+  </section>
+
+  <section>
+    <h2>Licences</h2>
+    <div>
+    <p>scoregen is free and its source code is open, under the MIT License.</p>
+    <p><strong>The model for songs and instrumental music may not be used commercially.</strong> It was made by m-a-p and has its own licence, <a href="https://creativecommons.org/licenses/by-nc/4.0/">CC BY-NC 4.0</a>. The app shows you the terms before the download. Piano recordings do not use this model.</p>
+    <p>The licences of the other parts are listed in the <a href="https://github.com/riseshia/pianosh/blob/main/THIRD_PARTY_LICENSES.md">third-party licences</a>.</p>
+    </div>
+  </section>
+
+  <section>
+    <h2>Get scoregen</h2>
+    <div>
+    <p>The Windows version will appear on the <a href="https://github.com/riseshia/pianosh/releases">releases page</a> when the first release is ready. A macOS version is planned but has not been tested yet.</p>
+    <p>The <a href="https://github.com/riseshia/pianosh/blob/main/docs/usage.md">user guide</a> shows how the app is used.</p>
+    </div>
+  </section>
+</main>
+<footer>
+  <ul>
+    <li><a href="https://github.com/riseshia/pianosh/blob/main/docs/usage.md">User guide</a></li>
+    <li><a href="https://github.com/riseshia/pianosh">Source code</a></li>
+    <li><a href="https://github.com/riseshia/pianosh/issues">Report a problem</a></li>
+  </ul>
+</footer>
+</body>
+</html>
