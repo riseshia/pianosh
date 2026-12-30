@@ -1,5 +1,5 @@
 import { engraver, sheets } from './engrave.js'
-import { t, told } from './text.js'
+import { isKnown, t, told } from './text.js'
 
 const { invoke } = window.__TAURI__.core
 const where = new URLSearchParams(location.search), open = { id: where.get('id'), version: where.get('version') }
@@ -43,7 +43,8 @@ const ABOUT = {
 }
 const styleName = (stage, section) => {
   if (stage < state.stages.length) return t(state.stages[stage])
-  return state.sections[section].proposals[stage - state.stages.length].name.map(key => t(key)).join(t('list.separator'))
+  // Saved proposals may name variations that there are no more.
+  return state.sections[section].proposals[stage - state.stages.length].name.filter(isKnown).map(key => t(key)).join(t('list.separator'))
 }
 
 // What is chosen

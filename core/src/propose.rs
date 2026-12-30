@@ -36,12 +36,6 @@ pub enum Right {
     Octaves,
     ThirdsAndSixths,
 }
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Ending {
-    Plain,
-    Turn,
-}
 #[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
 pub struct Spec {
     /// The keys of the texts that describe it.
@@ -55,8 +49,6 @@ pub struct Spec {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bass: Option<Bass>,
     pub right: Right,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub ending: Option<Ending>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub key: Option<String>,
 }
@@ -650,33 +642,6 @@ fn colored(change: &crate::restyle::Change, color: Color, sharps: i32, above: &[
 fn bass_pitch(root: i32) -> i32 {
     LOW + (root - LOW).rem_euclid(12)
 }
-fn with_turn(bar: &[Attack], beats: i32) -> Pattern {
-    let last = 4 * (beats - 1);
-    let mut ending: Vec<_> = bar
-        .iter()
-        .filter(|a| a.at < last)
-        .cloned()
-        .map(|mut a| {
-            a.length = a.length.min(last - a.at);
-            a
-        })
-        .collect();
-    ending.extend([
-        Attack {
-            at: last,
-            length: 2,
-            tones: vec![3],
-        },
-        Attack {
-            at: last + 2,
-            length: 2,
-            tones: vec![2],
-        },
-    ]);
-    let mut pattern = vec![bar.to_vec(); 3];
-    pattern.push(ending);
-    pattern
-}
 
 struct Measure {
     own: Vec<crate::note::Note>,
@@ -1015,16 +980,9 @@ impl Known {
 
     fn hands(&self, spec: &Spec) -> crate::arrange::HandPair {
         let p = &self.passage;
-        let turn;
-        let pattern = if spec.ending == Some(Ending::Turn) {
-            turn = with_turn(&spec.left[0], p.bars[0].beats);
-            &turn
-        } else {
-            &spec.left
-        };
         let mut right = self.right_hand(spec.right);
         right.sort_by_key(|n| (n.start, n.pitch));
-        let (left, kept) = self.accompaniment(pattern, spec.color, &right);
+        let (left, kept) = self.accompaniment(&spec.left, spec.color, &right);
         let mut left = self.bass_line(left, &kept, spec.bass.unwrap_or(Bass::Plain));
         crate::note::rest(&mut left, &crate::note::silences(&p.right, &p.left));
         self.with_sung(crate::arrange::separate_hands(
@@ -1238,7 +1196,6 @@ enum Variation {
     Color(Color),
     Bass(Bass),
     Right(Right),
-    Turn,
 }
 
 impl Pool {
@@ -1356,7 +1313,6 @@ impl Pool {
                 color: Color::Plain,
                 bass: Some(Bass::Plain),
                 right: Right::Tune,
-                ending: None,
                 key: None,
             };
             let score = fit(&hands, &self.known) + 0.15 * idea.common;
@@ -1449,7 +1405,6 @@ impl Pool {
                     Variation::Color(color) => option.color = color,
                     Variation::Bass(bass) => option.bass = Some(bass),
                     Variation::Right(right) => option.right = right,
-                    Variation::Turn => option.ending = Some(Ending::Turn),
                 }
                 let changed = self.known.hands(&option);
                 let works = match change {
@@ -1477,9 +1432,6 @@ impl Pool {
                 ("variation.octaves", Variation::Right(Right::Octaves)),
             ]);
         }
-        if spec.left.len() == 1 && turn % 2 == 1 && self.known.passage.bars.len() >= 4 {
-            try_ideas(&[("variation.turn", Variation::Turn)]);
-        }
         result
     }
 
@@ -1498,7 +1450,6 @@ impl Pool {
             let plain = Spec {
                 color: Color::Plain,
                 bass: Some(Bass::Plain),
-                ending: Some(Ending::Plain),
                 ..spec.clone()
             };
             known.push(marks(&self.known.hands(&plain).1));
