@@ -56,7 +56,7 @@ impl Passage {
     }
 }
 
-/// The last chord, which is held.
+/// A last chord for a song whose recording does not give one.
 #[derive(Clone, Debug)]
 pub struct Closing {
     pub bar: crate::note::Bar,
@@ -64,28 +64,30 @@ pub struct Closing {
 }
 
 impl Closing {
-    /// The notes with only this chord below the tune of the last bar.
+    /// The notes with only this chord below the tune of the last bar. The tune's last note is on top of it, tied or
+    /// struck again.
     pub fn end(&self, notes: &mut Vec<crate::note::Note>) {
-        const STRENGTH: i32 = 72;
         let start = self.bar.start;
         notes.retain(|n| n.start < start || is_tune(n));
         let line = notes.iter().filter(|n| is_tune(n));
         let sounds = |n: &&crate::note::Note| n.start + n.duration > start;
         let above = line.clone().filter(sounds).map(|n| n.pitch).min();
         let latest = line.max_by_key(|n| n.start).map_or(72, |n| n.pitch);
-        // Without a tune the chord ends where the tune did.
-        let top = above.unwrap_or(latest.clamp(67, 79) + 1);
+        let top = above.unwrap_or(latest + 1);
         let is_tone = |pitch: &i32| self.chord.tones.iter().take(3).any(|t| (pitch - t) % 12 == 0);
         let bass = 36 + self.chord.bass.rem_euclid(12);
         let low = [bass, bass + 12];
         let high = (bass + 13..top).rev().filter(is_tone).take(3);
         let pitches = high.filter(|p| top - p <= 12).chain(low).filter(|p| *p < top);
+        // As strong as the accompaniment before it.
+        let before = notes.iter().filter(|n| !is_tune(n)).max_by_key(|n| n.start);
+        let velocity = before.map_or(60, |n| n.velocity);
         let held: Vec<_> = pitches
             .map(|pitch| crate::note::Note {
                 start,
                 duration: self.bar.beats * TICKS,
                 pitch,
-                velocity: STRENGTH,
+                velocity,
                 onset: 0.0,
             })
             .collect();
@@ -93,14 +95,27 @@ impl Closing {
     }
 }
 
+/// How a player slows down before a last chord at `end`: as a runner comes to a stop, whose speed falls evenly with
+/// the time (Friberg and Sundberg, 1999).
+fn slowing(end: i32, seconds_per_beat: f64) -> Vec<(i32, f64)> {
+    const SECONDS: f64 = 3.0;
+    /// Share of the tempo that is left at the last chord.
+    const LAST: f64 = 0.6;
+    const STEP: i32 = TICKS / 2;
+    let steps = ((SECONDS / seconds_per_beat) as i32 * TICKS / STEP).min(end / STEP);
+    let share = |i: i32| (1.0 - f64::from(i) / f64::from(steps) * (1.0 - LAST * LAST)).sqrt();
+    (1..=steps).map(|i| (end - (steps - i) * STEP, share(i))).collect()
+}
+
 #[derive(Debug)]
 pub struct Short {
     pub bars: Vec<crate::note::Bar>,
     pub beats: Vec<f64>,
     pub passages: Vec<Passage>,
-    /// Whether the last passage is the end of the recording.
-    pub has_own_end: bool,
-    pub closing: Closing,
+    /// Where the last phrase of the recording begins in the song, if it follows a jump.
+    pub ending: Option<i32>,
+    /// None where the recording gives the end. Nothing is added to that.
+    pub closing: Option<Closing>,
     pub slowing: Vec<(i32, f64)>,
 }
 
@@ -381,7 +396,7 @@ pub fn shorten(full: &crate::session::Song, heard: &Heard<'_>) -> Option<Short> 
         sections,
         keys: crate::key::key_signatures(&full.notes, bars),
     };
-    // The last chord may ring on for many bars. One is enough.
+    // The last chord may ring on for many bars. One is enough, and that is the last one, in which it rests.
     while let [.., before, last] = song.bars
         && song.is_same_chord(before.start, last.start)
         && song.line.iter().all(|n| n.start < before.start)
@@ -389,7 +404,7 @@ pub fn shorten(full: &crate::session::Song, heard: &Heard<'_>) -> Option<Short> 
     {
         song.bars = &song.bars[..song.bars.len() - 1];
     }
-    let bars = song.bars;
+    let (all, bars) = (bars, song.bars);
     let (verse, chorus, stop) = verse_and_chorus(&song.sections, bars.len())?;
     let sounds = full.notes.iter().map(|n| n.start).min()?;
     let first = song.beginning(verse).max(bars.partition_point(|b| end(b) <= sounds));
@@ -434,7 +449,13 @@ pub fn shorten(full: &crate::session::Song, heard: &Heard<'_>) -> Option<Short> 
     parts.push(from..leave);
     parts.extend(ending.as_ref().map(|e| e.land..bars.len()));
     parts.retain(|p| !p.is_empty());
-    let has_own_end = parts.last()?.end == bars.len();
+    let last = parts.last_mut()?;
+    let has_own_end = last.end == bars.len();
+    if has_own_end && bars.len() < all.len() && last.len() > 1 {
+        last.end -= 1;
+        parts.push(all.len() - 1..all.len());
+    }
+    let bars = all;
 
     let mut kept = vec![];
     let mut times = vec![0.0];
@@ -472,7 +493,7 @@ pub fn shorten(full: &crate::session::Song, heard: &Heard<'_>) -> Option<Short> 
             }
         }
         if let Some(previous) = passages.last_mut() {
-            let next = song.line.iter().find(|n| n.start >= tune.0).map_or(start, |n| n.start);
+            let next = song.line.iter().find(|n| n.start >= tune.0).map_or(until, |n| n.start);
             previous.held += (next - start).max(0);
         }
         let shift = at - start;
@@ -494,50 +515,36 @@ pub fn shorten(full: &crate::session::Song, heard: &Heard<'_>) -> Option<Short> 
         });
     }
 
-    let last = passages.last_mut()?;
-    if !has_own_end {
-        last.tune.1 = song.last_note(stop, leave);
-    }
-    let bar = *kept.last()?;
-    let source = parts.last()?.end - 1;
-    let here = bars[source].start;
-    // A song may end on another chord than the one it is at home in.
-    let own = if has_own_end { heard.chords.last() } else { None };
-    let resting = own.or_else(|| song.tonic(here, source)).cloned();
-    let moves = |n: &crate::note::Note| last.tune.0 <= n.start && n.start < last.tune.1;
-    let is_busy = song
-        .line
-        .iter()
-        .any(|n| moves(n) && n.start >= here + bar.beats * TICKS / 2);
-    let bar = if is_busy || resting.is_none() {
-        kept.push(crate::note::Bar { start: at, ..bar });
-        let until = times[times.len() - 1];
-        times.extend((1..=bar.beats).map(|i| until + interval * f64::from(i)));
-        *kept.last()?
+    let closing = if has_own_end {
+        None
     } else {
-        bar
+        let last = passages.last_mut()?;
+        last.tune.1 = song.last_note(stop, leave);
+        let mut bar = *kept.last()?;
+        let here = bars[leave - 1].start;
+        let resting = song.tonic(here, leave - 1).cloned();
+        let half = here + bar.beats * TICKS / 2;
+        let is_busy = song.line.iter().any(|n| (half..last.tune.1).contains(&n.start));
+        if is_busy || resting.is_none() {
+            last.held += bar.beats * TICKS;
+            bar.start = at;
+            kept.push(bar);
+            let until = times[times.len() - 1];
+            times.extend((1..=bar.beats).map(|i| until + interval * f64::from(i)));
+        }
+        let chord = resting.unwrap_or_else(|| song.home(chorus..stop));
+        Some(Closing { bar, chord })
     };
-    let chord = resting.unwrap_or_else(|| song.home(chorus..stop));
     if kept.len() >= full.bars.len() {
         return None;
     }
-    let mut positions = vec![];
-    for b in &kept[kept.len().saturating_sub(3)..kept.len() - 1] {
-        positions.extend([b.start, b.start + b.beats * TICKS / 2]);
-    }
-    positions.push(kept.last()?.start);
-    let rates = [0.95, 0.88, 0.8, 0.7, 0.6];
-    let slowing = positions
-        .iter()
-        .copied()
-        .zip(rates.into_iter().skip(5 - positions.len()))
-        .collect();
+    let slowing = closing.as_ref().map_or(vec![], |c| slowing(c.bar.start, interval));
     Some(Short {
         bars: kept,
         beats: times,
         passages,
-        has_own_end,
-        closing: Closing { bar, chord },
+        ending: ending.map(|e| all[e.land].start),
+        closing,
         slowing,
     })
 }

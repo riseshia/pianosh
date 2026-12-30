@@ -143,13 +143,15 @@ pub fn short_version(
     };
     let closed = |notes: &[crate::note::Note]| {
         let mut notes = carried(notes);
-        cut.closing.end(&mut notes);
+        if let Some(closing) = &cut.closing {
+            closing.end(&mut notes);
+        }
         notes.sort_by_key(|n| (n.start, n.pitch));
         notes
     };
     let mut sections: Vec<crate::phrases::Section> = vec![];
     let mut last = None;
-    for (i, p) in cut.passages.iter().enumerate() {
+    for p in &cut.passages {
         for (s, section) in full.sections.iter().enumerate() {
             let begins = full.bars[section.first].start.max(p.start);
             let ends = full.bars.get(section.stop).map_or(i32::MAX, |b| b.start).min(p.end);
@@ -159,7 +161,7 @@ pub fn short_version(
             // An upbeat before the first bar belongs to the first section.
             let first = if sections.is_empty() { 0 } else { begins + p.shift };
             let first = cut.bars.partition_point(|b| b.start < first);
-            let is_ending = i > 0 && i + 1 == cut.passages.len() && cut.has_own_end;
+            let is_ending = cut.ending.is_some_and(|e| p.start >= e);
             if last != Some((s, is_ending)) {
                 if let Some(previous) = sections.last_mut() {
                     previous.stop = first;
@@ -197,14 +199,19 @@ pub fn short_version(
     {
         first.0 = 0;
     }
-    // Only the last chord is struck in the last bar.
-    let end = cut.closing.bar.start + 1;
-    let stops = cut.passages.iter().flat_map(|p| {
-        let own = full.stops.iter().filter(|s| s.0 < p.end && p.start < s.1);
-        own.map(|&(from, to)| (from.max(p.start) + p.shift, to.min(p.end) + p.shift))
-            .filter(|s| s.1 < end)
-    });
-    let stops = stops.chain([(end, i32::MAX)]).collect();
+    let mut stops: Vec<(i32, i32)> = vec![];
+    for p in &cut.passages {
+        for &(from, to) in full.stops.iter().filter(|s| s.0 < p.end && p.start < s.1) {
+            let to = if to == i32::MAX { to } else { to.min(p.end) + p.shift };
+            stops.push((from.max(p.start) + p.shift, to));
+        }
+    }
+    if let Some(closing) = &cut.closing {
+        // Only the last chord is struck in the last bar, also by a figure for a whole bar.
+        let last = closing.bar.start;
+        stops.retain(|s| s.1 <= last);
+        stops.push((last + 1, i32::MAX));
+    }
     Some(crate::session::Song {
         name: format!("{}.short", full.name),
         easier: full

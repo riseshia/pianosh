@@ -439,6 +439,17 @@ fn the_short_version_has_a_verse_and_a_chorus_once_and_the_last_phrase() {
     // The introduction comes back as the end.
     assert!(kinds.iter().all(|k| *k == "the same phrase again"), "{found:?}");
     assert!(short.repeated() < 0.5);
+    // The recording ends the song. Nothing is added to it.
+    assert!(short.song.slowing.is_empty());
+    let end = |song: &scoregen_core::session::Song| -> Vec<_> {
+        let last = song.bars[song.bars.len() - 1].start;
+        let notes = song.notes.iter().filter(|n| n.start >= last);
+        notes
+            .map(|n| (n.start - last, n.duration, n.pitch, n.velocity))
+            .collect()
+    };
+    assert!(!end(&song).is_empty());
+    assert_eq!(end(&short.song), end(&song));
 }
 
 #[test]
@@ -508,6 +519,13 @@ fn the_chorus_closes_a_short_version_if_the_recording_ends_in_another_key() {
         .map(|n| n.pitch)
         .min();
     assert_eq!(bass.map(|p| p % 12), Some(0));
+    // It slows down evenly for some three seconds, until the last chord.
+    let slowing = &short.song.slowing;
+    assert_eq!(slowing.last().map(|s| s.0), Some(last));
+    let beats = f64::from(last - slowing[0].0) / 24.0;
+    assert!((2.0..=3.0).contains(&(beats * BEAT)), "{slowing:?}");
+    let steps: Vec<_> = slowing.windows(2).map(|w| w[0].1 - w[1].1).collect();
+    assert!(steps.iter().all(|s| (0.0..0.1).contains(s)), "{slowing:?}");
 }
 
 #[test]
@@ -1047,6 +1065,14 @@ mod the_judge {
         let end = away.song.notes.iter_mut().filter(|n| n.start >= last);
         end.for_each(|n| n.pitch += 1);
         finds(&away, "ends away from home");
+        let mut loud = short();
+        let end = loud
+            .song
+            .notes
+            .iter_mut()
+            .filter(|n| n.start >= last && n.velocity != 96);
+        end.for_each(|n| n.velocity += 30);
+        finds(&loud, "ends louder than before");
         let mut again = short();
         let before = again.repeated();
         // The phrase of the verse in place of the one after it.

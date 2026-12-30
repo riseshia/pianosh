@@ -14,6 +14,8 @@ pub struct Short<'a> {
     full: &'a scoregen_core::session::Song,
     pub song: scoregen_core::session::Song,
     pub passages: Vec<scoregen_core::shorten::Passage>,
+    /// Whether the last chord is not one of the recording.
+    is_closed: bool,
 }
 
 /// Also what an instrument plays in the place of a singer.
@@ -27,11 +29,13 @@ fn end(bar: &scoregen_core::note::Bar) -> i32 {
 
 impl<'a> Short<'a> {
     pub fn new(lead: &'a crate::score::Lead, full: &'a scoregen_core::session::Song) -> Option<Self> {
+        let cut = scoregen_core::build::shortened(full, lead)?;
         Some(Short {
             lead,
             full,
             song: scoregen_core::build::short_version(full, lead)?,
-            passages: scoregen_core::build::shortened(full, lead)?.passages,
+            is_closed: cut.closing.is_some(),
+            passages: cut.passages,
         })
     }
 
@@ -159,10 +163,11 @@ impl<'a> Short<'a> {
             .collect()
     }
 
-    /// A last bar that is not a chord to rest on.
+    /// A last bar that is not a chord to rest on, or that is struck harder than what goes before.
     fn bad_end(&self) -> Option<crate::score::Fault> {
         let bar = self.song.bars[self.song.bars.len() - 1];
-        let last: Vec<_> = self.song.notes.iter().filter(|n| n.start >= bar.start).collect();
+        let (last, earlier): (Vec<&scoregen_core::note::Note>, Vec<_>) =
+            self.song.notes.iter().partition(|n| n.start >= bar.start);
         let held: Vec<_> = last.iter().filter(|n| n.velocity != 96).collect();
         let is_held = held.len() >= 3
             && held
@@ -174,10 +179,17 @@ impl<'a> Short<'a> {
         // The tonics of the major key and of its relative minor.
         let key = *scoregen_core::key::key_signatures(&self.song.notes, &self.song.bars).last()?;
         let home = [(key * 7).rem_euclid(12), (key * 7 + 9).rem_euclid(12)];
-        let what = if !is_held || moves {
+        let loudest = |notes: &mut dyn Iterator<Item = &&scoregen_core::note::Note>| {
+            notes.filter(|n| n.velocity != 96).map(|n| n.velocity).max()
+        };
+        let near = bar.start - 4 * TICKS;
+        let before = loudest(&mut earlier.iter().filter(|n| n.start >= near));
+        let what = if last.is_empty() || self.is_closed && (!is_held || moves) {
             "does not come to rest at the end"
         } else if own != Some(bass) && !home.contains(&bass) {
             "ends away from home"
+        } else if before.is_some_and(|b| loudest(&mut last.iter()).is_some_and(|l| l > b)) {
+            "ends louder than before"
         } else {
             return None;
         };

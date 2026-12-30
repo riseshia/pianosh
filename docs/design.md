@@ -109,7 +109,8 @@ The rules follow these constraints:
 - The end is the last phrase of the recording. It has to begin where a phrase does, and the chord before or after the jump, or at least the key, has to be the same as where the chorus is left.
 - A recording that ends in another key, or fades out within a phrase, does not give an end. Then the last phrase of the chorus closes the song. Nothing is transposed.
 - The jumps are at bar lines, but an upbeat goes with its phrase. A last note that is sung after the bar line is kept.
-- The last bar has one chord that is held: the last one of the recording, or the one that the song is at home in.
+- The end of the recording is played as it is, without a slowing or a chord that is not there. Of a last chord that rings on for many bars, only the last bar is kept.
+- Where the chorus closes the song, a chord that the song is at home in is held under the last note of the tune. Before it, the tempo falls for three seconds as the speed of a runner who comes to a stop.
 
 A song in which no chorus follows a verse has no short version.
 
@@ -123,7 +124,7 @@ A song in which no chorus follows a verse has no short version.
 | Converted | The analysis | A figure of the band is missing, a silence is played through, the singer is covered |
 | Arranged | The original score | A sung note is lost, a grip is out of reach, a repeated bar is changed differently, an easier version is not easier |
 | Shown | The written bars | A bar is not full |
-| Shortened | The full song | A phrase comes twice, a jump cuts a phrase or a sung note, the end does not come to rest |
+| Shortened | The full song | A phrase comes twice, a jump cuts a phrase or a sung note, the end does not come to rest or is louder than what goes before |
 
 ```sh
 cargo run --release -p scoregen-core --example judge song.lead.json person.piano.json song.voice.json
