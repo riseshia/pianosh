@@ -134,6 +134,8 @@ cargo run --release -p scoregen-core --example judge song.lead.json person.piano
 
 The last two files are optional. `listen/examples/hear.rs` writes the first two. The third has the pitch and the loudness of the voice alone, from any pitch tracker, see `heard.rs`. None of this is part of the app.
 
+What a person plays is in their own time and may leave out parts of the song. `person.rs` finds its place by the tune and the chord changes, a few beats at a time, at a tempo that may drift. If the notes do not find a place, because it is another song for example, the judge says so and does not compare them.
+
 There is no overall score, because a short figure that is missing hardly changes an average.
 
 `core/tests/complaints.rs` uses the same judge on made-up songs in which an earlier complaint would come back. It also puts each fault into a healthy score, which the judge has to notice. See [Development](development.md#judge-real-songs) for real songs.

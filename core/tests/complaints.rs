@@ -1332,6 +1332,127 @@ mod the_judge {
         assert!(share(&lead) < 0.75 * all);
     }
 
+    /// Over 48 bars, two of which are never the same. The chords change every bar, or never.
+    fn wandering_song(changes: bool, seed: usize) -> super::score::Lead {
+        let mut random = seed;
+        let mut next = |below: usize| {
+            random = (random * 1_103_515_245 + 12_345) % (1 << 31);
+            (random >> 16) % below
+        };
+        let mut lead = super::song();
+        lead.beats = (0..192).map(|i| i as f64 * super::BEAT).collect();
+        lead.vocal.clear();
+        lead.chords.clear();
+        for bar in 0..48 {
+            let root = if changes { [0, 9, 5, 7, 2, 4][next(6)] } else { 0 };
+            let (start, end) = (bar as f64 * 2.0, (bar + 1) as f64 * 2.0);
+            let tones = [root, root + 4, root + 7].map(|t| t % 12).to_vec();
+            lead.chords.push(scoregen_core::lead::ChordSpan {
+                start,
+                end,
+                tones: tones.clone(),
+                bass: root,
+            });
+            for eighth in 0..8 {
+                if next(5) > 1 {
+                    continue;
+                }
+                let at = start + f64::from(eighth) * super::BEAT / 2.0;
+                // Mostly tones of the chord, so that the tune does not give away more than in a real song.
+                let class = if next(3) > 0 {
+                    tones[next(3)]
+                } else {
+                    [0, 2, 4, 5, 7, 9, 11][next(7)]
+                };
+                lead.vocal.push((at, at + 0.4, 60 + class));
+            }
+        }
+        lead
+    }
+
+    /// The tune, of which each fifth note is missing, over broken chords in eighths. `when` says at what second a beat
+    /// is played, if at all. The beats of the notes are the truth.
+    fn played(
+        lead: &super::score::Lead,
+        when: &dyn Fn(f64) -> Option<f64>,
+    ) -> (super::person::Played, Vec<(f64, i32)>) {
+        let tune = lead.vocal.iter().enumerate().filter(|(i, _)| i % 5 != 4);
+        let tune = tune.map(|(_, n)| (n.0 / super::BEAT, n.2));
+        let below = lead.chords.iter().flat_map(|c| {
+            let tone = |i: usize| {
+                (
+                    c.start / super::BEAT + i as f64 / 2.0,
+                    36 + c.tones[[0, 2, 1, 2][i % 4]],
+                )
+            };
+            (0..8).map(tone)
+        });
+        let mut notes: Vec<_> = tune
+            .chain(below)
+            .filter_map(|(beat, pitch)| Some((when(beat)?, beat, pitch)))
+            .collect();
+        notes.sort_by(|a, b| a.0.total_cmp(&b.0));
+        // Hands are not exact.
+        let uneven = |i: usize| [0.0, 0.02, -0.015, 0.01, -0.02][i % 5];
+        let recorded = notes.iter().enumerate();
+        let recorded = recorded.map(|(i, n)| (n.0 + uneven(i), n.0 + 0.9, n.2 + 3, 70));
+        (recorded.collect(), notes.iter().map(|n| (n.1, n.2)).collect())
+    }
+
+    #[test]
+    fn a_persons_notes_come_to_their_beats() {
+        const BEAT: f64 = super::BEAT;
+        type Way = dyn Fn(f64) -> Option<f64>;
+        let ways: [(&str, &Way); 6] = [
+            ("later", &|b| Some(b * BEAT + 2.3)),
+            ("slower", &|b| Some(b * BEAT * 1.13 + 0.7)),
+            ("drifting", &|b| Some(b * BEAT * (0.95 + 0.0005 * b))),
+            ("no introduction", &|b| (b >= 32.0).then_some((b - 32.0) * BEAT + 1.0)),
+            ("a gap", &|b| match b {
+                ..64.0 => Some(b * BEAT),
+                100.0.. => Some((b - 36.0) * BEAT),
+                _ => None,
+            }),
+            ("a rest", &|b| Some(if b < 96.0 { b * BEAT } else { b * BEAT + 7.7 })),
+        ];
+        for changes in [true, false] {
+            let lead = wandering_song(changes, 7);
+            for (name, when) in ways {
+                let (notes, truth) = played(&lead, when);
+                let found = super::person::on_beats(&notes, &lead);
+                assert!(found.is_sure(), "{name}: {}", found.certainty);
+                assert!(found.notes.len() * 10 >= truth.len() * 9, "{name}");
+                let is_right = |n: &&(f64, i32)| truth.iter().any(|t| t.1 == n.1 && (t.0 - n.0).abs() < 0.15);
+                let right = found.notes.iter().filter(is_right).count();
+                assert!(
+                    right * 50 >= found.notes.len() * 49,
+                    "{name}: {right} of {}",
+                    found.notes.len()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn another_song_is_not_taken_for_this_one() {
+        let other = |changes: bool| played(&wandering_song(changes, 8), &|b| Some(b * super::BEAT)).0;
+        for changes in [true, false] {
+            let found = super::person::on_beats(&other(changes), &wandering_song(changes, 7));
+            assert!(!found.is_sure(), "{}", found.certainty);
+        }
+        let (lead, song) = super::converted(super::song());
+        let witnesses = super::judged::Witnesses {
+            voice: None,
+            person: Some(other(true)),
+        };
+        let judgement = super::judged::judge(&lead, &song, &witnesses);
+        assert_finds(
+            &super::faults(&judgement, &[]),
+            "heard: a person's notes find no place in the song",
+        );
+        assert!(judgement.numbers.keys().all(|n| !n.contains("person")));
+    }
+
     #[test]
     fn finds_what_is_wrong_with_a_short_version() {
         let (lead, song) = super::converted(super::repeating_song());

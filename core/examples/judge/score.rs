@@ -322,13 +322,32 @@ impl<'a> Score<'a> {
         self.by_block(&low)
     }
 
-    pub fn by_block(&self, at: &[f64]) -> Vec<f64> {
+    /// The same for what a person plays below the middle. 0 where the person leaves out some of the block.
+    pub fn bustle_of(&self, person: &crate::person::Aligned) -> Vec<f64> {
+        let low = person.notes.iter().filter(|n| n.1 < MIDDLE).map(|n| n.0);
+        let mut bustle = self.by_block(&low.collect::<Vec<_>>());
+        for (block, (first, last)) in bustle.iter_mut().zip(self.blocks()) {
+            if !person.plays(first, last) {
+                *block = 0.0;
+            }
+        }
+        bustle
+    }
+
+    /// From which beat to which.
+    fn blocks(&self) -> impl Iterator<Item = (f64, f64)> {
+        self.bars.chunks(BLOCK).map(|bars| {
+            let last = bars[bars.len() - 1];
+            let end = f64::from(last.start) / TICKS + f64::from(last.beats);
+            (f64::from(bars[0].start) / TICKS, end)
+        })
+    }
+
+    fn by_block(&self, at: &[f64]) -> Vec<f64> {
         let mut at: Vec<_> = at.iter().map(|b| (b * 4.0).round() as i64).collect();
         at.sort_unstable();
         at.dedup();
-        let blocks = self.bars.chunks(BLOCK).map(|bars| {
-            let first = f64::from(bars[0].start) / TICKS;
-            let last = f64::from(bars[bars.len() - 1].start) / TICKS + f64::from(bars[bars.len() - 1].beats);
+        let blocks = self.blocks().map(|(first, last)| {
             let struck = at
                 .iter()
                 .filter(|b| (first..last).contains(&(**b as f64 / 4.0)))
