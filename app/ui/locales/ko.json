@@ -187,7 +187,7 @@
   "version.name": "버전 이름",
   "version.name-about": "비워 두면 자동으로 붙인 이름을 써요.",
   "version.full": "풀버전",
-  "version.short": "숏컷",
+  "version.short": "숏",
   "step.preparing": "준비하는 중",
   "step.kind": "어떤 종류의 곡인지 알아보는 중",
   "step.download": "모델을 받는 중 {detail}GB (처음 한 번만)",
