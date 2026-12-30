@@ -81,6 +81,17 @@ pub struct Model {
     left: u64,
 }
 
+/// What an analysis would run on.
+#[derive(serde::Serialize)]
+pub struct Device {
+    /// The graphics card, if one would be used.
+    card: Option<String>,
+    /// Why none would be used.
+    reason: Option<scoregen_core::message::Message>,
+    /// Whether the last analysis had to do with the processor what it wanted to do with a graphics card.
+    fell_back: bool,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Hash, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Version {
@@ -136,6 +147,7 @@ pub struct Library {
 }
 
 const HAND: &str = "hand.json";
+const FELL_BACK: &str = "fell-back.json";
 /// What `song.json` is called when the song is to be deleted, for the app may be closed before that is done.
 const REMOVED: &str = "removed.json";
 const GONE: &str = "error.no-such-song";
@@ -217,6 +229,19 @@ impl Library {
     pub fn model(&self) -> Model {
         let (done, left) = self.listener.amounts();
         Model { done, left }
+    }
+
+    pub fn device(&self) -> Device {
+        let fell_back = std::fs::read_to_string(self.folder.join(FELL_BACK)).is_ok_and(|text| text == "true");
+        let (card, reason) = match self.listener.card() {
+            Ok(card) => (Some(card), None),
+            Err(reason) => (None, Some(reason)),
+        };
+        Device {
+            card,
+            reason,
+            fell_back,
+        }
     }
 
     pub fn model_folder(&self) -> Result<&std::path::Path, scoregen_core::message::Message> {
@@ -459,6 +484,10 @@ impl Library {
                 ..entry
             })
         });
+        // Whoever stops a slow analysis on the processor wants to know why it was slow.
+        if task.fell_back() || (result.is_ok() && task.has_run()) {
+            let _ = write(&self.folder.join(FELL_BACK), &task.fell_back());
+        }
         self.finish(id, &task, result);
     }
 

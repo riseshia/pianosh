@@ -13,7 +13,7 @@ This guide covers adding a recording, choosing an arrangement, and exporting the
 
 The app gets the models from the addresses where their authors publish them. Two of them, SheetSage2 and MERT-v2-FullSong, are licensed under CC BY-NC 4.0 and may not be used commercially.
 
-To see how much space the models take, or to delete them, click **Settings** on the song list.
+To see how much space the models take, or to delete them, click **Settings** on the song list. The settings also show whether songs are analysed on the graphics card or on the slower processor.
 
 Audio is processed on your computer and is not uploaded.
 

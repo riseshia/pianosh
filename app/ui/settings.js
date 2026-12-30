@@ -10,6 +10,11 @@ $('locale').onchange = () => { localStorage.setItem('locale', $('locale').value)
 invoke('hand').then(({ span }) => { $('span').value = span }).catch(complain)
 $('span').onchange = () => { complain(); invoke('set_hand', { size: { span: $('span').valueAsNumber || 0 } }).catch(complain) }
 
+invoke('device').then(({ card, reason, fell_back }) => {
+  $('device').textContent = card ? t('device.card', { name: card }) : t('device.processor')
+  say('reason', reason ? told(reason) : fell_back ? t('device.fell-back') : '')
+}).catch(complain)
+
 const gigabytes = bytes => (bytes / 1e9).toFixed(1)
 let all
 async function show() {

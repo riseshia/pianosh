@@ -55,6 +55,11 @@ fn model(library: Library) -> crate::library::Model {
     library.model()
 }
 
+#[tauri::command(async)]
+fn device(library: Library) -> crate::library::Device {
+    library.device()
+}
+
 #[tauri::command]
 fn hand(library: Library) -> scoregen_core::hand::Size {
     library.hand()
@@ -293,6 +298,7 @@ fn main() {
             songs,
             agree_to_download,
             model,
+            device,
             hand,
             set_hand,
             open_model_folder,

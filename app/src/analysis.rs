@@ -117,6 +117,11 @@ impl Listener {
         self.models.get_or_init(open).as_ref().map_err(Clone::clone)
     }
 
+    /// The name of the graphics card that an analysis would use now, or why there is none.
+    pub fn card(&self) -> Result<String, scoregen_core::message::Message> {
+        scoregen_listen::device::card(self.opened()?)
+    }
+
     /// Downloads them first if they are not there.
     fn models(
         &self,
