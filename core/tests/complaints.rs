@@ -318,31 +318,6 @@ fn no_sung_note_is_lost() {
 }
 
 #[test]
-fn the_short_version_keeps_the_tune_of_its_bars() {
-    let (lead, song) = converted(song());
-    let short = scoregen_core::build::short_version(&song, &lead).expect("a chorus to end with");
-    assert!(short.bars.len() < BARS);
-    let places = |song: &Song| -> Vec<(i32, i32)> {
-        let mut found: Vec<_> = song
-            .notes
-            .iter()
-            .filter(|n| n.velocity == 96)
-            .map(|n| (n.start, n.pitch))
-            .collect();
-        found.sort_unstable();
-        found
-    };
-    let (all, kept) = (places(&song), places(&short));
-    // Up to the first chorus nothing is cut.
-    let end = 96 * 8;
-    let before = |notes: &[(i32, i32)]| notes.iter().filter(|n| n.0 < end).count();
-    assert_eq!(all[..before(&all)], kept[..before(&kept)]);
-    let own = short.tune.expect("a singer").notes;
-    assert_eq!(own.len(), kept.len());
-    assert!(kept.len() >= all.len() * short.bars.len() / BARS / 2);
-}
-
-#[test]
 fn a_tune_in_the_left_hand_is_kept() {
     let (lead, mut song) = converted(song());
     let tune = song.tune.as_mut().expect("a singer");

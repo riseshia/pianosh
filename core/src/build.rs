@@ -114,47 +114,74 @@ pub fn from_lead(
     })
 }
 
-/// The exported song omits the original beat times, section boundaries and closing chord.
+/// Which bars the short version has.
+pub fn shortened(
+    full: &crate::session::Song,
+    lead: &crate::lead::Lead<impl crate::lead::Loudness>,
+) -> Option<crate::shorten::Short> {
+    let heard = crate::shorten::Heard {
+        beats: &crate::lead::edges(&lead.beats)?,
+        sections: &lead.sections,
+        chords: &lead.chords,
+        loudness: lead.loudness.iter().map(|l| (*l).into()).collect(),
+    };
+    crate::shorten::shorten(full, &heard)
+}
+
+/// A song that takes less time, with an ending of its own.
 pub fn short_version(
     full: &crate::session::Song,
     lead: &crate::lead::Lead<impl crate::lead::Loudness>,
 ) -> Option<crate::session::Song> {
-    let beats = crate::lead::edges(&lead.beats)?;
-    let mut sections = lead.sections.clone();
-    if full.tune.is_some() {
-        let limit = beats.last()? + 60.0;
-        for (a, b, _) in &mut sections {
-            for t in [a, b] {
-                *t = t.clamp(0.0, limit);
+    let cut = shortened(full, lead)?;
+    let carried = |notes: &[crate::note::Note]| {
+        let mut all = std::collections::BTreeMap::new();
+        for n in cut.passages.iter().flat_map(|p| p.carry(notes)) {
+            all.entry((n.start, n.pitch)).or_insert(n);
+        }
+        all.into_values().collect::<Vec<_>>()
+    };
+    let closed = |notes: &[crate::note::Note]| {
+        let mut notes = carried(notes);
+        cut.closing.end(&mut notes);
+        notes.sort_by_key(|n| (n.start, n.pitch));
+        notes
+    };
+    let mut sections: Vec<crate::phrases::Section> = vec![];
+    let mut last = None;
+    for (i, p) in cut.passages.iter().enumerate() {
+        for (s, section) in full.sections.iter().enumerate() {
+            let begins = full.bars[section.first].start.max(p.start);
+            let ends = full.bars.get(section.stop).map_or(i32::MAX, |b| b.start).min(p.end);
+            if begins >= ends {
+                continue;
+            }
+            // An upbeat before the first bar belongs to the first section.
+            let first = if sections.is_empty() { 0 } else { begins + p.shift };
+            let first = cut.bars.partition_point(|b| b.start < first);
+            let is_ending = i > 0 && i + 1 == cut.passages.len() && cut.has_own_end;
+            if last != Some((s, is_ending)) {
+                if let Some(previous) = sections.last_mut() {
+                    previous.stop = first;
+                }
+                sections.push(crate::phrases::Section {
+                    first,
+                    stop: cut.bars.len(),
+                });
+                last = Some((s, is_ending));
             }
         }
     }
-    let cut = crate::shorten::shorten(&full.notes, &full.bars, &beats, &sections, lead.chords.last()?)?;
-    let leave = cut.bars.partition_point(|b| b.start < cut.passages[0].end);
-    let mut sections: Vec<_> = full
-        .sections
-        .iter()
-        .filter(|s| s.first < leave)
-        .map(|s| crate::phrases::Section {
-            stop: s.stop.min(leave),
-            first: s.first,
-        })
-        .collect();
-    sections.push(crate::phrases::Section {
-        first: leave,
-        stop: cut.bars.len(),
-    });
     let tune = full.tune.as_ref().map(|t| {
-        let mut result = crate::arrange::Tune::default();
-        for p in &cut.passages {
-            result.notes.extend(p.carry(&t.notes));
-            for &(a, b) in &t.spans {
-                if a < p.end && b > p.start {
-                    result.spans.push((a.max(p.start) + p.shift, b.min(p.end) + p.shift));
-                }
-            }
+        let spans = cut.passages.iter().flat_map(|p| {
+            let (from, to) = (p.tune.0, p.tune.1.min(p.end));
+            let inside = t.spans.iter().filter(move |s| s.0 < to && from < s.1);
+            inside.map(move |s| (s.0.max(from) + p.shift, s.1.min(p.end) + p.shift))
+        });
+        crate::arrange::Tune {
+            notes: carried(&t.notes),
+            spans: spans.collect(),
         }
-        result
     });
     let mut paces: Vec<(i32, f64)> = vec![];
     for p in &cut.passages {
@@ -164,39 +191,31 @@ pub fn short_version(
         }
         paces.extend(carried.iter().map(|(position, share)| (position + p.shift, *share)));
     }
-    let easier = full.easier.as_ref().map(|versions| {
-        versions.each_ref().map(|notes| {
-            // The chord that closes a version without a join is new.
-            let closing = cut
-                .notes
-                .iter()
-                .filter(|n| cut.passages.len() == 1 && n.start >= cut.passages[0].end);
-            let carried = cut.passages.iter().flat_map(|p| p.carry(notes));
-            carried.chain(closing.copied()).collect()
-        })
-    });
+    if let Some(first) = paces
+        .first_mut()
+        .filter(|f| f.0 == cut.passages[0].start + cut.passages[0].shift)
+    {
+        first.0 = 0;
+    }
+    // Only the last chord is struck in the last bar.
+    let end = cut.closing.bar.start + 1;
     let stops = cut.passages.iter().flat_map(|p| {
-        // A version without a join closes with a chord of its own.
-        let is_open = cut.notes.iter().all(|n| n.start < p.end + p.shift);
         let own = full.stops.iter().filter(|s| s.0 < p.end && p.start < s.1);
-        own.map(move |&(from, to)| {
-            let until = if is_open && to == i32::MAX {
-                to
-            } else {
-                to.min(p.end) + p.shift
-            };
-            (from.max(p.start) + p.shift, until)
-        })
+        own.map(|&(from, to)| (from.max(p.start) + p.shift, to.min(p.end) + p.shift))
+            .filter(|s| s.1 < end)
     });
-    let stops = stops.collect();
+    let stops = stops.chain([(end, i32::MAX)]).collect();
     Some(crate::session::Song {
         name: format!("{}.short", full.name),
-        easier,
+        easier: full
+            .easier
+            .as_ref()
+            .map(|versions| versions.each_ref().map(|n| closed(n))),
         stops,
-        notes: cut.notes,
-        bars: cut.bars,
+        notes: closed(&full.notes),
         seconds_per_beat: crate::quantize::interval(&cut.beats),
         duration: cut.beats.last()? - cut.beats[0],
+        bars: cut.bars,
         tune,
         sections,
         slowing: cut.slowing,

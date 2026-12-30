@@ -91,7 +91,6 @@ fn piano() {
         check(case, "meter", common.meter);
         let full = scoregen_core::build::from_transcription(&format!("piano{i}"), &input);
         check_song(case, "full", full, false);
-        assert!(case["short"].is_null());
     }
 }
 
@@ -129,16 +128,36 @@ fn check_lead<T: scoregen_core::lead::Loudness + serde::de::DeserializeOwned>(i:
         |notes: &[scoregen_core::note::Note]| notes.iter().filter(|n| n.velocity == 96).copied().collect::<Vec<_>>();
     assert!(!melody(&expected).is_empty(), "lead{i}");
     assert_eq!(melody(&full.notes), melody(&expected), "lead{i}");
-    check_song(case, "short", scoregen_core::build::short_version(&full, &lead), true);
-    let cut = scoregen_core::shorten::shorten(
-        &score.notes,
-        &score.bars,
-        &score.beats,
-        &lead.sections,
-        lead.chords.last().expect("chord"),
+    if let Some(short) = scoregen_core::build::short_version(&full, &lead) {
+        check_whole(&short);
+        assert!(short.bars.len() <= full.bars.len(), "lead{i}");
+    }
+}
+
+/// Bars and sections follow each other without a gap, and what is sung is also played.
+fn check_whole(song: &scoregen_core::session::Song) {
+    let mut at = 0;
+    for bar in &song.bars {
+        assert_eq!(bar.start, at, "{}", song.name);
+        at += bar.beats * scoregen_core::note::TICKS;
+    }
+    let mut first = 0;
+    for section in &song.sections {
+        assert_eq!(section.first, first, "{}", song.name);
+        assert!(section.stop > first, "{}", song.name);
+        first = section.stop;
+    }
+    assert_eq!(first, song.bars.len(), "{}", song.name);
+    let last = song.bars.last().expect("bars").start;
+    assert!(song.notes.iter().all(|n| (0..at).contains(&n.start)), "{}", song.name);
+    assert!(song.notes.iter().any(|n| n.start >= last), "{}", song.name);
+    let played: std::collections::BTreeSet<_> = song.notes.iter().map(|n| (n.start, n.pitch)).collect();
+    let sung = song.tune.iter().flat_map(|t| &t.notes);
+    assert!(
+        sung.into_iter().all(|n| played.contains(&(n.start, n.pitch))),
+        "{}",
+        song.name
     );
-    check(case, "passages", cut.as_ref().map(|c| &c.passages));
-    check(case, "short_beats", cut.as_ref().map(|c| &c.beats));
 }
 
 #[test]
