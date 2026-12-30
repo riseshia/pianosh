@@ -3,12 +3,8 @@ const HALF: i32 = TICKS / 2;
 const SIXTEENTH: i32 = TICKS / 4;
 /// Seconds for a beat.
 pub const FAST: f64 = 0.45;
-/// In a second. Pianists who arrange such songs hardly play more with one hand, even if the bass does.
-const MOST_ATTACKS: f64 = 5.0;
 /// Below, the left hand is at work.
 pub const MIDDLE: i32 = 58;
-/// Bars that show what the bass does in every other bar.
-const FEWEST_TURNS: usize = 3;
 
 fn above(tone: i32, low: i32) -> i32 {
     low + (tone - low).rem_euclid(12)
@@ -231,25 +227,6 @@ fn leave_in_time(notes: &mut Notes, fills: &[crate::note::Note], seconds: f64) {
     }
 }
 
-fn groove(bars: &[crate::note::Bar], onsets: &[f64]) -> Vec<i32> {
-    let mut counts = std::collections::BTreeMap::new();
-    for bar in bars {
-        let mut hits = std::collections::BTreeSet::from([0]);
-        for &o in onsets {
-            if o >= bar.start as f64 && o < (bar.start + bar.beats * TICKS) as f64 {
-                hits.insert(((o - bar.start as f64) / HALF as f64).round_ties_even() as i32 * HALF);
-            }
-        }
-        for p in hits {
-            *counts.entry(p).or_insert(0) += 1;
-        }
-    }
-    counts
-        .into_iter()
-        .filter_map(|(p, c)| (2 * c >= bars.len()).then_some(p))
-        .collect()
-}
-
 fn voicing(tones: impl Iterator<Item = i32>, low: i32) -> Vec<i32> {
     let mut pitches: Vec<_> = tones.map(|t| above(t, low)).collect();
     pitches.sort();
@@ -262,7 +239,6 @@ type Span<'a> = (i32, i32, &'a crate::lead::ChordSpan);
 struct Style<'a> {
     /// From 0, for the quiet passages of a song, to 2.
     energy: usize,
-    groove: &'a [i32],
     /// Between the notes of a broken chord.
     step: i32,
     /// What the band plays in this bar.
@@ -280,9 +256,7 @@ fn accompany(
     spans: &[Span<'_>],
     style: &Style<'_>,
 ) -> Vec<crate::note::Note> {
-    let &Style {
-        energy, groove, step, ..
-    } = style;
+    let &Style { energy, step, .. } = style;
     let stop = bar.start + bar.beats * TICKS;
     let mut notes = vec![];
     let mut play = |start, duration, pitch, velocity| {
@@ -361,16 +335,6 @@ fn accompany(
             play(start, length, p, 74);
         }
     }
-    let attacks = |start: i32, end: i32| {
-        std::iter::once(start)
-            .chain(
-                groove
-                    .iter()
-                    .map(|p| bar.start + p)
-                    .filter(move |&at| energy == 2 && start < at && at < end),
-            )
-            .collect::<Vec<_>>()
-    };
     if melody.is_empty() {
         let high = style.heard.high(bar.start);
         for &(a, b, c) in spans {
@@ -379,7 +343,7 @@ fn accompany(
             if end <= start {
                 continue;
             }
-            // What the instruments strike together there, or else the rhythm of the bass.
+            // What the instruments strike together there, or else the chord once.
             let mut times: Vec<i32> = vec![];
             for group in high.chunk_by(|a, b| a.start == b.start).filter(|g| g.len() > 1) {
                 let at = group[0].start;
@@ -388,7 +352,7 @@ fn accompany(
                 }
             }
             if times.is_empty() {
-                times = attacks(start, end);
+                times.push(start);
             }
             for (i, &at) in times.iter().enumerate() {
                 let next = times.get(i + 1).copied().unwrap_or(end);
@@ -765,11 +729,6 @@ pub fn compose<T: crate::lead::Loudness>(lead: &crate::lead::Lead<T>) -> Option<
         .filter(|(a, b)| b - a >= HALF && *b < ending)
         .collect();
     let stops = with_basses(&stops, &spans, &between);
-    let onsets: Vec<_> = lead
-        .bass_onsets
-        .iter()
-        .map(|&t| crate::quantize::ticks(t, &beats))
-        .collect();
     let mut members = std::collections::BTreeMap::<_, Vec<_>>::new();
     let mut sections = vec![];
     let mut counts = std::collections::BTreeMap::new();
@@ -786,8 +745,6 @@ pub fn compose<T: crate::lead::Loudness>(lead: &crate::lead::Lead<T>) -> Option<
     }
     let meter = bars.iter().min_by_key(|b| -counts[&b.beats])?.beats;
     let mut loud = std::collections::BTreeMap::new();
-    let mut grooves = std::collections::BTreeMap::new();
-    let mut turns = std::collections::BTreeMap::new();
     let tempo = crate::quantize::interval(&beats);
     for (s, group) in members {
         let levels: Vec<_> = group
@@ -798,16 +755,6 @@ pub fn compose<T: crate::lead::Loudness>(lead: &crate::lead::Lead<T>) -> Option<
             })
             .collect();
         loud.insert(s, T::mean(&levels));
-        // A bass often answers itself in every other bar.
-        for turn in 0..2 {
-            let own: Vec<_> = group.iter().copied().skip(turn).step_by(2).collect();
-            let mut hits = groove(if own.len() < FEWEST_TURNS { &group } else { &own }, &onsets);
-            if hits.len() as f64 > MOST_ATTACKS * f64::from(group[0].beats) * tempo {
-                // Those that lead to a strong beat.
-                hits.retain(|p| p % TICKS == 0 || p % (2 * TICKS) == TICKS + HALF);
-            }
-            grooves.insert((s, turn), hits);
-        }
     }
     let mut values: Vec<_> = loud.values().copied().collect();
     values.sort_by(|a, b| (*a).into().total_cmp(&(*b).into()));
@@ -855,11 +802,8 @@ pub fn compose<T: crate::lead::Loudness>(lead: &crate::lead::Lead<T>) -> Option<
     let hands = |density| crate::left::hands(&own, density, tempo);
     let full = hands(crate::left::Density::Full);
     let mut notes = Notes::new();
-    for (i, (&bar, &s)) in bars.iter().zip(&sections).enumerate() {
+    for (i, &bar) in bars.iter().enumerate() {
         let energy = energies[i];
-        let seen: &mut usize = turns.entry(s).or_default();
-        let turn = *seen % 2;
-        *seen += 1;
         let end = bar.start + bar.beats * TICKS;
         let first = line.partition_point(|n| n.start < bar.start);
         let inside = &line[first..line.partition_point(|n| n.start < end)];
@@ -869,7 +813,6 @@ pub fn compose<T: crate::lead::Loudness>(lead: &crate::lead::Lead<T>) -> Option<
         let filled: Vec<_> = between.iter().filter(own).copied().collect();
         let style = Style {
             energy,
-            groove: &grooves[&(s, turn)],
             step,
             heard: &parts[i],
             left: &full[i],
@@ -972,7 +915,6 @@ mod tests {
         };
         let style = super::Style {
             energy: 1,
-            groove: &[0, 12, 72],
             step: super::HALF,
             heard: &crate::heard::Part::default(),
             left: &[],
@@ -1164,7 +1106,6 @@ mod tests {
             [(0, 41), (24, 48), (48, 57), (72, 53)].map(|(start, pitch)| crate::note::Note { pitch, ..sung(start) });
         let style = super::Style {
             energy: 2,
-            groove: &[0],
             step: super::HALF,
             heard: &crate::heard::Part::default(),
             left: &left,
@@ -1203,7 +1144,6 @@ mod tests {
         };
         let style = super::Style {
             energy: 1,
-            groove: &[0],
             step: super::HALF,
             heard: &heard,
             left: &[],
