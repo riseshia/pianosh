@@ -10,9 +10,13 @@ $('locale').onchange = () => { localStorage.setItem('locale', $('locale').value)
 invoke('hand').then(({ span }) => { $('span').value = span }).catch(complain)
 $('span').onchange = () => { complain(); invoke('set_hand', { size: { span: $('span').valueAsNumber || 0 } }).catch(complain) }
 
+// macOS tries a library in several places and names them all with their folders. The first says why, and the folders can
+// tell who the user is.
+const shorten = text => text.replace(/\), '.*/s, ')').replace(/(^|[\s'"(])\/[^'",()]*\//g, '$1')
+
 invoke('device').then(({ card, reason, fell_back }) => {
   $('device').textContent = reason ? t('device.processor') : card ? t('device.card', { name: card }) : t('device.unnamed-card')
-  say('reason', reason ? told(reason) : fell_back ? t('device.fell-back') : '')
+  say('reason', reason ? shorten(told(reason)) : fell_back ? t('device.fell-back') : '')
 }).catch(complain)
 
 const gigabytes = bytes => (bytes / 1e9).toFixed(1)
