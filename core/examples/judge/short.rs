@@ -173,7 +173,7 @@ impl<'a> Short<'a> {
         let is_held = held.len() >= 3
             && held
                 .iter()
-                .all(|n| n.start == bar.start && n.start + n.duration == end(&bar));
+                .all(|n| n.start == bar.start && n.start + n.duration >= end(&bar));
         let moves = last.iter().any(|n| 2 * (n.start - bar.start) >= bar.beats * TICKS);
         let bass = held.iter().map(|n| n.pitch).min().unwrap_or_default() % 12;
         let own = self.lead.chords.last().map(|c| c.bass % 12);

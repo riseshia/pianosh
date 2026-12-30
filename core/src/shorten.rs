@@ -61,10 +61,22 @@ impl Passage {
     }
 }
 
+/// How the tune goes over a jump.
+struct Join {
+    /// Where the tune before it ends, and where the one after it begins.
+    tune: (i32, i32),
+    /// How long the last note may ring on after the bar line.
+    room: i32,
+    /// Whether that is as long as it does.
+    is_whole: bool,
+}
+
 /// A last chord for a song whose recording does not give one.
 #[derive(Clone, Debug)]
 pub struct Closing {
+    /// Where it is struck.
     pub bar: crate::note::Bar,
+    until: i32,
     chord: crate::lead::ChordSpan,
 }
 
@@ -90,7 +102,7 @@ impl Closing {
         let held: Vec<_> = pitches
             .map(|pitch| crate::note::Note {
                 start,
-                duration: self.bar.beats * TICKS,
+                duration: self.until - start,
                 pitch,
                 velocity,
                 onset: 0.0,
@@ -227,7 +239,11 @@ impl Song<'_> {
         let mut best: Option<(usize, Ending)> = None;
         let mut offer = |leave: usize, land: usize, is_same: bool| {
             let length = self.seconds(land, count);
-            if land + PHRASE > count || length > LONGEST_ENDING || land <= leave {
+            if land + PHRASE > count
+                || length > LONGEST_ENDING
+                || land <= leave
+                || !self.join(stop, leave, land).is_whole
+            {
                 return;
             }
             let (from, to) = (self.bars[leave].start, self.bars[land].start);
@@ -303,6 +319,29 @@ impl Song<'_> {
         rest.unwrap_or(line).min(self.upbeat(line))
     }
 
+    /// Where the last note before a place ends.
+    fn rings(&self, before: i32) -> i32 {
+        let last = self.line.iter().rfind(|n| n.start < before);
+        last.map_or(0, |n| n.start + n.duration)
+    }
+
+    /// From the bar line before `leave` to the one before `land`, in a song whose chorus ends at `stop`.
+    fn join(&self, stop: usize, leave: usize, land: usize) -> Join {
+        let start = self.bars[land].start;
+        let until = self.last_note(stop, leave);
+        let held = self.rings(until) - end(&self.bars[leave - 1]);
+        let upbeat = self.upbeat(start);
+        // It would cut the last note before the jump.
+        let from = if held <= upbeat - start { upbeat } else { start };
+        let next = self.line.iter().find(|n| n.start >= from);
+        let room = next.map_or(i32::MAX, |n| (n.start - start).max(0));
+        Join {
+            tune: (until, from),
+            room,
+            is_whole: held <= room,
+        }
+    }
+
     /// Where to begin before the verse, which is not where the recording does if it takes its time.
     fn beginning(&self, verse: usize) -> usize {
         let before = self.sections.iter().rev().filter(|s| s.0 < verse);
@@ -332,12 +371,13 @@ impl Song<'_> {
     }
 
     /// Passages that come again right after themselves. The second one stays, because it leads on.
-    fn repeats(&self, part: std::ops::Range<usize>) -> Vec<std::ops::Range<usize>> {
+    fn repeats(&self, part: std::ops::Range<usize>, stop: usize) -> Vec<std::ops::Range<usize>> {
         let mut found = vec![];
         for a in part.clone().filter(|&i| self.is_phrase(i)) {
             for b in (a + PHRASE..part.end).filter(|&i| self.is_phrase(i)) {
                 let count = (b - a).min(part.end - b);
-                if count >= PHRASE && 10 * count >= 6 * (b - a) && self.likeness(a, b, count) >= SAME {
+                let is_same = 10 * count >= 6 * (b - a) && self.likeness(a, b, count) >= SAME;
+                if count >= PHRASE && is_same && (a == 0 || self.join(stop, a, b).is_whole) {
                     found.push(a..b);
                 }
             }
@@ -433,7 +473,7 @@ pub fn shorten(full: &crate::session::Song, heard: &Heard<'_>) -> Option<Short> 
     let chorus_tail = own(ending.as_ref().is_some_and(|e| e.is_same && e.leave < stop));
     for (part, more) in [(chorus..leave.min(stop), chorus_tail), (verse..chorus, 0)] {
         let mut bars_left = part.len() + more;
-        for repeat in song.repeats(part) {
+        for repeat in song.repeats(part, stop) {
             let seconds = song.seconds(repeat.start, repeat.end);
             let is_free = left_out.iter().all(|r| r.end <= repeat.start || repeat.end <= r.start);
             if is_free && bars_left >= FEWEST + repeat.len() && length - seconds >= SHORTEST {
@@ -476,22 +516,10 @@ pub fn shorten(full: &crate::session::Song, heard: &Heard<'_>) -> Option<Short> 
             }
         }
         if let Some(previous) = passages.last_mut() {
-            let line = &song.line;
             let left = bars.partition_point(|b| b.start < previous.end);
-            previous.tune.1 = song.last_note(stop, left);
-            let upbeat = song.upbeat(start);
-            // It would cut the last note before the jump.
-            let sounds = line
-                .iter()
-                .filter(|n| (previous.start..previous.tune.1).contains(&n.start));
-            let rings = sounds.map(|n| n.start + n.duration).max().unwrap_or(0);
-            if rings - previous.end <= upbeat - start {
-                tune.0 = upbeat;
-            }
-        }
-        if let Some(previous) = passages.last_mut() {
-            let next = song.line.iter().find(|n| n.start >= tune.0).map_or(until, |n| n.start);
-            previous.held += (next - start).max(0);
+            let join = song.join(stop, left, part.start);
+            (previous.tune.1, tune.0) = join.tune;
+            previous.held += join.room.min(until - start);
         }
         let shift = at - start;
         for beat in start / TICKS - lead_in..until / TICKS {
@@ -522,15 +550,21 @@ pub fn shorten(full: &crate::session::Song, heard: &Heard<'_>) -> Option<Short> 
         let resting = song.tonic(here, leave - 1).cloned();
         let half = here + bar.beats * TICKS / 2;
         let is_busy = song.line.iter().any(|n| (half..last.tune.1).contains(&n.start));
-        if is_busy || resting.is_none() {
-            last.held += bar.beats * TICKS;
+        let rings = song.rings(last.tune.1);
+        let mut until = at;
+        if is_busy || resting.is_none() || rings > last.held {
             bar.start = at;
-            kept.push(bar);
-            let until = times[times.len() - 1];
-            times.extend((1..=bar.beats).map(|i| until + interval * f64::from(i)));
+            // The last chord is held for as long as the last note.
+            while until == at || rings > last.held {
+                kept.push(crate::note::Bar { start: until, ..bar });
+                let time = times[times.len() - 1];
+                times.extend((1..=bar.beats).map(|i| time + interval * f64::from(i)));
+                until += bar.beats * TICKS;
+                last.held += bar.beats * TICKS;
+            }
         }
         let chord = resting.unwrap_or_else(|| song.home(chorus..stop));
-        Some(Closing { bar, chord })
+        Some(Closing { bar, until, chord })
     };
     if kept.len() >= full.bars.len() {
         return None;

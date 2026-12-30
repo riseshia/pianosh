@@ -578,6 +578,50 @@ fn an_upbeat_goes_with_its_phrase_where_a_repeat_is_left_out() {
     assert_eq!(upbeats(15.0), 0);
 }
 
+/// The last sung note before a bar, counted from 0, is held for so many beats after the bar line.
+fn held_over(lead: &mut score::Lead, bar: usize, beats: f64) {
+    let line = (4 * bar) as f64 * BEAT;
+    let end = line + beats * BEAT;
+    // Without the upbeat.
+    let is_free = |n: &(f64, f64, i32)| !(line - BEAT - 0.01..end).contains(&n.0);
+    lead.vocal.retain(is_free);
+    lead.instrumental.retain(is_free);
+    let last = lead.vocal.iter_mut().rfind(|n| n.0 < line).expect("a singer");
+    last.1 = end - 0.02;
+}
+
+#[test]
+fn a_sung_note_that_is_held_over_a_jump_is_kept() {
+    let [a, b, _] = VERSE;
+    let [d, e, f] = CHORUS;
+    let [i, o] = BAND;
+    let mut repeated = song_of(&[
+        ("intro", &[i]),
+        ("verse", &[a, b]),
+        ("chorus", &[d, e, d, e, d, e]),
+        ("bridge", &[f, a]),
+        ("chorus", &[d, e]),
+        ("outro", &[i, o]),
+    ]);
+    // Without this, the second half of the chorus would follow the verse.
+    held_over(&mut repeated, 12, 2.0);
+    // The last phrase would follow this chorus.
+    let mut ending = repeating_song();
+    held_over(&mut ending, 48, 10.0);
+    for (name, lead) in [("repeat", repeated), ("ending", ending)] {
+        let (lead, song) = converted(lead);
+        let short = short::Short::new(&lead, &song).expect("a short version");
+        let cut: Vec<_> = short
+            .faults()
+            .into_iter()
+            .filter(|f| f.what == "sung note cut")
+            .collect();
+        assert!(cut.is_empty(), "{name}: {cut:?}");
+        let ends_open = short.faults().iter().any(|f| f.what.contains("at the end"));
+        assert!(!ends_open, "{name}");
+    }
+}
+
 #[test]
 fn a_section_may_be_a_verse_or_a_chorus_by_another_name() {
     let (lead, song) = converted(repeating_song());
