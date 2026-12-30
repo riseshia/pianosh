@@ -671,8 +671,7 @@ fn ending(loudness: &[impl crate::lead::Loudness]) -> i32 {
         .map_or(i32::MAX, |last| (last as i32 + 1) * TICKS)
 }
 
-/// Adds the bass that comes after each stop. Where no chord is known, it is that of a stop with the same after it, or
-/// else the lowest note there.
+/// Adds the bass that comes after each stop. Where no chord is known, it is the lowest note there.
 fn with_basses(stops: &[(i32, i32)], spans: &[Span<'_>], fills: &[crate::note::Note]) -> Vec<(i32, i32, Option<i32>)> {
     let known = |at: i32| {
         spans
@@ -680,16 +679,10 @@ fn with_basses(stops: &[(i32, i32)], spans: &[Span<'_>], fills: &[crate::note::N
             .find(|(a, b, _)| *a <= at && at < *b)
             .map(|(_, _, c)| c.bass)
     };
-    let after = |at: i32| -> Vec<i32> { fills.iter().filter(|n| n.start == at).map(|n| n.pitch).collect() };
-    let bass = |to: i32| {
-        let played = after(to);
-        let lowest = played.first()? % 12;
-        let same = stops.iter().filter(|(_, other)| after(*other) == played);
-        same.filter_map(|(_, other)| known(*other)).next().or(Some(lowest))
-    };
+    let lowest = |at: i32| fills.iter().find(|n| n.start == at).map(|n| n.pitch % 12);
     stops
         .iter()
-        .map(|&(from, to)| (from, to, known(to).or_else(|| bass(to))))
+        .map(|&(from, to)| (from, to, known(to).or_else(|| lowest(to))))
         .collect()
 }
 
