@@ -68,7 +68,8 @@ fn likeness(a: &Rhythm, b: &Rhythm) -> f64 {
     2.0 * a.intersection(b).count() as f64 / (a.len() + b.len()).max(1) as f64
 }
 
-fn figure(bars: &[&Bar]) -> Figure {
+/// `turns` has the place of each bar in its section.
+fn figure(bars: &[&Bar], turns: &[usize]) -> Figure {
     /// Fewer strokes in a bar are no rhythm.
     const FEWEST: usize = 2;
     const RARE: f64 = 0.4;
@@ -92,7 +93,10 @@ fn figure(bars: &[&Bar]) -> Figure {
         (kept.collect(), best.1 / group.len() as f64)
     };
     let all: Vec<&Rhythm> = own.iter().collect();
-    let turns = [0, 1].map(|turn| typical(&all.iter().copied().skip(turn).step_by(2).collect::<Vec<_>>()));
+    let turns = [0, 1].map(|turn| {
+        let own = all.iter().zip(turns).filter(|(_, place)| **place % 2 == turn);
+        typical(&own.map(|(r, _)| *r).collect::<Vec<_>>())
+    });
     let one = typical(&all);
     let rhythm = if bars.len() >= 8 && turns.iter().all(|t| t.1 > one.1 + BETTER) {
         turns.map(|t| t.0).to_vec()
@@ -278,12 +282,19 @@ pub fn hands(bars: &[Bar], density: Density, seconds: f64) -> Vec<Vec<crate::not
     let mut result: Vec<Vec<crate::note::Note>> = vec![vec![]; bars.len()];
     for members in sections.values() {
         let own: Vec<&Bar> = members.iter().map(|i| &bars[*i]).collect();
-        let figure = figure(&own);
-        let mut turns = std::collections::BTreeMap::<usize, usize>::new();
-        for &i in members {
-            let turn = turns.entry(bars[i].section).or_default();
-            let rhythm = &figure.rhythm[*turn % figure.rhythm.len()];
-            *turn += 1;
+        // Each section begins anew, also after one with an odd number of bars.
+        let mut counts = std::collections::BTreeMap::<usize, usize>::new();
+        let turns: Vec<usize> = own
+            .iter()
+            .map(|b| {
+                let next = counts.entry(b.section).or_default();
+                *next += 1;
+                *next - 1
+            })
+            .collect();
+        let figure = figure(&own, &turns);
+        for (&i, turn) in members.iter().zip(turns) {
+            let rhythm = &figure.rhythm[turn % figure.rhythm.len()];
             let next = bars.get(i + 1).and_then(|b| b.bass(0));
             result[i] = bar(&bars[i], rhythm, &figure, next, density, seconds);
         }
@@ -409,7 +420,8 @@ fn played(
                     let is_far = |p: i32| {
                         time(at - start) < HURRY * crate::heard::needed((center(pitches) - f64::from(p)).abs())
                     };
-                    while is_far(bass) && f64::from(bass) + 6.0 < center(pitches) {
+                    // Above the middle it would be taken for the right hand's.
+                    while is_far(bass) && f64::from(bass) + 6.0 < center(pitches) && bass + 12 < CHORDS.end {
                         bass += 12;
                     }
                 }
@@ -660,6 +672,56 @@ mod tests {
             ..Default::default()
         };
         assert!(played([&alone; 4], 1, super::Density::Full)[0].len() >= 4);
+    }
+
+    #[test]
+    fn bars_that_take_turns_do_so_in_each_section() {
+        let first = part(&[(0, 36), (24, 36), (48, 36), (72, 36)], &[0, 48], &[]);
+        let second = part(&[(0, 36), (36, 36), (60, 36), (84, 36)], &[0, 48], &[]);
+        let chord = chord();
+        // Five bars, and the same again.
+        let own: Vec<super::Bar> = (0..10)
+            .map(|i| super::Bar {
+                bar: crate::note::Bar {
+                    start: i * 96,
+                    beats: 4,
+                },
+                part: if i % 5 % 2 == 0 { &first } else { &second },
+                section: i as usize / 5,
+                energy: 1,
+                chords: vec![(0, 960, &chord)],
+            })
+            .collect();
+        let rows = super::hands(&own, super::Density::Full, 0.8);
+        for (bar, notes) in own.iter().zip(rows) {
+            let is_struck = |at: i32| notes.iter().any(|n| n.start == bar.bar.start + at);
+            let is_second = std::ptr::eq(bar.part, &second);
+            assert_eq!((is_struck(36), is_struck(84)), (is_second, is_second), "{:?}", bar.bar);
+        }
+    }
+
+    #[test]
+    fn the_bass_stays_below_the_middle_however_fast_the_song_is() {
+        let silent = part(&[], &[], &[]);
+        let chord = crate::lead::ChordSpan {
+            tones: vec![5, 9, 0],
+            bass: 5,
+            ..chord()
+        };
+        let bar = super::Bar {
+            bar: bars()[0],
+            part: &silent,
+            section: 0,
+            energy: 0,
+            chords: vec![(0, 96, &chord)],
+        };
+        let strokes = [
+            (0, super::Stroke::Bass(36)),
+            (24, super::Stroke::Chord),
+            (36, super::Stroke::Bass(46)),
+        ];
+        let notes = super::played(&bar, strokes.into(), 96, super::Density::Full, 0.2);
+        assert!(notes.iter().all(|n| n.pitch < crate::compose::MIDDLE), "{notes:?}");
     }
 
     #[test]
