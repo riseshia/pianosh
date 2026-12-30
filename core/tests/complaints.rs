@@ -189,7 +189,6 @@ fn nothing_is_played_after_the_recording_has_died_away() {
 }
 
 #[test]
-#[ignore = "an open fault: the bars after the end stay in the score"]
 fn no_empty_bars_are_left_at_the_end() {
     let mut lead = song();
     lead.vocal.retain(|n| n.0 < 4.0 * 20.0 * BEAT);
@@ -860,15 +859,14 @@ mod the_judge {
         assert!(judge(&["--old"]).is_err(), "there is no baseline");
         assert_eq!(judge(&["--old", "--accept", "first"]), Ok(0));
         assert_eq!(judge(&["--old"]), Ok(0));
-        // The end is not cut off: the open fault that is known, but not in this baseline.
-        let mut faded = super::song();
-        faded.vocal.retain(|n| n.0 < 80.0 * super::BEAT);
-        faded.loudness[80..].fill(0.0);
-        write("a.lead.json", serde_json::json!(faded));
+        let mut silent = super::song();
+        silent.voice.fill(0.0);
+        silent.backing.fill(0.0);
+        write("a.lead.json", serde_json::json!(silent));
         assert_eq!(judge(&["--old"]), Ok(1));
-        assert!(!store().contains("empty bars at the end"));
+        assert!(!store().contains("a part is silent"));
         assert_eq!(judge(&["--old", "--accept", "known"]), Ok(0));
-        assert!(store().contains("empty bars at the end"));
+        assert!(store().contains("a part is silent"));
         assert_eq!(judge(&["--old"]), Ok(0));
         let reasons = std::fs::read_to_string(folder.join("baseline.md")).unwrap();
         assert!(reasons.starts_with("# known") && reasons.contains("# first"));

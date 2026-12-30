@@ -77,13 +77,27 @@ fn sections(
     found
 }
 
+/// Leaves out the bars after the last sound, which a recording has while it dies away.
+fn without_silent_end(score: &mut crate::quantize::Quantized) {
+    let Some(end) = score.notes.iter().map(|n| n.start + n.duration).max() else {
+        return;
+    };
+    score.bars.truncate(score.bars.partition_point(|b| b.start < end));
+    if let Some(last) = score.bars.last() {
+        score
+            .beats
+            .truncate((last.start / crate::note::TICKS + last.beats + 1) as usize);
+    }
+}
+
 /// Clear Lead.vocal to omit the singer. Instrumental recordings keep the melody without marking a tune.
 pub fn from_lead(
     name: &str,
     lead: &crate::lead::Lead<impl crate::lead::Loudness>,
     band: bool,
 ) -> Option<crate::session::Song> {
-    let score = crate::compose::compose(lead)?;
+    let mut score = crate::compose::compose(lead)?;
+    without_silent_end(&mut score);
     let tune = if band {
         crate::compose::sung_tune(lead, &score.notes, &score.beats)
     } else {
