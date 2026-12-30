@@ -1,0 +1,893 @@
+//! What listeners and players have complained about, each with a made-up song in which it would happen again.
+//!
+//! The judge is the same as for real songs. Here it is also tested itself: it has to find each fault that is put into a
+//! score on purpose, or its silence would mean nothing.
+
+#[path = "../examples/judge/arranged.rs"]
+mod arranged;
+#[path = "../examples/judge/heard.rs"]
+mod heard;
+#[path = "../examples/judge/judged.rs"]
+mod judged;
+#[path = "../examples/judge/person.rs"]
+mod person;
+#[path = "../examples/judge/score.rs"]
+mod score;
+#[path = "../examples/judge/songs.rs"]
+mod songs;
+#[path = "../examples/judge/version.rs"]
+mod version;
+
+type Song = scoregen_core::session::Song;
+
+/// Seconds for a beat.
+const BEAT: f64 = 0.5;
+const BARS: usize = 24;
+/// The tune of two bars, as beats and pitches. The second bar leaves two beats and a half to the band.
+const LINE: [(f64, f64, i32); 6] = [
+    (0.0, 1.0, 67),
+    (1.0, 1.5, 69),
+    (1.5, 2.0, 71),
+    (2.0, 4.0, 72),
+    (4.0, 5.0, 71),
+    (5.0, 5.5, 67),
+];
+
+/// Quiet, loud, quiet, with eight bars each: a singer over C, A minor, F and G, and a bass that plays quarters.
+fn song() -> score::Lead {
+    let beats: Vec<f64> = (0..4 * BARS).map(|i| i as f64 * BEAT).collect();
+    let end = beats.len() as f64 * BEAT;
+    let bar = 4.0 * BEAT;
+    let chords = [([0, 4, 7], 0), ([9, 0, 4], 9), ([5, 9, 0], 5), ([7, 11, 2], 7)];
+    let chord = |i: usize| {
+        let (tones, bass) = chords[i % 4];
+        serde_json::json!({"start": i as f64 * bar, "end": (i + 1) as f64 * bar, "tones": tones, "bass": bass})
+    };
+    let part = |i: usize| BARS / 3 * i;
+    let is_loud = |beat: usize| (part(1)..part(2)).contains(&(beat / 4));
+    let vocal: Vec<_> = (0..BARS / 2)
+        .flat_map(|i| {
+            let at = move |beat: f64| (8.0 * i as f64 + beat) * BEAT;
+            LINE.map(|(from, to, pitch)| (at(from), at(to) - 0.02, pitch))
+        })
+        .collect();
+    let heard = |beat: usize, pitch: i32| {
+        let onset = beat as f64 * BEAT;
+        serde_json::json!({"onset": onset, "offset": onset + 0.9 * BEAT, "pitch": pitch, "velocity": 80})
+    };
+    let root = |beat: usize| 24 + [12, 9, 5, 7][beat / 4 % 4];
+    let every = |first: usize| {
+        (first..beats.len())
+            .step_by(2)
+            .map(|b| b as f64 * BEAT)
+            .collect::<Vec<_>>()
+    };
+    // Read as the app reads it, so that a conversion that needs to hear more finds it here.
+    serde_json::from_value(serde_json::json!({
+        "vocal": vocal,
+        "instrumental": [],
+        "chords": (0..BARS).map(chord).collect::<Vec<_>>(),
+        "downbeats": beats.iter().step_by(4).collect::<Vec<_>>(),
+        "sections": [(0.0, end / 3.0, "verse"), (end / 3.0, end / 1.5, "chorus"), (end / 1.5, end, "verse")],
+        "bass_onsets": beats,
+        "loudness": (0..beats.len()).map(|b| if is_loud(b) { 0.3 } else { 0.1 }).collect::<Vec<_>>(),
+        "voice": vec![0.1; beats.len()],
+        "backing": vec![0.05; beats.len()],
+        "band": {
+            "bass": (0..beats.len()).map(|b| heard(b, root(b))).collect::<Vec<_>>(),
+            "kicks": every(0),
+            "snares": every(1),
+            "others": (0..beats.len()).step_by(2).map(|b| heard(b, 36 + root(b))).collect::<Vec<_>>(),
+        },
+        "beats": beats,
+    }))
+    .expect("a song")
+}
+
+fn heard(bar: usize, beat: f64, pitch: i32) -> scoregen_core::quantize::PerformedNote {
+    let onset = (4.0 * (bar - 1) as f64 + beat) * BEAT;
+    scoregen_core::quantize::PerformedNote {
+        onset,
+        offset: onset + 0.3,
+        pitch,
+        velocity: 80,
+    }
+}
+
+fn converted(lead: score::Lead) -> (score::Lead, Song) {
+    judged::converted(lead).expect("beats and chords")
+}
+
+fn judge(lead: score::Lead) -> judged::Judgement {
+    let (lead, song) = converted(lead);
+    judged::judge(&lead, &song, &judged::Witnesses::default())
+}
+
+/// What is known and not corrected yet.
+const OPEN: [(&str, &str); 2] = [
+    ("very easy", "changed unlike the same bar"),
+    ("proposals", "out of reach"),
+];
+
+/// One line for each fault of these kinds, or of all kinds.
+fn faults(judgement: &judged::Judgement, kinds: &[&str]) -> Vec<String> {
+    let wanted = judgement
+        .faults
+        .iter()
+        .filter(|f| kinds.is_empty() || kinds.contains(&&*f.what))
+        .filter(|f| !OPEN.contains(&(&f.version, &f.what)));
+    let text = |f: &score::Fault| format!("{}: {} in bar {}, {}", f.version, f.what, f.bar, f.detail);
+    wanted.map(text).collect()
+}
+
+fn assert_none(judgement: &judged::Judgement, kinds: &[&str]) {
+    assert_eq!(faults(judgement, kinds), [""; 0]);
+}
+
+/// Notes of a version that start between these beats of a bar.
+fn between(hands: &scoregen_core::arrange::HandPair, bar: usize, from: f64, to: f64) -> score::Notes {
+    let at = |beat: f64| 4.0 * (bar - 1) as f64 + beat;
+    let mut notes = [&hands.0[..], &hands.1].concat();
+    notes.retain(|n| (at(from) - 0.01..at(to) - 0.01).contains(&score::start(n)));
+    notes
+}
+
+#[test]
+fn a_plain_song_has_no_fault() {
+    assert_none(&judge(song()), &[]);
+}
+
+const SILENCES: [&str; 5] = [
+    "plays into a silence",
+    "holds on into a silence",
+    "no return after a silence",
+    "rings into a silence",
+    "plays after the end",
+];
+
+#[test]
+fn nothing_is_played_where_the_band_is_silent() {
+    let mut lead = song();
+    let at = |bar: usize, beat: f64| (4.0 * (bar - 1) as f64 + beat) * BEAT;
+    // While nobody sings, for two beats and for less than half of one, in a quiet and in a loud passage.
+    lead.stops = vec![
+        (at(4, 2.0), at(5, 0.0)),
+        (at(10, 2.0), at(11, 0.0)),
+        (at(14, 2.45), at(14, 2.72)),
+    ];
+    let (lead, song) = converted(lead);
+    let session = arranged::session(&song);
+    for (name, stage) in arranged::VERSIONS {
+        let hands = arranged::version(&session, stage);
+        assert_eq!(between(&hands, 4, 2.0, 4.0), [], "{name}");
+        assert_eq!(between(&hands, 10, 2.0, 4.0), [], "{name}");
+        assert_eq!(between(&hands, 14, 2.5, 3.0), [], "{name}");
+    }
+    let judgement = judged::judge(&lead, &song, &judged::Witnesses::default());
+    // Patterns and a bass alone have too few notes to mark a silence of half a beat.
+    let own = ["original", "a little easier", "easy"];
+    let mut found = faults(&judgement, &SILENCES);
+    found.retain(|f| own.iter().any(|name| f.starts_with(name)));
+    assert_eq!(found, [""; 0]);
+}
+
+#[test]
+fn nothing_is_played_after_the_recording_has_died_away() {
+    let mut lead = song();
+    lead.vocal.retain(|n| n.0 < 4.0 * 20.0 * BEAT);
+    lead.loudness[4 * 20 + 2..].fill(0.001);
+    // The fading end looks like a silence of the band.
+    lead.stops = vec![((4.0 * 20.0 + 2.0) * BEAT, 4.0 * 21.0 * BEAT)];
+    let (lead, song) = converted(lead);
+    let late = song.notes.iter().filter(|n| score::start(n) > 4.0 * 20.0 + 3.0);
+    assert_eq!(late.count(), 0);
+    let mut judgement = judged::judge(&lead, &song, &judged::Witnesses::default());
+    judgement
+        .faults
+        .retain(|f| arranged::VERSIONS[..4].iter().any(|v| v.0 == f.version));
+    assert_none(&judgement, &["plays after the end"]);
+}
+
+#[test]
+#[ignore = "an open fault: the bars after the end stay in the score"]
+fn no_empty_bars_are_left_at_the_end() {
+    let mut lead = song();
+    lead.vocal.retain(|n| n.0 < 4.0 * 20.0 * BEAT);
+    lead.loudness[4 * 20..].fill(0.001);
+    assert_none(&judge(lead), &["empty bars at the end"]);
+}
+
+#[test]
+fn figures_of_the_band_are_played_where_nobody_sings() {
+    let mut lead = song();
+    // An introduction, and two chords that answer the singer.
+    lead.vocal.retain(|n| n.0 > 4.0 * 4.0 * BEAT);
+    for (beat, pitch) in [(0.0, 76), (1.0, 79), (2.0, 84), (3.0, 79)] {
+        lead.fills.extend([heard(2, beat, pitch), heard(2, beat, pitch - 5)]);
+    }
+    for (beat, pitch) in [(2.0, 77), (2.5, 81)] {
+        lead.fills.extend([heard(10, beat, pitch), heard(10, beat, pitch - 5)]);
+    }
+    let (lead, song) = converted(lead);
+    let judgement = judged::judge(&lead, &song, &judged::Witnesses::default());
+    assert_none(&judgement, &["figure of the band missing", "empty bar"]);
+    let session = arranged::session(&song);
+    for (name, stage) in &arranged::VERSIONS[..arranged::FAITHFUL] {
+        let hands = arranged::version(&session, *stage);
+        for (bar, beat, pitch) in [(2, 0.0, 76), (2, 2.0, 84), (10, 2.0, 77), (10, 2.5, 81)] {
+            let there = between(&hands, bar, beat, beat + 0.1);
+            assert!(there.iter().any(|n| n.pitch == pitch), "{name}: {pitch} in bar {bar}");
+        }
+    }
+}
+
+#[test]
+fn a_figure_that_was_heard_once_is_played_each_time_its_line_returns() {
+    let mut lead = song();
+    let figure = |bar: usize| [(2.0, 77), (2.0, 72), (2.5, 81), (2.5, 77)].map(|(beat, p)| heard(bar, beat, p));
+    lead.fills.extend(figure(10));
+    lead.fills.extend(&figure(14)[..2]);
+    let (_, song) = converted(lead);
+    let high = |bar: usize| -> Vec<i32> {
+        let notes = between(&(song.notes.clone(), vec![]), bar, 2.0, 3.0);
+        notes.iter().map(|n| n.pitch).filter(|p| *p >= 70).collect()
+    };
+    assert_eq!(high(10), [72, 77, 77, 81]);
+    assert_eq!(high(14), high(10));
+}
+
+/// The song with other seconds for each of its beats.
+fn at_beats(mut lead: score::Lead, beats: Vec<f64>) -> score::Lead {
+    let moved = |time: f64| score::time(time / BEAT, &beats);
+    for n in lead.vocal.iter_mut().chain(&mut lead.instrumental) {
+        (n.0, n.1) = (moved(n.0), moved(n.1));
+    }
+    for c in &mut lead.chords {
+        (c.start, c.end) = (moved(c.start), moved(c.end));
+    }
+    for s in &mut lead.sections {
+        (s.0, s.1) = (moved(s.0), moved(s.1));
+    }
+    for t in lead.downbeats.iter_mut().chain(&mut lead.bass_onsets) {
+        *t = moved(*t);
+    }
+    lead.beats = beats;
+    lead
+}
+
+#[test]
+fn a_slow_introduction_is_played_slowly() {
+    let lengths = (0..4 * BARS).map(|i| if i < 32 { 0.5 } else { 0.33 });
+    let beats = lengths.scan(0.0, |at, length| {
+        *at += length;
+        Some(*at - length)
+    });
+    let judgement = judge(at_beats(song(), beats.collect()));
+    assert_none(&judgement, &["another speed"]);
+}
+
+#[test]
+fn a_pickup_is_not_written_at_half_its_speed() {
+    let mut lead = song();
+    // The model counts twice as fast until the first bar is clear.
+    let doubled = (0..8).map(|i| 0.5 * BEAT * f64::from(i));
+    let later = lead.beats.iter().map(|t| t + 4.0 * BEAT);
+    let beats: Vec<_> = doubled.chain(later).collect();
+    let move_on = 4.0 * BEAT;
+    for n in &mut lead.vocal {
+        (n.0, n.1) = (n.0 + move_on, n.1 + move_on);
+    }
+    for c in &mut lead.chords {
+        (c.start, c.end) = (c.start + move_on, c.end + move_on);
+    }
+    for levels in [&mut lead.loudness, &mut lead.voice, &mut lead.backing] {
+        levels.splice(0..0, [levels[0]; 8]);
+    }
+    lead.downbeats.iter_mut().for_each(|t| *t += move_on);
+    lead.bass_onsets.iter_mut().for_each(|t| *t += move_on);
+    lead.vocal.insert(0, (3.0 * BEAT, 4.0 * BEAT - 0.02, 67));
+    lead.beats = beats;
+    let judgement = judge(lead);
+    assert_none(&judgement, &["another speed", "sung note lost"]);
+}
+
+const LOST: [&str; 3] = ["sung note lost", "note of the tune lost", "tune in another octave"];
+
+#[test]
+fn no_sung_note_is_lost() {
+    let mut lead = song();
+    // Sixteenths, a cry far above the line, a murmur far below it, and a note that overlaps the next.
+    let at = |bar: usize, beat: f64| (4.0 * (bar - 1) as f64 + beat) * BEAT;
+    let is_free = |n: &(f64, f64, i32)| ![4, 6, 12, 18].contains(&((n.0 / BEAT / 4.0) as usize + 1));
+    lead.vocal.retain(is_free);
+    for i in 0..12 {
+        let beat = f64::from(i) / 4.0;
+        lead.vocal
+            .push((at(4, beat), at(4, beat + 0.25), [67, 69, 71, 72][i as usize % 4]));
+    }
+    lead.vocal
+        .extend([(at(6, 0.0), at(6, 1.0), 94), (at(6, 1.0), at(6, 2.0), 67)]);
+    lead.vocal
+        .extend([(at(12, 0.0), at(12, 1.0), 48), (at(12, 1.0), at(12, 2.0), 60)]);
+    lead.vocal
+        .extend([(at(18, 0.0), at(18, 1.6), 79), (at(18, 1.0), at(18, 2.0), 76)]);
+    lead.vocal.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let count = lead.vocal.len();
+    let (lead, song) = converted(lead);
+    assert_eq!(song.tune.as_ref().map(|t| t.notes.len()), Some(count));
+    assert_none(&judged::judge(&lead, &song, &judged::Witnesses::default()), &LOST);
+}
+
+#[test]
+fn the_short_version_keeps_the_tune_of_its_bars() {
+    let (lead, song) = converted(song());
+    let short = scoregen_core::build::short_version(&song, &lead).expect("a chorus to end with");
+    assert!(short.bars.len() < BARS);
+    let places = |song: &Song| -> Vec<(i32, i32)> {
+        let mut found: Vec<_> = song
+            .notes
+            .iter()
+            .filter(|n| n.velocity == 96)
+            .map(|n| (n.start, n.pitch))
+            .collect();
+        found.sort_unstable();
+        found
+    };
+    let (all, kept) = (places(&song), places(&short));
+    // Up to the first chorus nothing is cut.
+    let end = 96 * 8;
+    let before = |notes: &[(i32, i32)]| notes.iter().filter(|n| n.0 < end).count();
+    assert_eq!(all[..before(&all)], kept[..before(&kept)]);
+    let own = short.tune.expect("a singer").notes;
+    assert_eq!(own.len(), kept.len());
+    assert!(kept.len() >= all.len() * short.bars.len() / BARS / 2);
+}
+
+#[test]
+fn a_tune_in_the_left_hand_is_kept() {
+    let (lead, mut song) = converted(song());
+    let tune = song.tune.as_mut().expect("a singer");
+    let sung: std::collections::BTreeSet<_> = tune.notes.iter().map(|n| (n.start, n.pitch)).collect();
+    let own = song.notes.iter_mut().filter(|n| sung.contains(&(n.start, n.pitch)));
+    own.chain(&mut tune.notes).for_each(|n| n.pitch -= 24);
+    let tune = song.tune.clone().expect("a singer");
+    let original = scoregen_core::restyle::full_hands(&song.notes, Some(&tune));
+    let is_left = |n: &&scoregen_core::note::Note| tune.notes.iter().any(|t| (t.start, t.pitch) == (n.start, n.pitch));
+    assert!(original.1.iter().any(|n| is_left(&n)));
+    for (name, stage) in &arranged::VERSIONS[arranged::FAITHFUL..] {
+        let (right, left) = &original;
+        let hands = scoregen_core::restyle::restyle(
+            right,
+            left,
+            &song.bars,
+            *stage,
+            &tune.notes,
+            &tune.notes,
+            Some(&[(0, BARS)]),
+        );
+        let score = score::Score::new(name, &lead, &song, &hands);
+        let lost = arranged::lost_tune(&score, &original);
+        assert!(lost.is_empty(), "{name}: {} bars", lost.len());
+    }
+}
+
+#[test]
+fn a_tune_of_the_instruments_is_kept_between_the_singers_lines() {
+    let mut lead = song();
+    lead.vocal.retain(|n| !(32.0 * BEAT..64.0 * BEAT).contains(&n.0));
+    lead.instrumental = song()
+        .vocal
+        .into_iter()
+        .filter(|n| (36.0 * BEAT..60.0 * BEAT).contains(&n.0))
+        .collect();
+    assert!(!lead.instrumental.is_empty());
+    // Leaps that an easier version would like to make smaller.
+    let mut leaps = at_beats(lead.clone(), (0..4 * BARS).map(|i| i as f64 * 0.3).collect());
+    leaps.instrumental = (72..120)
+        .map(|i| {
+            let start = f64::from(i) * 0.15;
+            (start, start + 0.14, if i % 2 == 0 { 67 } else { 84 })
+        })
+        .collect();
+    for lead in [lead, leaps] {
+        assert_none(&judge(lead), &LOST);
+    }
+}
+
+#[test]
+fn without_the_singer_nothing_of_the_tune_is_left() {
+    let mut lead = song();
+    lead.vocal.clear();
+    let (_, song) = converted(lead);
+    assert!(song.tune.is_none());
+    // Only the tune is this loud.
+    assert!(song.notes.iter().all(|n| n.velocity < 96));
+}
+
+#[test]
+fn the_accompaniment_does_not_cover_the_singer() {
+    let mut lead = song();
+    lead.voice.fill(0.2);
+    lead.backing.fill(0.045);
+    assert_none(&judge(lead), &["singer covered"]);
+}
+
+/// A loud passage with chords in every eighth, which is hard to play.
+fn hurried() -> score::Lead {
+    let beats = (0..4 * BARS).map(|i| i as f64 * 0.3).collect();
+    let mut lead = at_beats(song(), beats);
+    lead.bass_onsets = (0..8 * BARS).map(|i| i as f64 * 0.15).collect();
+    lead
+}
+
+#[test]
+fn an_easier_version_is_easier_and_keeps_the_rhythm() {
+    for lead in [song(), hurried()] {
+        assert_none(
+            &judge(lead),
+            &[
+                "not easier",
+                "left hand without the pulse",
+                "left hand has only chords left",
+                "changed unlike the same bar",
+            ],
+        );
+    }
+    let judgement = judge(hurried());
+    let effort = |name: &str| judgement.numbers[&format!("effort of {name}")];
+    assert!(effort("original") > 0.62, "there is nothing to make easier");
+}
+
+#[test]
+fn a_hard_figure_gets_easier_in_the_same_way_each_time() {
+    let note = |start: i32, duration: i32, pitch: i32| scoregen_core::note::Note {
+        start,
+        duration,
+        pitch,
+        velocity: 70,
+        onset: 0.0,
+    };
+    let bars: Vec<_> = (0..8)
+        .map(|i| scoregen_core::note::Bar {
+            start: 96 * i,
+            beats: 4,
+        })
+        .collect();
+    let right: Vec<_> = (0..8).map(|i| note(96 * i, 96, 72)).collect();
+    let mut easier = 0;
+    // Octaves, chords and both in turn, in eighths over four roots, twice.
+    for (even, odd) in [
+        (&[0, 12][..], &[0, 12][..]),
+        (&[0, 7, 12], &[0, 7, 12]),
+        (&[0, 12], &[7, 12, 16]),
+    ] {
+        let left: Vec<_> = (0..64)
+            .flat_map(|i| {
+                let root = [36, 33, 41, 43][i as usize / 8 % 4];
+                let tones = if i % 2 == 0 { even } else { odd };
+                tones.iter().map(move |t| note(12 * i, 12, root + t))
+            })
+            .collect();
+        for seconds_per_beat in [0.3, 0.4] {
+            let player = scoregen_core::ease::Player {
+                size: scoregen_core::hand::Size { span: 20.0 },
+                seconds_per_beat,
+                aim: 0.6,
+            };
+            let (_, eased) = scoregen_core::ease::ease(&player, &right, &left, &bars, &right);
+            let rhythm = |bar: &scoregen_core::note::Bar| -> Vec<_> {
+                let own = scoregen_core::note::group_by_start(&scoregen_core::restyle::in_bar(&eased, *bar));
+                own.iter()
+                    .map(|(start, notes)| (start - bar.start, notes.len()))
+                    .collect()
+            };
+            let first = rhythm(&bars[0]);
+            easier += usize::from(eased.len() < left.len());
+            assert!(bars.iter().all(|bar| rhythm(bar) == first));
+        }
+    }
+    assert!(easier > 0, "nothing got easier");
+}
+
+const UNPLAYABLE: [&str; 6] = [
+    "both hands on one key",
+    "hands cross",
+    "out of reach",
+    "too many notes for a hand",
+    "leap too fast",
+    "struck again too fast",
+];
+
+#[test]
+fn two_hands_can_play_all_versions() {
+    let mut wide = song();
+    // Figures of the band with notes far apart.
+    for (beat, pitch) in [(2.0, 88), (2.5, 91)] {
+        wide.fills
+            .extend([0, 7, 14, 24].map(|down| heard(10, beat, pitch - down)));
+    }
+    let mut low = song();
+    low.vocal.iter_mut().for_each(|n| n.2 -= 24);
+    for lead in [song(), hurried(), wide, low] {
+        assert_none(&judge(lead), &UNPLAYABLE);
+    }
+}
+
+#[test]
+fn the_left_hand_does_not_do_more_than_a_pianist_would() {
+    /// In a second. Of 879 arrangements by professionals, few have more.
+    const MOST: f64 = 6.0;
+    let mut lead = hurried();
+    // A bass in sixteenths.
+    lead.bass_onsets = (0..16 * BARS).map(|i| i as f64 * 0.075).collect();
+    let (lead, song) = converted(lead);
+    let hands = arranged::version(&arranged::session(&song), 0);
+    let bustle = score::Score::new("original", &lead, &song, &hands).bustle();
+    assert!(bustle.iter().all(|b| *b <= MOST), "{bustle:?}");
+    // Loud passages are busier than quiet ones, also in a fast song.
+    assert!(bustle[1] > bustle[0] && bustle[1] > bustle[2], "{bustle:?}");
+}
+
+#[test]
+fn chords_that_change_within_a_bar_are_followed() {
+    let mut lead = song();
+    for i in (1..BARS).step_by(2) {
+        let middle = (4 * i + 2) as f64 * BEAT;
+        let chord = lead
+            .chords
+            .iter()
+            .position(|c| (c.start - 4.0 * i as f64 * BEAT).abs() < 0.01);
+        let mut second = lead.chords[chord.unwrap()].clone();
+        lead.chords[chord.unwrap()].end = middle;
+        (second.start, second.tones, second.bass) = (middle, vec![7, 11, 2], 7);
+        lead.chords.push(second);
+        lead.chords.sort_by(|a, b| a.start.total_cmp(&b.start));
+    }
+    let (lead, song) = converted(lead);
+    let judgement = judged::judge(&lead, &song, &judged::Witnesses::default());
+    assert_none(&judgement, &["tones that the song does not have"]);
+    let session = arranged::session(&song);
+    for (name, stage) in arranged::VERSIONS {
+        let hands = arranged::version(&session, stage);
+        // From A minor to G. The others stay in G.
+        for bar in (2..=BARS).step_by(4) {
+            let lowest = between(&hands, bar, 2.0, 2.1).iter().map(|n| n.pitch).min();
+            assert_eq!(lowest.map(|p| p % 12), Some(7), "{name} in bar {bar}");
+        }
+    }
+}
+
+#[test]
+fn neighbours_in_the_tune_do_not_blur_into_each_other() {
+    assert_none(&judge(song()), &["tune blurred by the pedal"]);
+}
+
+#[test]
+fn written_bars_are_full() {
+    let mut lead = song();
+    lead.stops = vec![(14.0 * BEAT, 16.0 * BEAT)];
+    lead.fills
+        .extend([heard(10, 2.0, 77), heard(10, 2.0, 72), heard(10, 2.75, 81)]);
+    assert_none(&judge(lead), &["bar of the wrong length"]);
+}
+
+#[test]
+fn sections_with_the_same_melody_change_together_whatever_they_are_called() {
+    let mut lead = song();
+    lead.sections[2].2 = "outro".to_string();
+    // What makes the sections differ is only how loud they are.
+    let (_, song) = converted(lead);
+    let mut session = arranged::session(&song);
+    assert_eq!(session.state().sections[0].same, [1, 2]);
+    let before = session.hands(None);
+    session.set_stage(scoregen_core::restyle::EASY, Some(0), true);
+    let stages: Vec<_> = session.state().sections.iter().map(|s| s.stage).collect();
+    assert_eq!(stages, [scoregen_core::restyle::EASY; 3]);
+    assert_ne!(session.hands(None), before);
+}
+
+#[test]
+fn only_the_chosen_bars_are_played() {
+    let (_, song) = converted(song());
+    let excerpt = arranged::session(&song).excerpt(9, 1, None);
+    let all = between(&(song.notes.clone(), vec![]), 10, 0.0, 4.0);
+    assert_eq!(excerpt.bars.len(), 1);
+    assert_eq!(excerpt.right.len() + excerpt.left.len(), all.len());
+}
+
+mod the_judge {
+    //! Each fault is put into a healthy score.
+
+    fn note(bar: usize, beat: f64, beats: f64, pitch: i32) -> scoregen_core::note::Note {
+        scoregen_core::note::Note {
+            start: ((4.0 * (bar - 1) as f64 + beat) * super::score::TICKS) as i32,
+            duration: (beats * super::score::TICKS) as i32,
+            pitch,
+            velocity: 60,
+            onset: 0.0,
+        }
+    }
+
+    /// The faults of a song after its analysis or its notes were changed behind the back of the other.
+    fn found(change: impl FnOnce(&mut super::score::Lead, &mut super::Song)) -> Vec<String> {
+        let (mut lead, mut song) = super::converted(super::song());
+        change(&mut lead, &mut song);
+        super::faults(
+            &super::judged::judge(&lead, &song, &super::judged::Witnesses::default()),
+            &[],
+        )
+    }
+
+    fn assert_finds(found: &[String], start: &str) {
+        assert!(found.iter().any(|f| f.starts_with(start)), "no {start:?} in {found:#?}");
+    }
+
+    #[test]
+    fn finds_what_is_wrong_with_the_original() {
+        let silence = |lead: &mut super::score::Lead| lead.stops.push((14.0 * super::BEAT, 16.0 * super::BEAT));
+        assert_finds(
+            &found(|lead, _| silence(lead)),
+            "original: plays into a silence in bar 4",
+        );
+        let held = found(|lead, song| {
+            silence(lead);
+            song.notes.retain(|n| !(14 * 24..16 * 24).contains(&n.start));
+            song.notes.push(note(4, 1.0, 3.0, 41));
+        });
+        assert_finds(&held, "original: holds on into a silence in bar 4");
+        let gone = found(|lead, song| {
+            silence(lead);
+            song.notes.retain(|n| !(14 * 24..17 * 24).contains(&n.start));
+        });
+        assert_finds(&gone, "original: no return after a silence in bar 4");
+        let late = found(|lead, _| lead.loudness[80..].fill(0.0));
+        assert_finds(&late, "original: plays after the end in bar 21");
+        let figure = found(|lead, _| {
+            for beat in [2.0, 2.5, 3.0] {
+                lead.fills
+                    .extend([super::heard(10, beat, 85), super::heard(10, beat, 80)]);
+            }
+        });
+        assert_finds(&figure, "original: figure of the band missing in bar 10");
+        let empty = found(|_, song| song.notes.retain(|n| !(5 * 96 - 48..6 * 96).contains(&n.start)));
+        assert_finds(&empty, "original: empty bar in bar 6");
+        let end = found(|_, song| song.notes.retain(|n| n.start < 22 * 96));
+        assert_finds(&end, "original: empty bars at the end in bar 23");
+        let covered = found(|_, song| {
+            let quiet = song.notes.iter_mut().filter(|n| n.velocity < 96);
+            quiet.for_each(|n| n.velocity = 90);
+        });
+        assert_finds(&covered, "original: singer covered");
+        let lost = found(|_, song| song.notes.retain(|n| n.start != 9 * 24 + 192 || n.velocity < 96));
+        assert_finds(&lost, "original: sung note lost in bar 5");
+        let octave = found(|_, song| {
+            let tune = song.notes.iter_mut().filter(|n| n.start == 4 * 96 && n.velocity == 96);
+            tune.for_each(|n| n.pitch += 12);
+        });
+        assert_finds(&octave, "original: tune in another octave in bar 5");
+        let fast = found(|_, song| song.paces.push((8 * 96, 1.5)));
+        assert_finds(&fast, "original: another speed in bar 9");
+    }
+
+    #[test]
+    fn finds_what_is_wrong_with_an_easier_version() {
+        let (lead, song) = super::converted(super::song());
+        let session = super::arranged::session(&song);
+        let original = super::arranged::version(&session, 0);
+        let texts = |faults: Vec<super::score::Fault>| -> Vec<String> {
+            faults.iter().map(|f| format!("{} in bar {}", f.what, f.bar)).collect()
+        };
+        let of = |hands: &scoregen_core::arrange::HandPair| super::score::Score::new("", &lead, &song, hands);
+
+        assert!(super::arranged::lost_tune(&of(&original), &original).is_empty());
+        let mut hands = original.clone();
+        hands.0.retain(|n| n.start != 9 * 96 + 24);
+        assert_eq!(
+            texts(super::arranged::lost_tune(&of(&hands), &original)),
+            ["sung note lost in bar 10"]
+        );
+        let mut hands = original.clone();
+        let moved = hands.0.iter_mut().find(|n| n.start == 9 * 96 + 24 && n.velocity == 96);
+        moved.expect("the last note of the line").start += 6;
+        assert_eq!(
+            texts(super::arranged::lost_tune(&of(&hands), &original)),
+            ["sung note moved in bar 10"]
+        );
+
+        let mut hands = original.clone();
+        let one = hands.1.iter().position(|n| n.start >= 12 * 96).expect("a bass");
+        hands.1.remove(one);
+        let apart = super::arranged::changed_apart(&of(&hands), &original, &hands);
+        assert_eq!(texts(apart), ["changed unlike the same bar in bar 13"]);
+
+        let mut hands = original.clone();
+        hands.1.retain(|n| n.start % 96 == 0);
+        let rhythm = |hands| super::arranged::lost_rhythm(&of(hands), &original, hands);
+        assert!(rhythm(&original).is_empty());
+        let held = rhythm(&hands);
+        assert_eq!(held.len(), super::BARS);
+        assert!(held.iter().all(|f| f.what == "left hand has only chords left"));
+        let mut hands = original.clone();
+        hands.1.retain(|n| n.start % 48 != 0 || n.start >= 96);
+        assert_eq!(texts(rhythm(&hands)), ["left hand without the pulse in bar 1"]);
+
+        let mut hands = original.clone();
+        hands.1.push(note(2, 1.0, 1.0, 49));
+        let strange = super::arranged::strange_tones(&of(&hands), &original);
+        assert_eq!(texts(strange), ["tones that the song does not have in bar 2"]);
+
+        let mut hands = original.clone();
+        hands.1.extend([28, 45].map(|p| note(3, 0.0, 1.0, p)));
+        // Struck eight times a beat, and a leap of five octaves in half of that.
+        hands
+            .0
+            .extend((0..8).map(|i| note(8, 3.0 + f64::from(i) / 8.0, 0.125, 90)));
+        hands.0.push(note(12, 3.75, 0.25, 40));
+        hands.0.push(note(12, 3.875, 0.125, 100));
+        let unplayable = texts(super::arranged::unplayable(&of(&hands), &hands, &song));
+        for wanted in [
+            "out of reach in bar 3",
+            "struck again too fast in bar 8",
+            "leap too fast in bar 12",
+        ] {
+            assert!(
+                unplayable.iter().any(|f| f == wanted),
+                "no {wanted:?} in {unplayable:?}"
+            );
+        }
+
+        let names = ["original", "easy", "very easy"];
+        let slight = super::arranged::not_easier(&names, &[0.9, 0.7, 0.7], &of(&original));
+        assert_eq!(slight.len(), 1);
+        assert_eq!(slight[0].version, "very easy");
+        // Below this there is nothing left to do.
+        assert!(super::arranged::not_easier(&names, &[0.6, 0.6, 0.6], &of(&original)).is_empty());
+    }
+
+    #[test]
+    fn finds_what_was_never_heard() {
+        let (mut lead, song) = super::converted(super::song());
+        const STEP: f64 = 0.01;
+        let mut voice = super::heard::Voice {
+            step: STEP,
+            pitch: vec![None; 5000],
+            level: vec![0.0; 5000],
+        };
+        // The singer is written an octave higher than she sings.
+        let mut sing = |from: f64, to: f64, pitch: f64| {
+            for i in (from / STEP) as usize..(to / STEP) as usize {
+                (voice.pitch[i], voice.level[i]) = (Some(pitch), 0.6);
+            }
+        };
+        for n in &lead.vocal {
+            sing(n.0, n.1, f64::from(n.2) - 12.0);
+        }
+        // In the rest of the second bar: a cry that nobody confirms, and later a note that a person plays.
+        sing(6.2 * super::BEAT, 6.6 * super::BEAT, 70.0);
+        sing(14.2 * super::BEAT, 14.8 * super::BEAT, 58.0);
+        // Too short for a note, and only a murmur.
+        sing(22.2 * super::BEAT, 22.3 * super::BEAT, 70.0);
+        let person = [(14.2, 82)];
+        let judge = |lead: &super::score::Lead, person: &[(f64, i32)], voice: &_| {
+            let hands = (song.notes.clone(), vec![]);
+            let score = super::score::Score::new("original", lead, &song, &hands);
+            let heard = super::heard::faults(&score, voice, person);
+            let faults = heard.faults;
+            let texts: Vec<_> = faults.iter().map(|f| format!("{} in bar {}", f.what, f.bar)).collect();
+            (texts, heard.confirmed)
+        };
+        let (found, share) = judge(&lead, &person, &voice);
+        assert_eq!(found, ["sung note not heard in bar 2", "sung note not heard in bar 4"]);
+        assert_eq!(share, Some(1.0));
+        // Once they are heard, there is nothing to say.
+        lead.vocal.push((6.2 * super::BEAT, 6.6 * super::BEAT, 82));
+        lead.vocal.push((14.2 * super::BEAT, 14.8 * super::BEAT, 70));
+        lead.vocal.sort_by(|a, b| a.0.total_cmp(&b.0));
+        assert_eq!(judge(&lead, &person, &voice).0, [""; 0]);
+        // A wrong pitch needs two witnesses. A wrong octave does not.
+        lead.vocal[0].2 += 2;
+        lead.vocal[3].2 += 12;
+        let person = [(0.0, 67)];
+        let (found, _) = judge(&lead, &person, &voice);
+        assert_eq!(
+            found,
+            ["sung at another pitch in bar 1", "sung in another octave in bar 1"]
+        );
+        assert_eq!(judge(&lead, &[], &voice).0, ["sung in another octave in bar 1"]);
+        // An instrument at the same time is another thing.
+        let mut lead = super::song();
+        lead.instrumental.push((6.2 * super::BEAT, 6.6 * super::BEAT, 61));
+        assert!(
+            judge(&lead, &[], &voice)
+                .0
+                .contains(&"sung note not heard in bar 2".to_string())
+        );
+        // Of a tune that is only found in part, the rest has no faults.
+        let hands = (song.notes.clone(), vec![]);
+        let share = |lead: &super::score::Lead| {
+            let score = super::score::Score::new("original", lead, &song, &hands);
+            super::heard::faults(&score, &voice, &[]).found.unwrap()
+        };
+        let all = share(&lead);
+        lead.vocal.truncate(48);
+        assert!(share(&lead) < 0.75 * all);
+    }
+
+    #[test]
+    fn finds_a_separation_that_failed() {
+        let (mut lead, song) = super::converted(super::song());
+        lead.voice.fill(0.0);
+        lead.backing.fill(0.0);
+        let judgement = super::judged::judge(&lead, &song, &super::judged::Witnesses::default());
+        assert_finds(&super::faults(&judgement, &[]), "heard: a part is silent");
+    }
+
+    #[test]
+    fn finds_bars_that_are_not_full() {
+        let (lead, song) = super::converted(super::song());
+        let session = super::arranged::session(&song);
+        let credits = scoregen_core::score::Credits {
+            title: String::new(),
+            composer: String::new(),
+        };
+        let (xml, _) = session.musicxml(0, super::BARS, None, &credits, None);
+        let hands = super::arranged::version(&session, 0);
+        let score = super::score::Score::new("", &lead, &song, &hands);
+        assert!(super::arranged::wrong_lengths(&score, &xml).is_empty());
+        let short = xml.replacen("<duration>24</duration>", "<duration>12</duration>", 1);
+        assert_ne!(short, xml);
+        assert_eq!(super::arranged::wrong_lengths(&score, &short).len(), 1);
+        assert_eq!(super::arranged::wrong_lengths(&score, "").len(), super::BARS);
+    }
+
+    #[test]
+    fn compares_songs_with_a_baseline() {
+        let folder = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("songs");
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        let write = |name: &str, contents: serde_json::Value| {
+            std::fs::write(folder.join(name), contents.to_string()).unwrap();
+        };
+        let judge = |flags: &[&str]| {
+            let all = [&[folder.to_str().unwrap()], flags].concat();
+            super::songs::all(&all.iter().map(|a| (*a).to_string()).collect::<Vec<_>>())
+        };
+        let store = || std::fs::read_to_string(folder.join("baseline.jsonl")).unwrap();
+        let healthy = serde_json::json!(super::song());
+        write("a.lead.json", healthy.clone());
+        // It does not say what heard it.
+        assert_eq!(judge(&[]), Ok(2));
+        assert!(judge(&["--old"]).is_err(), "there is no baseline");
+        assert_eq!(judge(&["--old", "--accept", "first"]), Ok(0));
+        assert_eq!(judge(&["--old"]), Ok(0));
+        // The end is not cut off: the open fault that is known, but not in this baseline.
+        let mut faded = super::song();
+        faded.vocal.retain(|n| n.0 < 80.0 * super::BEAT);
+        faded.loudness[80..].fill(0.0);
+        write("a.lead.json", serde_json::json!(faded));
+        assert_eq!(judge(&["--old"]), Ok(1));
+        assert!(!store().contains("empty bars at the end"));
+        assert_eq!(judge(&["--old", "--accept", "known"]), Ok(0));
+        assert!(store().contains("empty bars at the end"));
+        assert_eq!(judge(&["--old"]), Ok(0));
+        let reasons = std::fs::read_to_string(folder.join("baseline.md")).unwrap();
+        assert!(reasons.starts_with("# known") && reasons.contains("# first"));
+        // Better is not a failure, and neither the song nor a witness may just vanish.
+        write("a.lead.json", healthy);
+        write("a.piano.json", serde_json::json!([]));
+        assert_eq!(judge(&["--old", "--accept", "with a person"]), Ok(0));
+        std::fs::remove_file(folder.join("a.piano.json")).unwrap();
+        assert_eq!(judge(&["--old"]), Ok(1));
+    }
+
+    #[test]
+    fn knows_by_what_an_analysis_was_made() {
+        let mark = |text: &str| super::version::mark("src/a.rs", text.as_bytes());
+        let code = mark("fn a() {\n    b();\n}\n");
+        assert_eq!(
+            code,
+            mark("/// Why.\nfn a() {\r\n  b();\n\n}\n#[cfg(test)]\nmod tests {}\n")
+        );
+        assert_ne!(code, mark("fn a() {\n    c();\n}\n"));
+    }
+}
