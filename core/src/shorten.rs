@@ -224,7 +224,7 @@ impl Song<'_> {
     /// The bars from which the song goes on after the chorus, and how the recording ends from there.
     fn ending(&self, chorus: usize, stop: usize) -> Option<Ending> {
         let count = self.bars.len();
-        let mut best: Option<(usize, f64, Ending)> = None;
+        let mut best: Option<(usize, Ending)> = None;
         let mut offer = |leave: usize, land: usize, is_same: bool| {
             let length = self.seconds(land, count);
             if land + PHRASE > count || length > LONGEST_ENDING || land <= leave {
@@ -239,8 +239,9 @@ impl Song<'_> {
                 return;
             }
             let fits = followed + led + usize::from(is_same);
-            if best.as_ref().is_none_or(|b| fits > b.0 || fits == b.0 && length < b.1) {
-                best = Some((fits, length, Ending { leave, land, is_same }));
+            // The last phrase is enough, if there is a way to it.
+            if best.as_ref().is_none_or(|b| land > b.1.land || fits > b.0) {
+                best = Some((fits, Ending { leave, land, is_same }));
             }
         };
         let whole = stop + usize::from(self.rest(self.bars[stop].start).is_some());
@@ -254,7 +255,7 @@ impl Song<'_> {
             let is_answered = whole > stop && self.likeness(stop, land, 1) >= SAME;
             offer(if is_answered { stop } else { whole }, land, is_answered);
         }
-        best.map(|b| b.2)
+        best.map(|b| b.1)
     }
 
     fn is_phrase(&self, bar: usize) -> bool {

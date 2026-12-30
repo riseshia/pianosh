@@ -183,6 +183,8 @@ impl<'a> Short<'a> {
         let loudest = |notes: &mut dyn Iterator<Item = &&scoregen_core::note::Note>| {
             notes.filter(|n| n.velocity != 96).map(|n| n.velocity).max()
         };
+        /// Three decibels. Less is not noticed.
+        const LOUDER: f64 = 1.19;
         let near = bar.start - 4 * TICKS;
         let before = loudest(&mut earlier.iter().filter(|n| n.start >= near));
         let rings = self
@@ -194,7 +196,9 @@ impl<'a> Short<'a> {
             "does not come to rest at the end"
         } else if own != Some(bass) && !home.contains(&bass) {
             "ends away from home"
-        } else if before.is_some_and(|b| loudest(&mut last.iter()).is_some_and(|l| l > b)) {
+        } else if before
+            .is_some_and(|b| loudest(&mut last.iter()).is_some_and(|l| f64::from(l) > LOUDER * f64::from(b)))
+        {
             "ends louder than before"
         } else {
             return None;

@@ -434,7 +434,7 @@ fn kept_bars(lead: &score::Lead, song: &Song) -> Vec<(usize, usize)> {
 fn the_short_version_has_a_verse_and_a_chorus_once_and_the_last_phrase() {
     let (lead, song) = converted(repeating_song());
     // The end of the introduction, the second verse, all of a chorus whose halves differ, and the end.
-    assert_eq!(kept_bars(&lead, &song), [(13, 16), (25, 48), (81, 88)]);
+    assert_eq!(kept_bars(&lead, &song), [(13, 16), (25, 48), (85, 88)]);
     let short = short::Short::new(&lead, &song).expect("a short version");
     let found = short.faults();
     let kinds: Vec<_> = found.iter().map(|f| &*f.what).collect();
@@ -566,7 +566,7 @@ fn an_upbeat_goes_with_its_phrase_where_a_repeat_is_left_out() {
             .extend([(at(3.0), at(3.5) - 0.02, 62), (at(3.5), at(4.0) - 0.02, 63)]);
         lead.vocal.sort_by(|a, b| a.0.total_cmp(&b.0));
         let (lead, song) = converted(lead);
-        assert_eq!(kept_bars(&lead, &song), [(13, 16), (25, 48), (81, 88)]);
+        assert_eq!(kept_bars(&lead, &song), [(13, 16), (25, 48), (85, 88)]);
         let short = short::Short::new(&lead, &song).expect("a short version");
         assert!(short.faults().iter().all(|f| f.what != "cut inside a phrase"));
         let line = short.song.notes.iter().filter(|n| n.velocity == 96);
