@@ -52,11 +52,11 @@ pub struct Opened {
     arrangements: scoregen_core::session::Arrangements,
 }
 
-/// How much of the model for songs has been downloaded.
+/// How many bytes of the models have been downloaded, and how many are still to come.
 #[derive(serde::Serialize)]
 pub struct Model {
-    bytes: u64,
-    complete: bool,
+    done: u64,
+    left: u64,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, serde::Deserialize)]
@@ -169,16 +169,9 @@ impl Library {
         Ok(library)
     }
 
-    /// Whether the first song of a band will have to wait for a download.
-    pub fn incomplete(&self) -> bool {
-        self.listener.incomplete()
-    }
-
     pub fn model(&self) -> Model {
-        Model {
-            bytes: self.listener.bytes(),
-            complete: !self.incomplete(),
-        }
+        let (done, left) = self.listener.amounts();
+        Model { done, left }
     }
 
     pub fn model_folder(&self) -> Result<&std::path::Path, scoregen_core::message::Message> {

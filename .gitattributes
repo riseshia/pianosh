@@ -1,2 +1,4 @@
 # Git on Windows would otherwise change the line ends, which breaks the scripts.
 * text=auto eol=lf
+# Without a zero at its beginning, a graph looks like text to Git.
+*.onnx binary

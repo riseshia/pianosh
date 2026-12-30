@@ -1,11 +1,40 @@
-//! Neural networks in ONNX files.
+//! Neural networks in the format ONNX.
 
-/// The library that runs the networks, and where their files are.
+/// The library that runs the networks, and the folder with what they have learned.
 pub struct Models {
     environment: ort::environment::Environment,
-    folders: Vec<std::path::PathBuf>,
+    weights: String,
     graphics: bool,
 }
+
+macro_rules! graphs {
+    ($($name:literal),* $(,)?) => {
+        &[$(($name, include_bytes!(concat!("../graphs/", $name, ".onnx")))),*]
+    };
+}
+
+/// What the networks calculate. They hold nothing learned, only its places in the files that the authors publish.
+const GRAPHS: &[(&str, &[u8])] = graphs![
+    "beats",
+    "instruments",
+    "piano",
+    "piano_touch",
+    "piano_windows",
+    "song_decoder",
+    "song_decoder_card",
+    "song_encoder_0",
+    "song_encoder_1",
+    "song_encoder_2",
+    "song_encoder_3",
+    "song_encoder_4",
+    "song_encoder_5",
+    "song_encoder_card_0",
+    "song_encoder_card_1",
+    "song_encoder_card_2",
+    "song_encoder_card_3",
+    "song_encoder_card_4",
+    "song_encoder_card_5",
+];
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Device {
@@ -28,8 +57,13 @@ pub struct Network<'a> {
     session: ort::session::Session,
     models: &'a Models,
     /// What the processor can run when the card fails.
-    spare: Option<std::path::PathBuf>,
+    spare: Option<&'static [u8]>,
     device: Device,
+}
+
+fn graph(name: &str) -> &'static [u8] {
+    let found = GRAPHS.iter().find(|g| g.0 == name);
+    found.expect("the names are written in the code").1
 }
 
 fn words(error: impl std::fmt::Display) -> scoregen_core::message::Message {
@@ -40,7 +74,7 @@ impl Models {
     /// There can be one in a process. Without `graphics` everything runs on the processor.
     pub fn new(
         library: &std::path::Path,
-        folders: Vec<std::path::PathBuf>,
+        weights: &std::path::Path,
         graphics: bool,
     ) -> Result<Self, scoregen_core::message::Message> {
         let environment = ort::init_from(library)
@@ -50,29 +84,31 @@ impl Models {
             .map_err(words)?;
         Ok(Self {
             environment,
-            folders,
+            weights: weights.to_str().ok_or_else(|| words(weights.display()))?.to_string(),
             graphics,
         })
     }
 
-    fn path(&self, name: &str) -> std::path::PathBuf {
-        let mut paths = self.folders.iter().map(|f| f.join(name));
-        paths.find(|p| p.exists()).unwrap_or_else(|| name.into())
+    fn builder(&self) -> Result<ort::session::builder::SessionBuilder, scoregen_core::message::Message> {
+        ort::session::Session::builder(&self.environment)
+            .map_err(words)?
+            .with_config_entry("session.model_external_initializers_file_folder_path", &self.weights)
+            .map_err(words)
     }
 
     pub fn open(&self, name: &str, device: Device) -> Result<Network<'_>, scoregen_core::message::Message> {
-        let path = self.path(name);
+        let graph = graph(name);
         // Not every card can run every network, and the processor always can.
         let on_card =
-            (self.graphics && device == Device::Graphics).then(|| self.on_graphics_card(&path, Operations::Joined));
+            (self.graphics && device == Device::Graphics).then(|| self.on_graphics_card(graph, Operations::Joined));
         let (session, device) = match on_card {
             Some(Ok(session)) => (session, Device::Graphics),
-            _ => (self.on_processor(&path)?, Device::Processor),
+            _ => (self.on_processor(graph)?, Device::Processor),
         };
         Ok(Network {
             session,
             models: self,
-            spare: Some(path),
+            spare: Some(graph),
             device,
         })
     }
@@ -83,21 +119,20 @@ impl Models {
             return Err("error.no-card".into());
         }
         Ok(Network {
-            session: self.on_graphics_card(&self.path(name), Operations::Single)?,
+            session: self.on_graphics_card(graph(name), Operations::Single)?,
             models: self,
             spare: None,
             device: Device::Graphics,
         })
     }
 
-    fn on_processor(&self, path: &std::path::Path) -> Result<ort::session::Session, scoregen_core::message::Message> {
-        let mut builder = ort::session::Session::builder(&self.environment).map_err(words)?;
-        builder.commit_from_file(path).map_err(words)
+    fn on_processor(&self, graph: &[u8]) -> Result<ort::session::Session, scoregen_core::message::Message> {
+        self.builder()?.commit_from_memory(graph).map_err(words)
     }
 
     fn on_graphics_card(
         &self,
-        path: &std::path::Path,
+        graph: &[u8],
         operations: Operations,
     ) -> Result<ort::session::Session, scoregen_core::message::Message> {
         #[cfg(windows)]
@@ -108,9 +143,8 @@ impl Models {
         let provider = ort::ep::CoreML::default().build();
         #[cfg(not(any(windows, target_os = "macos")))]
         let provider = ort::ep::CUDA::default().build();
-        let builder = ort::session::Session::builder(&self.environment).map_err(words)?;
         // DirectML works only without these two.
-        let builder = builder.with_memory_pattern(false).map_err(words)?;
+        let builder = self.builder()?.with_memory_pattern(false).map_err(words)?;
         let builder = builder.with_parallel_execution(false).map_err(words)?;
         let single = if operations == Operations::Single { "1" } else { "0" };
         let builder = builder
@@ -119,7 +153,7 @@ impl Models {
         let mut builder = builder
             .with_execution_providers([provider.error_on_failure()])
             .map_err(words)?;
-        builder.commit_from_file(path).map_err(words)
+        builder.commit_from_memory(graph).map_err(words)
     }
 }
 
@@ -190,7 +224,7 @@ impl Loop {
         if !cfg!(windows) || !models.graphics {
             return Err("error.no-card".into());
         }
-        let session = models.on_graphics_card(&models.path(name), Operations::Joined)?;
+        let session = models.on_graphics_card(graph(name), Operations::Joined)?;
         let mut binding = session.create_binding().map_err(words)?;
         binding.bind_input(constant.0, constant.1).map_err(words)?;
         binding.bind_input(first.0, first.1).map_err(words)?;

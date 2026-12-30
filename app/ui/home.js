@@ -8,7 +8,8 @@ const ask = text => window.__TAURI__.dialog.ask(text, { title: 'pianosh', kind: 
 
 // Asked once for what the user has just done. Whoever declines finds a button beside the song.
 const mayAsk = () => localStorage.setItem('ask', 'yes')
-const agreement = () => { $('agreement').returnValue = ''; $('agreement').showModal() }
+const gigabytes = bytes => (bytes / 1e9).toFixed(1)
+const agreement = async () => { $('size').textContent = t('agreement.size', { size: gigabytes((await invoke('model')).left) }); $('agreement').returnValue = ''; $('agreement').showModal() }
 $('agreement').onclose = () => { if ($('agreement').returnValue) act('agree_to_download') }
 $('agreement').querySelectorAll('a').forEach(a => { a.onclick = e => { e.preventDefault(); window.__TAURI__.opener.openUrl(a.href).catch(complain) } })
 
@@ -35,14 +36,16 @@ let timer, drawn
 async function refresh() {
   clearTimeout(timer)
   const songs = await invoke('songs')
-  $('download').hidden = !await invoke('incomplete')
+  const { left } = await invoke('model')
+  $('download').textContent = t('home.download', { size: gigabytes(left) })
+  $('download').hidden = !left
   const busy = songs.some(s => s.state === 'waiting' || s.state === 'working')
   const now = JSON.stringify(songs.map(s => ({ ...s, minutes: minutes(s) })))
   // Redrawing an unchanged list would take the keyboard focus away.
   if (now !== drawn) { drawn = now; draw(songs) }
   if (songs.some(s => s.state === 'unagreed') && localStorage.getItem('ask') && !$('agreement').open) {
     localStorage.removeItem('ask')
-    agreement()
+    await agreement()
   }
   if (busy) timer = setTimeout(() => refresh().catch(complain), 1000)
 }
@@ -68,7 +71,7 @@ function draw(songs) {
       if (s.kind !== 'piano') row.append(element('button', { textContent: t('song.again'), title: t('song.again-about'), onclick: () => again(s.kind, s.vocal, t('song.ask-again')) }))
       if (s.kind === 'band') row.append(element('button', { textContent: t(s.vocal ? 'song.drop-vocal' : 'song.add-vocal'), onclick: () => again(s.kind, !s.vocal, t(s.vocal ? 'song.ask-drop-vocal' : 'song.ask-add-vocal')) }))
     }
-    if (s.state === 'unagreed') row.append(element('button', { className: 'main', textContent: t('song.get-model'), onclick: agreement }))
+    if (s.state === 'unagreed') row.append(element('button', { className: 'main', textContent: t('song.get-model'), onclick: () => agreement().catch(complain) }))
     if (s.state === 'failed') row.append(element('button', { textContent: t('song.retry'), onclick: () => act('retry', { id: s.id }) }))
     if (s.state !== 'working') row.append(element('button', { textContent: t('song.remove'), ariaLabel: t('song.remove-named', s), onclick: async () => await ask(`${t('song.ask-remove', s)}\n${t('song.remove-about')}`) && act('remove_song', { id: s.id }) }))
     return row

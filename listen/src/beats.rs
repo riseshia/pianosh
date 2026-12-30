@@ -37,7 +37,7 @@ pub fn listen(
     sound: &crate::audio::Sound,
 ) -> Result<Evidence, scoregen_core::message::Message> {
     let rows = spectrogram(&sound.mono().at_rate(RATE, &crate::audio::FINE).channels[0]);
-    let mut network = models.open("beats.onnx", crate::model::Device::Graphics)?;
+    let mut network = models.open("beats", crate::model::Device::Graphics)?;
     let trusted = SEEN - 2 * BORDER;
     let mut starts: Vec<_> = (0..rows.len()).step_by(trusted).collect();
     if rows.len() > trusted

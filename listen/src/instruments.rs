@@ -89,7 +89,7 @@ fn add_wave(spectrum: &[f32], window: &[f32], samples: &mut [f32]) {
 
 impl<'a> Separator<'a> {
     pub fn new(models: &'a crate::model::Models) -> Result<Self, scoregen_core::message::Message> {
-        let network = models.open("instruments.onnx", crate::model::Device::Graphics)?;
+        let network = models.open("instruments", crate::model::Device::Graphics)?;
         Ok(Self { network })
     }
 

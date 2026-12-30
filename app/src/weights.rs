@@ -1,6 +1,6 @@
-//! Fetch the files of the song model that cannot be passed on with the app.
+//! Fetch what the networks have learned, from the addresses where their authors publish it.
 //!
-//! Their licence, CC BY-NC 4.0, is for use without profit, so each user gets them from the authors.
+//! The graphs in the app refer to places in exactly these files.
 
 struct File {
     name: &'static str,
@@ -9,7 +9,26 @@ struct File {
     sha256: &'static str,
 }
 
-const FILES: [File; 2] = [
+const FILES: [File; 5] = [
+    File {
+        name: "transkun.pt",
+        source: "https://raw.githubusercontent.com/Yujia-Yan/Transkun/c5cb8370e17b4a1650b5971ba87ee4b0d208e5b6/transkun/pretrained/2.0.pt",
+        bytes: 56_408_978,
+        sha256: "50a80010effc2a59ffcd068a95cd2b29bd7f23a27a3515bc3ccd209c89a3d44c",
+    },
+    // The authors give no address with a version.
+    File {
+        name: "beat_this.ckpt",
+        source: "https://cloud.cp.jku.at/public.php/dav/files/7ik4RrBKTS273gp/final0.ckpt",
+        bytes: 81_058_141,
+        sha256: "8c328b45f59d8dd3dff219253ff6a8d6482be57d0133a29140e2febbf8eb8331",
+    },
+    File {
+        name: "htdemucs.th",
+        source: "https://dl.fbaipublicfiles.com/demucs/hybrid_transformer/955717e8-8726e21a.th",
+        bytes: 84_141_911,
+        sha256: "8726e21a993978c7ba086d3872e7608d7d5bfca646ca4aca459ffda844faa8b4",
+    },
     File {
         name: "sheetsage2.safetensors",
         source: "https://huggingface.co/m-a-p/SheetSage2/resolve/fc5537d158e6045d5f45b3410c831fce638ca4c1/model.safetensors",
@@ -26,6 +45,10 @@ const FILES: [File; 2] = [
 const PIECE: usize = 1 << 20;
 /// Lies beside the files, so that whoever deletes them is asked again.
 const AGREEMENT: &str = "agreed";
+/// Held while files are fetched or deleted, for the app may be open twice.
+const LOCK: &str = "lock";
+/// A server that says nothing for so long is given up.
+const PATIENCE: std::time::Duration = std::time::Duration::from_secs(60);
 
 fn prepare(folder: &std::path::Path) -> Result<(), scoregen_core::message::Message> {
     std::fs::create_dir_all(folder).map_err(|e| scoregen_core::message::Message::with("error.model-folder", e))
@@ -40,32 +63,36 @@ pub fn agreed(folder: &std::path::Path) -> bool {
     folder.join(AGREEMENT).exists()
 }
 
-pub fn missing(folder: &std::path::Path) -> bool {
-    FILES.iter().any(|f| !folder.join(f.name).exists())
-}
-
 pub fn folder(folder: &std::path::Path) -> Result<&std::path::Path, scoregen_core::message::Message> {
     prepare(folder).map(|()| folder)
 }
 
-fn partial(folder: &std::path::Path, name: &str) -> std::path::PathBuf {
-    folder.join(format!("{name}.part"))
+fn lock_file(folder: &std::path::Path) -> Result<std::fs::File, scoregen_core::message::Message> {
+    prepare(folder)?;
+    std::fs::File::create(folder.join(LOCK)).map_err(|e| scoregen_core::message::Message::with("error.save-model", e))
 }
 
-/// How much has been downloaded so far.
-pub fn bytes(folder: &std::path::Path) -> u64 {
-    let size = |path: std::path::PathBuf| std::fs::metadata(path).map_or(0, |m| m.len());
-    FILES
-        .iter()
-        .map(|f| size(folder.join(f.name)) + size(partial(folder, f.name)))
-        .sum()
+fn size(path: &std::path::Path) -> u64 {
+    std::fs::metadata(path).map_or(0, |m| m.len())
+}
+
+/// How much has been downloaded so far, and how much is still to come.
+pub fn amounts(folder: &std::path::Path) -> (u64, u64) {
+    let there: u64 = FILES.iter().map(|f| f.there(folder)).sum();
+    (there, FILES.iter().map(|f| f.bytes).sum::<u64>() - there)
+}
+
+pub fn missing(folder: &std::path::Path) -> bool {
+    FILES.iter().any(|f| !f.complete(folder))
 }
 
 /// Also takes back the agreement.
 pub fn delete(folder: &std::path::Path) -> Result<(), scoregen_core::message::Message> {
-    let files = FILES
-        .iter()
-        .flat_map(|f| [folder.join(f.name), partial(folder, f.name)]);
+    let lock = lock_file(folder)?;
+    if lock.try_lock().is_err() {
+        return Err("error.busy".into());
+    }
+    let files = FILES.iter().flat_map(|f| [folder.join(f.name), f.partial(folder)]);
     for path in files.chain([folder.join(AGREEMENT)]) {
         match std::fs::remove_file(path) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
@@ -77,21 +104,49 @@ pub fn delete(folder: &std::path::Path) -> Result<(), scoregen_core::message::Me
     Ok(())
 }
 
-/// `report` gets the share that is there.
-pub fn fetch(folder: &std::path::Path, mut report: impl FnMut(f64)) -> Result<(), scoregen_core::message::Message> {
-    prepare(folder)?;
-    let all: u64 = FILES.iter().map(|f| f.bytes).sum();
-    let mut before = 0;
+/// Fetches what is missing. `report` gets how many bytes of how many are there.
+pub fn fetch(
+    folder: &std::path::Path,
+    mut report: impl FnMut(u64, u64),
+) -> Result<(), scoregen_core::message::Message> {
+    if !missing(folder) {
+        return Ok(());
+    }
+    let lock = lock_file(folder)?;
+    lock.lock()
+        .map_err(|e| scoregen_core::message::Message::with("error.save-model", e))?;
+    let all = FILES.iter().map(|f| f.bytes).sum();
     for file in &FILES {
-        if !folder.join(file.name).exists() {
-            file.fetch(folder, |bytes| report((before + bytes) as f64 / all as f64))?;
+        if !file.complete(folder) {
+            let others: u64 = FILES
+                .iter()
+                .filter(|f| f.name != file.name)
+                .map(|f| f.there(folder))
+                .sum();
+            file.fetch(folder, |bytes| report(others + bytes, all))?;
         }
-        before += file.bytes;
     }
     Ok(())
 }
 
 impl File {
+    fn partial(&self, folder: &std::path::Path) -> std::path::PathBuf {
+        folder.join(format!("{}.part", self.name))
+    }
+
+    /// Only a file whose contents were checked gets its name.
+    fn complete(&self, folder: &std::path::Path) -> bool {
+        size(&folder.join(self.name)) == self.bytes
+    }
+
+    fn there(&self, folder: &std::path::Path) -> u64 {
+        if self.complete(folder) {
+            self.bytes
+        } else {
+            size(&self.partial(folder)).min(self.bytes)
+        }
+    }
+
     fn fetch(
         &self,
         folder: &std::path::Path,
@@ -104,41 +159,55 @@ impl File {
         let broken = |reason: &'static str| scoregen_core::message::Message::because("error.download", reason.into());
         let unwritable = |e: std::io::Error| scoregen_core::message::Message::with("error.save-model", e);
         // Kept when the download breaks off, to go on from there the next time.
-        let partial = partial(folder, self.name);
+        let partial = self.partial(folder);
+        let mut output = std::fs::OpenOptions::new()
+            .create(true)
+            .read(true)
+            .write(true)
+            .truncate(false)
+            .open(&partial)
+            .map_err(unwritable)?;
         let mut hash = sha2::Sha256::new();
         let mut done = 0;
         let mut piece = vec![0; PIECE];
-        if let Ok(mut earlier) = std::fs::File::open(&partial) {
-            loop {
-                let count = earlier.read(&mut piece).map_err(unwritable)?;
-                if count == 0 {
-                    break;
-                }
-                hash.update(&piece[..count]);
-                done += count as u64;
+        loop {
+            let count = output.read(&mut piece).map_err(unwritable)?;
+            if count == 0 {
+                break;
             }
+            hash.update(&piece[..count]);
+            done += count as u64;
+            report(done.min(self.bytes));
         }
         if done < self.bytes {
             let tls = ureq::tls::TlsConfig::builder()
                 .provider(ureq::tls::TlsProvider::NativeTls)
                 .root_certs(ureq::tls::RootCerts::PlatformVerifier)
                 .build();
-            let agent = ureq::Agent::config_builder().tls_config(tls).build().new_agent();
+            let agent = ureq::Agent::config_builder()
+                .tls_config(tls)
+                .timeout_connect(Some(PATIENCE))
+                .timeout_per_read(Some(PATIENCE))
+                .build()
+                .new_agent();
             let request = agent.get(self.source).header("Range", format!("bytes={done}-"));
             let mut response = request.call().map_err(|e| failed(e.to_string()))?;
-            // A server that ignores the range starts over.
             let goes_on = response.status() == 206;
+            let begin = if goes_on { done } else { 0 };
+            // It may be a page that says the file has moved, or the login of a network, which must not take the place of what
+            // is there.
+            if response.body().content_length() != Some(self.bytes - begin) {
+                return Err(broken("error.download-different"));
+            }
+            // A server that ignores the range starts over.
             if !goes_on {
                 hash = sha2::Sha256::new();
                 done = 0;
+                output
+                    .set_len(0)
+                    .and_then(|()| std::io::Seek::rewind(&mut output))
+                    .map_err(unwritable)?;
             }
-            let mut output = std::fs::OpenOptions::new()
-                .create(true)
-                .write(true)
-                .append(goes_on)
-                .truncate(!goes_on)
-                .open(&partial)
-                .map_err(unwritable)?;
             let mut body = response.body_mut().as_reader();
             loop {
                 let count = body.read(&mut piece).map_err(|e| failed(e.to_string()))?;
@@ -156,9 +225,173 @@ impl File {
         }
         let found: String = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
         if found != self.sha256 {
+            drop(output);
             let _ = std::fs::remove_file(&partial);
             return Err(broken("error.download-different"));
         }
+        // Without this, a power failure could leave the name on a file with holes.
+        output.sync_all().map_err(unwritable)?;
+        drop(output);
         std::fs::rename(&partial, folder.join(self.name)).map_err(unwritable)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::{Read, Write};
+
+    const CONTENTS: &[u8] = b"what a network has learned";
+    const SHA256: &str = "849a0eccf5788488079a81fba84a37ca0ce8048ddec7a4b349194498b5e0c9d3";
+
+    /// A folder of its own for each test.
+    fn folder(name: &str) -> std::path::PathBuf {
+        let folder = std::env::temp_dir().join(format!("pianosh-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        folder
+    }
+
+    /// Answers one request with these bytes and returns what was asked.
+    fn server(answer: Vec<u8>) -> (&'static str, std::thread::JoinHandle<String>) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("http://{}/file", listener.local_addr().unwrap());
+        let asked = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = vec![];
+            while !request.ends_with(b"\r\n\r\n") {
+                let mut byte = [0];
+                stream.read_exact(&mut byte).unwrap();
+                request.push(byte[0]);
+            }
+            // The other side may have hung up already.
+            let _ = stream.write_all(&answer);
+            String::from_utf8(request).unwrap().to_lowercase()
+        });
+        (address.leak(), asked)
+    }
+
+    fn file(source: &'static str) -> super::File {
+        super::File {
+            name: "file",
+            source,
+            bytes: CONTENTS.len() as u64,
+            sha256: SHA256,
+        }
+    }
+
+    fn answer(status: &str, headers: &str, body: &[u8]) -> Vec<u8> {
+        [
+            format!("HTTP/1.1 {status}\r\nConnection: close\r\n{headers}\r\n").as_bytes(),
+            body,
+        ]
+        .concat()
+    }
+
+    #[test]
+    fn a_whole_file_gets_its_name() {
+        let folder = folder("whole");
+        let (source, asked) = server(answer("200 OK", "Content-Length: 26\r\n", CONTENTS));
+        let mut last = 0;
+        file(source).fetch(&folder, |b| last = b).unwrap();
+        assert!(asked.join().unwrap().contains("range: bytes=0-"));
+        assert_eq!(last, 26);
+        assert_eq!(std::fs::read(folder.join("file")).unwrap(), CONTENTS);
+        assert!(!folder.join("file.part").exists());
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_broken_download_goes_on() {
+        let folder = folder("goes-on");
+        let (source, asked) = server(answer("200 OK", "Content-Length: 26\r\n", &CONTENTS[..10]));
+        assert!(file(source).fetch(&folder, |_| ()).is_err());
+        asked.join().unwrap();
+        assert!(!file(source).complete(&folder));
+        assert_eq!(file(source).there(&folder), 10);
+
+        let headers = "Content-Length: 16\r\nContent-Range: bytes 10-25/26\r\n";
+        let (source, asked) = server(answer("206 Partial Content", headers, &CONTENTS[10..]));
+        file(source).fetch(&folder, |_| ()).unwrap();
+        assert!(asked.join().unwrap().contains("range: bytes=10-"));
+        assert_eq!(std::fs::read(folder.join("file")).unwrap(), CONTENTS);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_server_may_start_over() {
+        let folder = folder("starts-over");
+        std::fs::write(folder.join("file.part"), &CONTENTS[..10]).unwrap();
+        let (source, asked) = server(answer("200 OK", "Content-Length: 26\r\n", CONTENTS));
+        file(source).fetch(&folder, |_| ()).unwrap();
+        asked.join().unwrap();
+        assert_eq!(std::fs::read(folder.join("file")).unwrap(), CONTENTS);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_crash_before_the_name_needs_no_download() {
+        let folder = folder("crash");
+        std::fs::write(folder.join("file.part"), CONTENTS).unwrap();
+        file("http://127.0.0.1:1/").fetch(&folder, |_| ()).unwrap();
+        assert!(file("").complete(&folder));
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn other_contents_are_refused() {
+        let folder = folder("others");
+        let endless = [CONTENTS, CONTENTS, CONTENTS].concat();
+        let page = b"<p>moved</p>";
+        for (headers, body) in [
+            ("Content-Length: 26\r\n", b"What a network has learned".as_slice()),
+            ("Content-Length: 12\r\n", page.as_slice()),
+            ("", endless.as_slice()),
+        ] {
+            let (source, asked) = server(answer("200 OK", headers, body));
+            let error = file(source).fetch(&folder, |_| ()).unwrap_err();
+            assert_eq!(error.to_string(), "error.download: error.download-different");
+            asked.join().unwrap();
+            assert!(!folder.join("file").exists());
+            assert_eq!(file("").there(&folder), 0);
+        }
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_page_in_between_keeps_what_is_there() {
+        let folder = folder("page");
+        std::fs::write(folder.join("file.part"), &CONTENTS[..10]).unwrap();
+        for headers in ["Content-Length: 12\r\n", ""] {
+            let (source, asked) = server(answer("200 OK", headers, b"<p>login</p>"));
+            assert!(file(source).fetch(&folder, |_| ()).is_err());
+            asked.join().unwrap();
+            assert_eq!(file("").there(&folder), 10);
+        }
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn nothing_is_deleted_during_a_download() {
+        let folder = folder("lock");
+        std::fs::write(folder.join("transkun.pt.part"), CONTENTS).unwrap();
+        let lock = super::lock_file(&folder).unwrap();
+        lock.lock().unwrap();
+        assert!(super::delete(&folder).is_err());
+        drop(lock);
+        assert_eq!(super::amounts(&folder).0, 26);
+        super::delete(&folder).unwrap();
+        assert_eq!(super::amounts(&folder).0, 0);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn an_error_of_the_server_keeps_what_is_there() {
+        let folder = folder("error");
+        std::fs::write(folder.join("file.part"), &CONTENTS[..10]).unwrap();
+        let (source, asked) = server(answer("503 Busy", "Content-Length: 0\r\n", b""));
+        assert!(file(source).fetch(&folder, |_| ()).is_err());
+        asked.join().unwrap();
+        assert_eq!(file("").there(&folder), 10);
+        std::fs::remove_dir_all(folder).unwrap();
     }
 }

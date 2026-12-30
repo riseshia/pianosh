@@ -16,8 +16,6 @@ const LOWEST_KEY: i32 = 21;
 const PEDALS: usize = 2;
 const CONTEXT: usize = 256;
 const LEAST: f32 = 1e-5;
-/// The windows were learned with the network, all but the first.
-static WINDOWS: &[u8] = include_bytes!("../assets/piano_windows.f32");
 
 #[derive(Clone)]
 struct Heard {
@@ -29,9 +27,11 @@ struct Heard {
     ends: bool,
 }
 
-fn windows() -> Vec<Vec<f32>> {
-    let numbers = WINDOWS.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b));
-    numbers.collect::<Vec<_>>().chunks(FFT).map(<[f32]>::to_vec).collect()
+/// The windows were learned with the network, all but the first.
+fn windows(models: &crate::model::Models) -> Result<Vec<Vec<f32>>, scoregen_core::message::Message> {
+    let outputs = models.open("piano_windows", crate::model::Device::Processor)?.run([])?;
+    let numbers = crate::model::values::<f32>(&outputs[0])?;
+    Ok(numbers.chunks(FFT).map(<[f32]>::to_vec).collect())
 }
 
 /// Log mel bands of each frame for every window.
@@ -175,7 +175,7 @@ pub fn listen(
         .iter()
         .map(|c| crate::spectrum::padded(c, MARGIN, MARGIN, crate::spectrum::Edge::Silent))
         .collect();
-    let windows = windows();
+    let windows = windows(models)?;
     let bank = crate::spectrum::MelBank::new(
         f64::from(RATE),
         FFT,
@@ -184,8 +184,8 @@ pub fn listen(
         crate::spectrum::MelScale::Htk,
         crate::spectrum::Bands::EqualPeaks,
     );
-    let mut network = models.open("piano.onnx", crate::model::Device::Graphics)?;
-    let mut touch = models.open("piano_touch.onnx", crate::model::Device::Processor)?;
+    let mut network = models.open("piano", crate::model::Device::Graphics)?;
+    let mut touch = models.open("piano_touch", crate::model::Device::Processor)?;
     let mut notes: Vec<Vec<Heard>> = vec![vec![]; KEYS];
     let mut starts = vec![MARGIN / HOP; KEYS];
     let frame_seconds = HOP as f64 / f64::from(RATE);

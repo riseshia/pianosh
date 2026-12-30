@@ -16,6 +16,8 @@
 *.pdf
 # Models
 *.onnx
+# These hold no weights.
+!/listen/graphs/*.onnx
 *.safetensors
 *.pt
 *.pth

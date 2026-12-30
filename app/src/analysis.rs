@@ -10,9 +10,9 @@ pub struct Analysis {
 
 /// Where the networks are.
 pub struct Listener {
-    /// Shipped with the app: the runtime library and all networks but the weights of one.
+    /// Shipped with the app: the runtime library.
     shipped: std::path::PathBuf,
-    /// Where the rest is downloaded to.
+    /// Where what they have learned is downloaded to.
     fetched: std::path::PathBuf,
     models: std::sync::OnceLock<Result<scoregen_listen::model::Models, scoregen_core::message::Message>>,
 }
@@ -44,14 +44,6 @@ const RUNTIME: &str = if cfg!(windows) {
 } else {
     "libonnxruntime.so"
 };
-
-fn song_graphs() -> impl Iterator<Item = String> {
-    let decoders = ["song_decoder.onnx", "song_decoder_card.onnx"].map(str::to_string);
-    let part = |i| [format!("song_encoder_{i}.onnx"), format!("song_encoder_card_{i}.onnx")];
-    decoders
-        .into_iter()
-        .chain((0..scoregen_listen::song::ENCODER_PARTS).flat_map(part))
-}
 
 pub fn kind(name: &str) -> Option<scoregen_listen::Kind> {
     match name {
@@ -95,18 +87,14 @@ impl Listener {
         }
     }
 
-    /// Whether a song needs a download first.
-    pub fn incomplete(&self) -> bool {
-        crate::weights::missing(&self.fetched)
-    }
-
-    /// Where the downloaded model is or will be.
+    /// Where the downloaded models are or will be.
     pub fn folder(&self) -> Result<&std::path::Path, scoregen_core::message::Message> {
         crate::weights::folder(&self.fetched)
     }
 
-    pub fn bytes(&self) -> u64 {
-        crate::weights::bytes(&self.fetched)
+    /// Bytes that have been downloaded, and those still to come.
+    pub fn amounts(&self) -> (u64, u64) {
+        crate::weights::amounts(&self.fetched)
     }
 
     pub fn delete(&self) -> Result<(), scoregen_core::message::Message> {
@@ -121,10 +109,23 @@ impl Listener {
         crate::weights::agreed(&self.fetched)
     }
 
-    fn models(&self) -> Result<&scoregen_listen::model::Models, scoregen_core::message::Message> {
-        let folders = vec![self.shipped.clone(), self.fetched.clone()];
-        let open = || scoregen_listen::model::Models::new(&self.shipped.join(RUNTIME), folders, true);
-        self.models.get_or_init(open).as_ref().map_err(Clone::clone)
+    /// Downloads them first if they are not there.
+    fn models(
+        &self,
+        report: &impl Fn(scoregen_core::message::Message),
+    ) -> Result<&scoregen_listen::model::Models, Halt> {
+        if crate::weights::missing(&self.fetched) && !self.agreed() {
+            return Err(Halt::Unagreed);
+        }
+        crate::weights::fetch(&self.fetched, |done, all| {
+            let gigabytes = |bytes: u64| bytes as f64 / 1e9;
+            report(scoregen_core::message::Message::with(
+                "step.download",
+                format!("{:.2} / {:.2}", gigabytes(done), gigabytes(all)),
+            ));
+        })?;
+        let open = || scoregen_listen::model::Models::new(&self.shipped.join(RUNTIME), &self.fetched, true);
+        Ok(self.models.get_or_init(open).as_ref().map_err(Clone::clone)?)
     }
 
     fn lead(
@@ -132,22 +133,9 @@ impl Listener {
         sound: &scoregen_listen::audio::Sound,
         report: &impl Fn(scoregen_core::message::Message),
     ) -> Result<scoregen_core::lead::Lead<f32>, Halt> {
-        if self.incomplete() && !self.agreed() {
-            return Err(Halt::Unagreed);
-        }
-        crate::weights::fetch(&self.fetched, |share| {
-            report(scoregen_core::message::Message::with(
-                "step.download",
-                format!("{:.0}", share * 100.0),
-            ));
-        })?;
-        for graph in song_graphs() {
-            // A graph finds its weights only in its own folder. Copied each time, for the app may have been updated.
-            std::fs::copy(self.shipped.join("song").join(&graph), self.fetched.join(&graph))
-                .map_err(|e| scoregen_core::message::Message::with("error.prepare-model", e))?;
-        }
+        let models = self.models(report)?;
         report("step.listening".into());
-        let lead = scoregen_listen::lead(self.models()?, sound, |share| {
+        let lead = scoregen_listen::lead(models, sound, |share| {
             report(scoregen_core::message::Message::with(
                 "step.listening-share",
                 format!("{:.0}", share * 100.0),
@@ -166,8 +154,9 @@ impl Listener {
         let kind = match request.kind {
             Some(kind) => kind,
             None => {
+                let models = self.models(&report)?;
                 report("step.kind".into());
-                let mut separator = scoregen_listen::instruments::Separator::new(self.models()?)?;
+                let mut separator = scoregen_listen::instruments::Separator::new(models)?;
                 scoregen_listen::instruments::kind(&mut separator, &scoregen_listen::instruments::ready(&sound()?))?
             }
         };
@@ -175,8 +164,9 @@ impl Listener {
         let shapeless = "error.no-beat";
         if kind == scoregen_listen::Kind::Piano {
             let heard = once(&request.audio.with_file_name("heard-piano.json"), || {
+                let models = self.models(&report)?;
                 report("step.transcribing".into());
-                Ok(scoregen_listen::transcribe(self.models()?, &sound()?)?)
+                Ok(scoregen_listen::transcribe(models, &sound()?)?)
             })?;
             report("step.bars".into());
             return Ok(Analysis {
@@ -189,7 +179,11 @@ impl Listener {
             self.lead(&sound()?, &report)
         })?;
         lead.fills = once(&request.audio.with_file_name("heard-rests.json"), || {
-            Ok(scoregen_listen::passages(self.models()?, &sound()?, &lead.rests())?)
+            Ok(scoregen_listen::passages(
+                self.models(&report)?,
+                &sound()?,
+                &lead.rests(),
+            )?)
         })?;
         report("step.arranging".into());
         let mut lead = lead.with_steady_start();

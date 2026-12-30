@@ -10,15 +10,18 @@ $('locale').onchange = () => { localStorage.setItem('locale', $('locale').value)
 invoke('hand').then(({ span }) => { $('span').value = span }).catch(complain)
 $('span').onchange = () => { complain(); invoke('set_hand', { size: { span: $('span').valueAsNumber || 0 } }).catch(complain) }
 
+const gigabytes = bytes => (bytes / 1e9).toFixed(1)
+let all
 async function show() {
-  const { bytes, complete } = await invoke('model'), size = (bytes / 1e9).toFixed(1)
-  $('model').textContent = complete ? t('model.complete', { size }) : bytes ? t('model.partial', { size }) : t('model.missing')
-  $('delete').disabled = !bytes
+  const { done, left } = await invoke('model'), size = gigabytes(done)
+  all = gigabytes(done + left)
+  $('model').textContent = !left ? t('model.complete', { size }) : done ? t('model.partial', { size, all }) : t('model.missing')
+  $('delete').disabled = !done
 }
 $('folder').onclick = () => { complain(); invoke('open_model_folder').catch(complain) }
 $('delete').onclick = async () => {
   complain(); say('done', '')
-  if (!await window.__TAURI__.dialog.ask(`${t('model.ask-delete')}\n${t('model.delete-about')}`, { title: 'pianosh', kind: 'warning' })) return
+  if (!await window.__TAURI__.dialog.ask(`${t('model.ask-delete')}\n${t('model.delete-about', { all })}`, { title: 'pianosh', kind: 'warning' })) return
   await invoke('delete_model').then(() => say('done', t('model.deleted'))).catch(complain)
   await show()
 }

@@ -33,8 +33,8 @@ description = "Build the homepage into target/site and check its links"
 run = "npm --prefix tools/site run build"
 
 [tasks.app]
-description = "Lint and build the app"
-run = ["cargo clippy --locked --workspace --all-targets -- -D warnings", "cargo build --locked -p pianosh"]
+description = "Lint, test and build the app"
+run = ["cargo clippy --locked --workspace --all-targets -- -D warnings", "cargo test --locked -p pianosh", "cargo build --locked -p pianosh"]
 
 [tasks.build]
 description = "Build the app as it is released"

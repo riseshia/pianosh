@@ -106,7 +106,7 @@ impl<'a> Decoder<'a> {
         memory: &'a ort::value::DynValue,
     ) -> Result<Self, scoregen_core::message::Message> {
         Ok(Self::Processor {
-            network: models.open("song_decoder.onnx", crate::model::Device::Processor)?,
+            network: models.open("song_decoder", crate::model::Device::Processor)?,
             memory,
             past: crate::model::tensor::<f32>(&[KEPT[0], KEPT[1], 0, KEPT[2]], vec![])?,
             known: 0,
@@ -119,7 +119,7 @@ impl<'a> Decoder<'a> {
     ) -> Result<Self, scoregen_core::message::Message> {
         let size = KEPT.iter().product::<usize>() * MOST_TOKENS;
         let past = crate::model::tensor(&[KEPT[0], KEPT[1], MOST_TOKENS, KEPT[2]], vec![half::f16::ZERO; size])?;
-        let network = crate::model::Loop::new(models, "song_decoder_card.onnx", ("memory", memory), ("past", &past))?;
+        let network = crate::model::Loop::new(models, "song_decoder_card", ("memory", memory), ("past", &past))?;
         Ok(Self::Card {
             network: Box::new(network),
             known: 0,
@@ -423,9 +423,9 @@ fn encode(
         .collect::<Result<Vec<_>, scoregen_core::message::Message>>()?;
     for part in 0..ENCODER_PARTS {
         let mut network = if on_card {
-            models.only_on_card(&format!("song_encoder_card_{part}.onnx"))?
+            models.only_on_card(&format!("song_encoder_card_{part}"))?
         } else {
-            models.open(&format!("song_encoder_{part}.onnx"), crate::model::Device::Processor)?
+            models.open(&format!("song_encoder_{part}"), crate::model::Device::Processor)?
         };
         for state in &mut states {
             *state = match state.as_slice() {

@@ -46,11 +46,6 @@ fn songs(library: Library) -> Vec<crate::library::Listed> {
 }
 
 #[tauri::command(async)]
-fn incomplete(library: Library) -> bool {
-    library.incomplete()
-}
-
-#[tauri::command(async)]
 fn agree_to_download(library: Library) -> Result<(), scoregen_core::message::Message> {
     library.agree()
 }
@@ -291,7 +286,6 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             songs,
-            incomplete,
             agree_to_download,
             model,
             hand,

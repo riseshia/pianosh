@@ -17,8 +17,9 @@
   .bad { color:var(--bad); overflow-wrap:anywhere }
  .drop b { display:block; margin-bottom:4px }
   #error { margin:12px 0 0; white-space:pre-line } [hidden] { display:none !important }
-  dialog { max-width:480px; padding:22px 24px; border:1px solid var(--line); border-radius:10px; color:inherit } dialog::backdrop { background:#22252b66 }
+  dialog { max-width:540px; padding:22px 24px; border:1px solid var(--line); border-radius:10px; color:inherit } dialog::backdrop { background:#22252b66 }
   dialog h2 { margin:0 0 10px } dialog a { color:var(--accent) } dialog form { display:flex; justify-content:flex-end; gap:10px; margin-top:18px }
+  dialog table { width:100%; border-collapse:collapse } dialog td { padding:6px 10px 6px 0; border-top:1px solid var(--line); vertical-align:top } dialog td:last-child { padding-right:0; text-align:right; white-space:nowrap }
   .head h1 { margin:0 } .drop { margin-top:14px }
   .last { margin-bottom:0 } select, input:not([type=checkbox]) { font:inherit; padding:5px 9px; border:1px solid var(--line); border-radius:7px; background:var(--card); color:inherit; max-width:100% }
   .first { margin-top:0 } .buttons { display:flex; gap:10px; flex-wrap:wrap }

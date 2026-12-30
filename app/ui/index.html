@@ -8,7 +8,7 @@
   <div class="head"><h1 data-text="home.title"></h1><a class="button" href="settings.html" data-text="settings.title"></a></div>
   <button class="drop" id="drop"><b data-text="home.drop"></b><span class="soft small" data-text="home.files"></span></button>
   <p class="small"><label><input type="checkbox" id="vocal" checked> <span data-text="home.vocal"></span></label> <span class="soft" data-text="home.vocal-about"></span></p>
-  <p class="small soft" id="download" hidden data-text="home.download"></p>
+  <p class="small soft" id="download" hidden></p>
   <p class="bad" id="error" role="alert" hidden></p>
   <div class="head"><h2 data-text="home.songs"></h2></div>
   <div class="card list" id="songs" aria-live="polite"></div>
@@ -16,8 +16,14 @@
 <dialog id="agreement" aria-labelledby="agreement-title">
   <h2 id="agreement-title" data-text="agreement.title"></h2>
   <p data-text="agreement.about"></p>
-  <p><b data-text="agreement.terms"></b></p>
-  <p class="small"><a href="https://creativecommons.org/licenses/by-nc/4.0/" data-text="agreement.licence"></a> · <a href="https://huggingface.co/m-a-p/SheetSage2">SheetSage2</a> · <a href="https://huggingface.co/m-a-p/MERT-v2-FullSong">MERT-v2-FullSong</a></p>
+  <table class="small">
+    <tr><td data-text="agreement.instruments"></td><td><a href="https://github.com/facebookresearch/demucs">HTDemucs</a> (Meta)</td><td>84 MB</td></tr>
+    <tr><td data-text="agreement.piano"></td><td><a href="https://github.com/Yujia-Yan/Transkun">Transkun</a> (Yujia Yan)</td><td>56 MB</td></tr>
+    <tr><td data-text="agreement.beats"></td><td><a href="https://github.com/CPJKU/beat_this">Beat This!</a> (JKU Linz)</td><td>81 MB</td></tr>
+    <tr><td data-text="agreement.songs"></td><td><a href="https://huggingface.co/m-a-p/SheetSage2">SheetSage2</a>, <a href="https://huggingface.co/m-a-p/MERT-v2-FullSong">MERT-v2-FullSong</a> (m-a-p)</td><td>2.76 GB</td></tr>
+  </table>
+  <p><b id="size"></b></p>
+  <p><b data-text="agreement.terms"></b> <a class="small" href="https://creativecommons.org/licenses/by-nc/4.0/" data-text="agreement.licence"></a></p>
   <form method="dialog"><button value="" data-text="common.cancel"></button><button class="main" value="agreed" data-text="agreement.agree"></button></form>
 </dialog>
 <script type="module" src="home.js"></script>

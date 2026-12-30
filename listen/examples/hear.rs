@@ -1,19 +1,14 @@
 //! Prints what each part hears: hear <library> <models> <audio> <piano|beats|kind|parts|onsets|resampled|rests|song|lead> [cpu]
-//!
-//! Several folders with models are joined by `|`.
 
 fn main() -> Result<(), scoregen_core::message::Message> {
     let arguments: Vec<_> = std::env::args().collect();
-    let models = scoregen_listen::model::Models::new(
-        arguments[1].as_ref(),
-        arguments[2].split('|').map(Into::into).collect(),
-        arguments.get(5).is_none(),
-    )?;
+    let models =
+        scoregen_listen::model::Models::new(arguments[1].as_ref(), arguments[2].as_ref(), arguments.get(5).is_none())?;
     let start = std::time::Instant::now();
     let sound = scoregen_listen::audio::read(arguments[3].as_ref())?;
     eprintln!("read {:.1}s, {} s long", start.elapsed().as_secs_f64(), sound.seconds());
     for name in ["beats", "piano", "piano_touch", "instruments"] {
-        let opened = models.open(&format!("{name}.onnx"), scoregen_listen::model::Device::Graphics)?;
+        let opened = models.open(name, scoregen_listen::model::Device::Graphics)?;
         let on_card = opened.device() == scoregen_listen::model::Device::Graphics;
         eprintln!(
             "{name} on graphics card: {on_card} {:.1}s",
