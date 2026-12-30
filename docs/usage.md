@@ -9,9 +9,11 @@ This guide covers adding a recording, choosing an arrangement, and exporting the
 | | |
 |---|---|
 | Audio formats | mp3, wav, flac, m4a, ogg |
-| Model download | 2.8 GB, once. Required for everything except piano recordings |
+| Model download | 3 GB, once, before the first analysis |
 
-The downloaded model is licensed under CC BY-NC 4.0 and may not be used commercially.
+The app gets the models from the addresses where their authors publish them. Two of them, SheetSage2 and MERT-v2-FullSong, are licensed under CC BY-NC 4.0 and may not be used commercially.
+
+To see how much space the models take, or to delete them, click **Settings** on the song list.
 
 Audio is processed on your computer and is not uploaded.
 
@@ -46,7 +48,7 @@ Difficulty ratings and the **A little easier** and **Easy** arrangements depend 
 ## Add a song
 
 1. Drop an audio file on the song list, or click the drop area and choose a file.
-2. If the app asks to download the model, review the terms and agree.
+2. The first time, the app asks to download its models. Review the terms and agree. If you cancel, nothing is analysed until you click **Download models** next to the song.
 3. When the analysis finishes, click **Open**.
 
 ![Song list](images/songs.png)

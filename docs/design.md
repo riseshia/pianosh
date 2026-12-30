@@ -54,9 +54,19 @@ The accompaniment follows the balance of the recording. The app measures how lou
 
 **Analysis results are cached.** Inference takes minutes and arranging takes about a second. The results are stored with the song, so it can be arranged again without repeating the inference.
 
-**The song model is downloaded by the user.** Its weights are licensed under CC BY-NC 4.0 and are therefore not distributed with the app.
-
 Inference uses the GPU (DirectML on Windows, Core ML on macOS, CUDA on Linux) and falls back to the CPU.
+
+### Models
+
+A network consists of a graph, which says what to calculate, and of weights, which are what it has learned. The graphs are in `listen/graphs` and are compiled into the app (1.6 MB). The weights are not distributed with the app. It downloads them once from the addresses of their authors, 3 GB in all, after the user has agreed (`app/src/weights.rs`). The weights of SheetSage2 and MERT-v2 are licensed under CC BY-NC 4.0.
+
+**The weights are not converted.** ONNX Runtime can read weights from any file if the graph names the file, the offset and the length. The authors publish `.safetensors` files and PyTorch checkpoints. The latter are zip files, but PyTorch does not compress them. So the graphs refer to places in the original files. The app never unpickles a checkpoint, which could run code, and there is no conversion that could be interrupted. Because an offset is only right for one particular file, the app accepts a download only if its size and SHA-256 are the expected ones.
+
+**A graph contains nothing learned.** Besides references, only numbers that belong to a formula are left in it, such as the square root of two. Where a network uses weights in another form than they are published in, for example turned or in full precision, the graph does that step. ONNX Runtime takes it once, when it loads the graph. The same goes for tables of positions.
+
+The graphs were made outside this repository: the networks were exported from PyTorch (opset 17), with changes for what DirectML cannot do or does wrong. A script then compared each value in the export with the published files, by its SHA-256. It replaced what it found with a reference and tables with their formula, and stopped at any other number. The results were compared with those of the export on real recordings.
+
+If an author publishes a new file, its graph has to be made again, and `app/src/weights.rs` needs the new address, size and SHA-256.
 
 ## Arrangement
 
@@ -148,7 +158,7 @@ Songs and settings are stored in the app data folder (`%APPDATA%\dev.pianosh.app
 | `songs/<id>/analysis.json` | Generated score |
 | `songs/<id>/full.json`, `short.json` | Arrangements of the full and the shortened song |
 | `songs/hand.json` | Hand span |
-| `models/` | Downloaded model |
+| `models/` | Downloaded weights of the models |
 
 ## Tests
 

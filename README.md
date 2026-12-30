@@ -25,4 +25,4 @@ The first release is in preparation. It will also contain an app for macOS 14 or
 
 ## License
 
-The source code is licensed under the [MIT License](LICENSE). Bundled components and models have their own licenses, listed in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md). The model used for songs and band music (CC BY-NC 4.0) does not permit commercial use.
+The source code is licensed under the [MIT License](LICENSE). Bundled components and the models that the app downloads have their own licenses, listed in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md). Two of the models (CC BY-NC 4.0) do not permit commercial use.
