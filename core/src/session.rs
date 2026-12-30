@@ -270,6 +270,13 @@ fn at_once<T: Send>(count: usize, work: impl Fn(usize) -> T + Sync) -> Vec<T> {
     })
 }
 
+/// The top of what a hand plays above the middle.
+fn high_line(hand: &[crate::note::Note]) -> Vec<crate::note::Note> {
+    let groups = crate::note::group_by_start(hand).into_iter();
+    let tops = groups.filter_map(|(_, group)| group.last().copied());
+    tops.filter(|n| n.pitch >= crate::compose::MIDDLE).collect()
+}
+
 /// Position and pitch. How long a note of the tune is held, and how loud, depends on the arrangement.
 type Places = std::collections::BTreeSet<(i32, i32)>;
 
@@ -362,6 +369,13 @@ impl Session {
                 seconds_per_beat: song.seconds_per_beat,
                 aim,
             };
+            // The left hand of a band stays below the middle, so what is above came from a line of the instruments.
+            let helped = if song.easier.is_some() {
+                high_line(&hands.1)
+            } else {
+                vec![]
+            };
+            let tune = [&tune[..], &helped].concat();
             crate::ease::ease(&player, &hands.0, &hands.1, &song.bars, &tune)
         };
         let easier = |i: usize| match &song.easier {
@@ -1090,6 +1104,19 @@ impl Session {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_line_that_the_left_hand_helps_with_is_kept() {
+        let note = |start, pitch| crate::note::Note {
+            start,
+            duration: 24,
+            pitch,
+            velocity: 64,
+            onset: 0.0,
+        };
+        let hand = [note(0, 47), note(24, 54), note(48, 54), note(48, 63), note(48, 66)];
+        assert_eq!(super::high_line(&hand), [note(48, 66)]);
+    }
+
     #[test]
     fn bars_alike_get_the_same_accompaniment() {
         let note = |start, pitch, velocity| crate::note::Note {
