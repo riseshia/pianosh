@@ -277,6 +277,17 @@ fn place(n: &crate::note::Note) -> (i32, i32) {
     (n.start, n.pitch)
 }
 
+/// Leaves out what the hand cannot reach besides the tune.
+fn within_reach(
+    notes: &[crate::note::Note],
+    hand: crate::note::Hand,
+    size: crate::hand::Size,
+    sung: &Places,
+) -> Vec<crate::note::Note> {
+    let own = notes.iter().filter(|n| sung.contains(&place(n)));
+    crate::ease::within_reach(notes, hand, size, &own.map(crate::arrange::key).collect())
+}
+
 /// Gives bars that are the same in the original the same accompaniment again. A stage looks at one section after the
 /// other, and what surrounds a bar decides which of its strokes stay.
 fn changed_alike(
@@ -392,7 +403,7 @@ impl Session {
                 }
                 // A stop belongs to its place and not to all bars alike.
                 let left = song.with_stops(left);
-                (right, left)
+                (right, within_reach(&left, crate::note::Hand::Left, size, &places))
             })
             .collect();
         let signatures = crate::key::key_signatures(&[right.clone(), left.clone()].concat(), &song.bars);
@@ -714,12 +725,17 @@ impl Session {
 
     fn add_proposals(&mut self, section: usize, specs: Vec<crate::propose::Spec>) {
         let passage = &self.passages[section];
+        let sung = passage.sung.iter().map(place).collect();
         let written: Places = passage.right.iter().map(place).collect();
         let is_silent = |at: i32| self.song.stops.iter().any(|&(from, to)| (from..to).contains(&at));
         for spec in specs {
             let (mut right, left) = crate::propose::realize(&spec, passage);
             right.retain(|n| written.contains(&place(n)) || !is_silent(n.start));
-            let hands = (right, self.song.with_stops(left));
+            let reached = |notes: &[crate::note::Note], hand| within_reach(notes, hand, self.size, &sung);
+            let hands = (
+                reached(&right, crate::note::Hand::Right),
+                reached(&self.song.with_stops(left), crate::note::Hand::Left),
+            );
             let difficulty = self.section_difficulty(&hands, section);
             self.proposals[section].push(Proposal {
                 spec,

@@ -132,6 +132,25 @@ impl Player {
     }
 }
 
+/// Leaves out what a hand cannot reach from the rest of a chord.
+pub fn within_reach(
+    notes: &[crate::note::Note],
+    hand: crate::note::Hand,
+    size: crate::hand::Size,
+    sung: &crate::arrange::NoteKeys,
+) -> Vec<crate::note::Note> {
+    let player = Player {
+        size,
+        // A chord by itself takes no time.
+        seconds_per_beat: 1.0,
+        aim: crate::pose::REACHED,
+    };
+    let groups = crate::note::group_by_start(notes).into_iter();
+    groups
+        .flat_map(|(_, group)| player.narrowed(&group, hand, sung))
+        .collect()
+}
+
 /// One bar of a hand, or what it plays under one chord.
 struct Unit {
     /// Its attacks, as places in the list of all.
@@ -653,4 +672,29 @@ fn real_bass(change: &crate::restyle::Change, left: &[crate::note::Note]) -> i32
         .filter(|ticks| *ticks > 0)
         .sum();
     if held >= crate::note::TICKS { change.bass } else { root }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_chord_is_left_with_what_the_hand_reaches() {
+        let note = |pitch| crate::note::Note {
+            start: 0,
+            duration: 24,
+            pitch,
+            velocity: 64,
+            onset: 0.0,
+        };
+        let size = crate::hand::Size { span: 20.0 };
+        let reached = |pitches: &[i32], sung: &[i32]| -> Vec<i32> {
+            let notes: Vec<_> = pitches.iter().map(|p| note(*p)).collect();
+            let sung = sung.iter().map(|p| crate::arrange::key(&note(*p))).collect();
+            let left = crate::note::Hand::Left;
+            let kept = crate::ease::within_reach(&notes, left, size, &sung);
+            kept.iter().map(|n| n.pitch).collect()
+        };
+        assert_eq!(reached(&[40, 47, 52], &[]), [40, 47, 52]);
+        assert_eq!(reached(&[40, 47, 59], &[]), [40, 47]);
+        assert_eq!(reached(&[40, 47, 59], &[59]), [47, 59]);
+    }
 }
