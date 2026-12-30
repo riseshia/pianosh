@@ -7,6 +7,7 @@ cd "$(dirname "$0")/.."
 
 platform=$1
 version=$(release/version.sh)
+file=target/dist/pianosh-$version-$platform.zip
 work=target/package
 rm -rf "$work" target/dist
 mkdir -p "$work" target/dist
@@ -21,20 +22,24 @@ fetch() {
   echo "$2  $3" | checked
 }
 
-ship=$work/pianosh-$version
+ship=$work/pianosh
 mkdir -p "$ship/models"
 cp -R LICENSE THIRD_PARTY_LICENSES.md licenses "$ship"
 
 onnxruntime=https://github.com/microsoft/onnxruntime/releases/download
 nuget=https://api.nuget.org/v3-flatcontainer
+tar=tar
 case $platform in
   windows-x86_64)
+    # The one of Windows can read and write zip files. The one of Git, which comes first in the path, cannot.
+    tar=/c/Windows/System32/tar.exe
     fetch $nuget/microsoft.ml.onnxruntime.directml/1.24.4/microsoft.ml.onnxruntime.directml.1.24.4.nupkg \
       57e9f11b73437bef7a309496135d4c1f96b1a8e9ddba60013fa27bfc1d788681 "$work/onnxruntime.zip"
     fetch $nuget/microsoft.ai.directml/1.15.4/microsoft.ai.directml.1.15.4.nupkg \
       4e7cb7ddce8cf837a7a75dc029209b520ca0101470fcdf275c1f49736a3615b9 "$work/directml.zip"
-    unzip -q "$work/onnxruntime.zip" -d "$work/onnxruntime"
-    unzip -q "$work/directml.zip" -d "$work/directml"
+    mkdir "$work/onnxruntime" "$work/directml"
+    "$tar" -xf "$work/onnxruntime.zip" -C "$work/onnxruntime"
+    "$tar" -xf "$work/directml.zip" -C "$work/directml"
     # ONNX Runtime looks for DirectML in its own folder.
     cp "$work/onnxruntime/runtimes/win-x64/native/onnxruntime.dll" "$work/directml/bin/x64-win/DirectML.dll" "$ship/models"
     cp "$work/onnxruntime/ThirdPartyNotices.txt" "$ship/licenses/ONNXRuntime-ThirdPartyNotices.txt"
@@ -68,22 +73,32 @@ case $platform in
     ;;
 esac
 
-# The app finds these files as its resources, which are beside the executable on Windows.
-bundle() {
-  cargo tauri bundle --bundles "$1" --config "{\"bundle\":{\"resources\":{\"../$ship/\":\"\"}}}"
-}
-
-file=target/dist/pianosh-$version-$platform
 case $platform in
   windows-*)
-    bundle nsis
-    cp "target/release/bundle/nsis/pianosh_${version}_x64-setup.exe" "$file.exe"
+    # The app looks for its resources beside the executable.
+    cp target/release/pianosh.exe "$ship"
+    "$tar" --format zip -cf "$file" -C "$work" pianosh
+    resources=pianosh
+    expected=(pianosh/{pianosh.exe,{msvcp140,msvcp140_1,vcruntime140,vcruntime140_1}.dll,models/{onnxruntime,DirectML}.dll}
+      pianosh/licenses/DirectML{,-ThirdPartyNotices}.txt)
     ;;
   macos-*)
-    bundle app
+    cargo tauri bundle --bundles app --config "{\"bundle\":{\"resources\":{\"../$ship/\":\"\"}}}"
     app=target/release/bundle/macos/pianosh.app
-    test -f "$app/Contents/Resources/models/libonnxruntime.dylib"
     codesign --verify --deep --strict --verbose=2 "$app"
-    ditto -c -k --sequesterRsrc --keepParent "$app" "$file.zip"
+    ditto -c -k --sequesterRsrc --keepParent "$app" "$file"
+    resources=pianosh.app/Contents/Resources
+    expected=(pianosh.app/Contents/MacOS/pianosh "$resources/models/libonnxruntime.dylib")
     ;;
 esac
+
+licenses=(LICENSE THIRD_PARTY_LICENSES.md licenses/* licenses/ONNXRuntime-ThirdPartyNotices.txt)
+expected+=("${licenses[@]/#/$resources/}")
+# The tar of Windows ends its lines with \r\n.
+packed=$("$tar" -tf "$file" | tr -d '\r')
+for name in "${expected[@]}"; do
+  if ! grep -qxF "$name" <<< "$packed"; then
+    echo "::error::$name is missing in $file." >&2
+    exit 1
+  fi
+done
