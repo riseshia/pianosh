@@ -13,27 +13,6 @@ pub struct Attack {
     pub length: i32,
     pub tones: Vec<usize>,
 }
-#[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
-pub struct Fill {
-    pub bar: i32,
-    pub at: i32,
-    pub length: i32,
-    pub pitch: i32,
-}
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Color {
-    Plain,
-    Ninth,
-    Seventh,
-}
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Bass {
-    Plain,
-    Walking,
-    Pedal,
-}
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Right {
@@ -43,12 +22,6 @@ pub enum Right {
     Octaves,
     ThirdsAndSixths,
 }
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Ending {
-    Plain,
-    Turn,
-}
 #[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
 pub struct Spec {
     /// The keys of the texts that describe it.
@@ -57,14 +30,8 @@ pub struct Spec {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub figure: Option<String>,
     pub left: Pattern,
-    pub color: Color,
-    // Older proposals have neither a bass setting nor an editor key.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub bass: Option<Bass>,
     pub right: Right,
-    pub fills: Vec<Fill>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub ending: Option<Ending>,
+    // Older proposals have no editor key.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub key: Option<String>,
 }
@@ -74,7 +41,6 @@ pub struct Passage {
     pub right: Vec<crate::note::Note>,
     pub left: Vec<crate::note::Note>,
     pub bars: Vec<crate::note::Bar>,
-    pub first_number: i32,
     pub signatures: Vec<i32>,
     pub melody: Vec<crate::note::Note>,
     pub sung: Vec<crate::note::Note>,
@@ -633,58 +599,8 @@ fn overlaps(n: &crate::note::Note, start: i32, end: i32) -> bool {
 fn neighboring(a: i32, b: i32) -> bool {
     matches!((a - b).rem_euclid(12), 1 | 11)
 }
-fn colored(change: &crate::restyle::Change, color: Color, sharps: i32, above: &[crate::note::Note]) -> i32 {
-    let tones = &change.chord;
-    let root = tones[0];
-    let steps: &[i32] = match color {
-        Color::Ninth => &[2],
-        Color::Seventh => &[10, 11],
-        Color::Plain => &[],
-    };
-    for step in steps {
-        let added = (root + step).rem_euclid(12);
-        // A semitone against the tune makes an added note sound wrong.
-        if crate::key::in_key(added, sharps)
-            && !tones.contains(&added)
-            && tones.iter().any(|t| matches!((t - root).rem_euclid(12), 3 | 4))
-            && !above
-                .iter()
-                .any(|n| overlaps(n, change.start, change.end) && neighboring(n.pitch, added))
-        {
-            return added;
-        }
-    }
-    root
-}
 fn bass_pitch(root: i32) -> i32 {
     LOW + (root - LOW).rem_euclid(12)
-}
-fn with_turn(bar: &[Attack], beats: i32) -> Pattern {
-    let last = 4 * (beats - 1);
-    let mut ending: Vec<_> = bar
-        .iter()
-        .filter(|a| a.at < last)
-        .cloned()
-        .map(|mut a| {
-            a.length = a.length.min(last - a.at);
-            a
-        })
-        .collect();
-    ending.extend([
-        Attack {
-            at: last,
-            length: 2,
-            tones: vec![3],
-        },
-        Attack {
-            at: last + 2,
-            length: 2,
-            tones: vec![2],
-        },
-    ]);
-    let mut pattern = vec![bar.to_vec(); 3];
-    pattern.push(ending);
-    pattern
 }
 
 struct Measure {
@@ -714,9 +630,6 @@ impl Passage {
             .iter()
             .flat_map(|&b| crate::restyle::in_bar(notes, b))
             .collect()
-    }
-    fn index(&self, start: i32) -> usize {
-        self.bars.partition_point(|b| b.start <= start).saturating_sub(1)
     }
 }
 impl Known {
@@ -773,12 +686,7 @@ impl Known {
         }
     }
 
-    fn accompaniment(
-        &self,
-        pattern: &Pattern,
-        color: Color,
-        right: &[crate::note::Note],
-    ) -> (Vec<crate::note::Note>, Times) {
+    fn accompaniment(&self, pattern: &Pattern, right: &[crate::note::Note]) -> (Vec<crate::note::Note>, Times) {
         let mut result = vec![];
         let mut kept = Times::new();
         for (i, m) in self.measures.iter().enumerate() {
@@ -838,20 +746,10 @@ impl Known {
                     .filter(|n| overlaps(n, start, end))
                     .map(|n| n.pitch)
                     .fold(HIGH + 1, i32::min);
-                let instead = colored(h, color, self.passage.signatures[i], &over);
                 let mut reachable = vec![];
                 if bass < ceiling {
                     reachable.push(bass);
-                    reachable.extend((bass + 3..ceiling).filter(|p| {
-                        h.chord.iter().any(|&t| {
-                            p % 12
-                                == if t == h.chord[0] && h.chord.len() > 2 {
-                                    instead
-                                } else {
-                                    t
-                                }
-                        })
-                    }));
+                    reachable.extend((bass + 3..ceiling).filter(|p| h.chord.contains(&(p % 12))));
                 }
                 // A new chord without its bass would be heard as part of the old one.
                 let mut struck = tones.clone();
@@ -894,77 +792,6 @@ impl Known {
             }
         }
         (result, kept)
-    }
-
-    fn bass_line(&self, left: Vec<crate::note::Note>, kept: &Times, kind: Bass) -> Vec<crate::note::Note> {
-        if kind == Bass::Plain {
-            return left;
-        }
-        let mut groups: std::collections::BTreeMap<_, _> = crate::note::group_by_start(&left).into_iter().collect();
-        // The rhythm may strike a chord a little after it begins.
-        let struck: Vec<_> = self
-            .measures
-            .iter()
-            .flat_map(|m| &m.harmony)
-            .map(|h| (groups.range(h.start..h.end).next().map_or(h.start, |(&s, _)| s), h))
-            .collect();
-        let p = &self.passage;
-        if kind == Bass::Walking {
-            let begins: Times = struck.iter().map(|x| x.0).collect();
-            for pair in struck.windows(2) {
-                let (start, following) = pair[1];
-                let bass = pair[0].1.bass;
-                let Some((&before, group)) = groups
-                    .range(start - TICKS..start)
-                    .rev()
-                    .find(|(s, _)| !begins.contains(s) && !kept.contains(s))
-                else {
-                    continue;
-                };
-                if following.bass == bass || group.len() > 1 {
-                    continue;
-                }
-                let Some(target) = groups.get(&start).map(|g| g[0].pitch) else {
-                    continue;
-                };
-                let direction = if bass_pitch(bass) < target { -1 } else { 1 };
-                if let Some(step) = (1..=2)
-                    .map(|i| target + direction * i)
-                    .find(|&pitch| crate::key::in_key(pitch, p.signatures[p.index(before)]))
-                {
-                    groups.get_mut(&before).unwrap()[0].pitch = step;
-                }
-            }
-        } else {
-            // The bass distinguishes a major key from its relative minor.
-            let major = (p.signatures[0] * 7).rem_euclid(12);
-            let minor = (major + 9) % 12;
-            let count = |root| struck.iter().filter(|(_, h)| h.bass == root).count();
-            if count(major) + count(minor) == 0 {
-                return left;
-            }
-            let tonic = bass_pitch(if count(major) >= count(minor) { major } else { minor });
-            for (start, h) in struck {
-                if kept.contains(&start) || h.chord.iter().any(|&t| neighboring(t, tonic)) {
-                    continue;
-                }
-                let Some(group) = groups.get_mut(&start) else { continue };
-                if group[0].pitch >= LOW + 12 {
-                    continue;
-                }
-                // Alone, the held bass would hide that the chord changed.
-                let upper = |n: &crate::note::Note| (tonic + 3..=tonic + 12).contains(&n.pitch);
-                if group.len() == 1 || group[1..].iter().any(upper) {
-                    let mut notes = vec![crate::note::Note {
-                        pitch: tonic,
-                        ..group[0]
-                    }];
-                    notes.extend(group[1..].iter().copied().filter(upper));
-                    *group = notes;
-                }
-            }
-        }
-        groups.into_values().flatten().collect()
     }
 
     fn right_hand(&self, kind: Right) -> Vec<crate::note::Note> {
@@ -1024,42 +851,9 @@ impl Known {
 
     fn hands(&self, spec: &Spec) -> crate::arrange::HandPair {
         let p = &self.passage;
-        let turn;
-        let pattern = if spec.ending == Some(Ending::Turn) {
-            turn = with_turn(&spec.left[0], p.bars[0].beats);
-            &turn
-        } else {
-            &spec.left
-        };
         let mut right = self.right_hand(spec.right);
-        let mut fills = spec.fills.clone();
-        fills.sort_by_key(|f| (f.bar, f.at));
-        for f in fills {
-            let i = (f.bar - p.first_number) as usize;
-            let Some(&bar) = p.bars.get(i) else { continue };
-            let start = bar.start + f.at * SIXTEENTH;
-            if !(60..=88).contains(&f.pitch)
-                || !crate::key::in_key(f.pitch, p.signatures[i])
-                || !(bar.start..crate::restyle::bar_end(bar)).contains(&start)
-                || right.iter().any(|n| n.start <= start && start < n.start + n.duration)
-            {
-                continue;
-            }
-            let end = right.iter().map(|n| n.start).filter(|&s| s > start).fold(
-                (start + f.length.max(1) * SIXTEENTH).min(crate::restyle::bar_end(*p.bars.last().unwrap())),
-                i32::min,
-            );
-            right.push(crate::note::Note {
-                start,
-                duration: end - start,
-                pitch: f.pitch,
-                velocity: 74,
-                onset: 0.,
-            });
-        }
         right.sort_by_key(|n| (n.start, n.pitch));
-        let (left, kept) = self.accompaniment(pattern, spec.color, &right);
-        let mut left = self.bass_line(left, &kept, spec.bass.unwrap_or(Bass::Plain));
+        let (mut left, kept) = self.accompaniment(&spec.left, &right);
         crate::note::rest(&mut left, &crate::note::silences(&p.right, &p.left));
         self.with_sung(crate::arrange::separate_hands(
             right,
@@ -1093,53 +887,6 @@ impl Known {
             hand.sort_by_key(|n| (n.start, n.pitch));
         }
         (right, left)
-    }
-
-    fn connecting_notes(&self, tune: &[crate::note::Note]) -> Vec<Fill> {
-        let mut fills = vec![];
-        let p = &self.passage;
-        for pair in crate::note::group_by_start(tune).windows(2) {
-            let group = &pair[0].1;
-            let following = pair[1].0;
-            let silent = group.iter().map(|n| n.start + n.duration).max().unwrap();
-            if following - silent < 2 * TICKS || following % (TICKS / 2) != 0 {
-                continue;
-            }
-            let steps = 4.min((following - silent) / (TICKS / 2) - 1) as usize;
-            let target = pair[1].1.last().unwrap().pitch;
-            let up = group.last().unwrap().pitch <= target;
-            let mut walk: Vec<_> = (60..=88)
-                .filter(|&pitch| {
-                    crate::key::in_key(pitch, p.signatures[p.index(following)])
-                        && if up { pitch < target } else { pitch > target }
-                })
-                .collect();
-            if up {
-                walk.reverse();
-            }
-            walk.truncate(steps);
-            walk.reverse();
-            for (k, &pitch) in walk.iter().enumerate() {
-                let at = following - (walk.len() - k) as i32 * TICKS / 2;
-                let bar = p.index(at);
-                // The first note is heard alone against the chord, so it has to belong to it.
-                if k == 0
-                    && !self.measures[bar]
-                        .harmony
-                        .iter()
-                        .any(|h| h.start <= at && at < h.end && h.chord.contains(&(pitch % 12)))
-                {
-                    break;
-                }
-                fills.push(Fill {
-                    bar: p.first_number + bar as i32,
-                    at: (at - p.bars[bar].start) / SIXTEENTH,
-                    length: 2,
-                    pitch,
-                });
-            }
-        }
-        fills
     }
 }
 
@@ -1314,14 +1061,6 @@ impl std::fmt::Display for ProposalError {
 }
 impl std::error::Error for ProposalError {}
 
-#[derive(Clone, Copy)]
-enum Variation {
-    Color(Color),
-    Bass(Bass),
-    Right(Right),
-    Turn,
-}
-
 impl Pool {
     pub fn new(p: &Passage, seconds_per_beat: f64) -> Self {
         assert!(
@@ -1354,7 +1093,6 @@ impl Pool {
             right: local_right,
             left,
             bars: p.bars.clone(),
-            first_number: p.first_number,
             signatures: p.signatures.clone(),
             melody: p.melody.clone(),
             sung: p.sung.clone(),
@@ -1422,7 +1160,7 @@ impl Pool {
         let mut found = vec![];
         let ideas = patterns(self.known.usual);
         for idea in ideas.iter().chain(&self.following) {
-            let (notes, kept) = self.known.accompaniment(&idea.pattern, Color::Plain, &self.tune);
+            let (notes, kept) = self.known.accompaniment(&idea.pattern, &self.tune);
             let hands = crate::arrange::separate_hands(
                 self.tune.clone(),
                 self.known.original.corrected(&notes, &kept, LOW, HIGH),
@@ -1435,11 +1173,7 @@ impl Pool {
                 name: idea.name.clone(),
                 figure: Some(idea.figure.clone()),
                 left: idea.pattern.clone(),
-                color: Color::Plain,
-                bass: Some(Bass::Plain),
                 right: Right::Tune,
-                fills: vec![],
-                ending: None,
                 key: None,
             };
             let score = fit(&hands, &self.known) + 0.15 * idea.common;
@@ -1481,10 +1215,6 @@ impl Pool {
         {
             result.left = idea.pattern.clone();
         }
-        if !result.fills.is_empty() {
-            result.fills.clear();
-            result.fills = self.known.connecting_notes(&self.known.hands(&result).0);
-        }
         result
     }
 
@@ -1525,49 +1255,30 @@ impl Pool {
     }
 
     fn dressed(&self, spec: &Spec, level: usize, turn: usize) -> Spec {
-        let turn = turn + level;
-        let mut result = spec.clone();
-        let mut hands = self.known.hands(spec);
-        let mut try_ideas = |ideas: &[(&str, Variation)]| {
-            // Rotate the first idea so the same variation doesn't come with every proposal.
-            for &(label, change) in ideas.iter().cycle().skip(turn % ideas.len()).take(ideas.len()) {
-                let mut option = result.clone();
-                match change {
-                    Variation::Color(color) => option.color = color,
-                    Variation::Bass(bass) => option.bass = Some(bass),
-                    Variation::Right(right) => option.right = right,
-                    Variation::Turn => option.ending = Some(Ending::Turn),
-                }
-                let changed = self.known.hands(&option);
-                let works = match change {
-                    Variation::Right(_) => changed.0.len() > hands.0.len(),
-                    _ => marks(&changed.1) != marks(&hands.1),
-                };
-                if works && self.manageable(&changed) {
-                    option.name.push(label.to_string());
-                    result = option;
-                    hands = changed;
-                    break;
-                }
+        if level == 0 {
+            return spec.clone();
+        }
+        let ideas = [
+            ("variation.tune-harmony", Right::TuneWithHarmony),
+            ("variation.thirds-sixths", Right::ThirdsAndSixths),
+            ("variation.octaves", Right::Octaves),
+        ];
+        let plain = self.known.hands(spec).0.len();
+        // Rotate the first idea so the same variation doesn't come with every proposal.
+        for &(label, right) in ideas
+            .iter()
+            .cycle()
+            .skip((turn + level) % ideas.len())
+            .take(ideas.len())
+        {
+            let mut option = Spec { right, ..spec.clone() };
+            let changed = self.known.hands(&option);
+            if changed.0.len() > plain && self.manageable(&changed) {
+                option.name.push(label.to_string());
+                return option;
             }
-        };
-        try_ideas(&[
-            ("variation.ninth", Variation::Color(Color::Ninth)),
-            ("variation.walking", Variation::Bass(Bass::Walking)),
-            ("variation.seventh", Variation::Color(Color::Seventh)),
-            ("variation.pedal", Variation::Bass(Bass::Pedal)),
-        ]);
-        if level != 0 {
-            try_ideas(&[
-                ("variation.tune-harmony", Variation::Right(Right::TuneWithHarmony)),
-                ("variation.thirds-sixths", Variation::Right(Right::ThirdsAndSixths)),
-                ("variation.octaves", Variation::Right(Right::Octaves)),
-            ]);
         }
-        if spec.left.len() == 1 && turn % 2 == 1 && self.known.passage.bars.len() >= 4 {
-            try_ideas(&[("variation.turn", Variation::Turn)]);
-        }
-        result
+        spec.clone()
     }
 
     pub fn next(
@@ -1581,14 +1292,9 @@ impl Pool {
         let mut known: Vec<_> = seen.iter().map(|notes| marks(notes)).collect();
         let mut shown = vec![];
         for spec in rejected {
-            heard.insert(sound(&self.known.hands(spec)));
-            let plain = Spec {
-                color: Color::Plain,
-                bass: Some(Bass::Plain),
-                ending: Some(Ending::Plain),
-                ..spec.clone()
-            };
-            known.push(marks(&self.known.hands(&plain).1));
+            let hands = self.known.hands(spec);
+            heard.insert(sound(&hands));
+            known.push(marks(&hands.1));
             shown.push(spec.figure.clone());
         }
         let turn = rejected.len() / 3;

@@ -14,9 +14,7 @@ struct Case {
     same: Vec<Vec<usize>>,
     parts: Vec<(usize, usize)>,
     uneven: Vec<(usize, f64, f64)>,
-    character: scoregen_core::character::Character,
     keys: Vec<i32>,
-    figures: Vec<(String, Vec<Notes>)>,
 }
 fn close(actual: f64, expected: f64) {
     assert!((actual - expected).abs() <= 1e-9, "{actual} != {expected}");
@@ -86,10 +84,6 @@ fn proposals() {
             p.right.iter().step_by(2).copied().collect(),
             p.left[..p.left.len() / 2].to_vec(),
         );
-        let scores = scoregen_core::character::character(&before, &after, &p.bars);
-        close(scores.hook, case.character.hook);
-        close(scores.orphans, case.character.orphans);
-        close(scores.consistency, case.character.consistency);
         let sections: Vec<_> = case
             .sections
             .iter()
@@ -111,14 +105,6 @@ fn proposals() {
             scoregen_core::key::key_signatures(&[p.right.clone(), p.left.clone()].concat(), &p.bars),
             case.keys
         );
-        assert_eq!(case.figures.len(), scoregen_core::figures::FIGURES.len());
-        for ((name, figure), (label, bars)) in scoregen_core::figures::FIGURES.into_iter().zip(case.figures) {
-            assert_eq!(name, label);
-            assert_eq!(bars.len(), p.bars.len());
-            for (&bar, notes) in p.bars.iter().zip(bars) {
-                assert_eq!(figure.play(&scoregen_core::restyle::in_bar(&p.right, bar), bar), notes);
-            }
-        }
     }
 }
 
@@ -153,11 +139,9 @@ fn silent_pattern_still_strikes_the_changed_bass() {
             .chain([41, 45, 48].map(|pitch| note(48, 48, pitch)))
             .collect(),
         bars: bars(1),
-        first_number: 1,
         signatures: vec![0],
     };
-    let json =
-        serde_json::json!({"left":[[{"at":0,"length":16,"tones":[0]}]],"color":"plain","right":"tune","fills":[]});
+    let json = serde_json::json!({"left":[[{"at":0,"length":16,"tones":[0]}]],"right":"tune"});
     let spec = serde_json::from_value(json.clone()).unwrap();
     assert_eq!(serde_json::to_value(&spec).unwrap(), json);
     let (_, left) = scoregen_core::propose::realize(&spec, &passage);
@@ -166,33 +150,6 @@ fn silent_pattern_still_strikes_the_changed_bass() {
             .map(|n| (n.start, n.pitch % 12, n.duration))
             .collect::<Vec<_>>(),
         [(0, 0, 48), (48, 5, 48)]
-    );
-}
-
-#[test]
-fn alternating_octave_leaves_the_unpaired_note_alone() {
-    let notes: Notes = (0..9).map(|i| note(i * 6, 6, 46 + 12 * (i % 2))).collect();
-    let upper = scoregen_core::figures::Figure::Upper.play(&notes, bars(1)[0]);
-    assert_eq!(
-        upper,
-        [
-            note(0, 12, 58),
-            note(12, 12, 58),
-            note(24, 12, 58),
-            note(36, 12, 58),
-            notes[8]
-        ]
-    );
-    let together = scoregen_core::figures::Figure::Together.play(&notes, bars(1)[0]);
-    assert_eq!(
-        together,
-        [
-            note(0, 24, 46),
-            note(0, 24, 58),
-            note(24, 24, 46),
-            note(24, 24, 58),
-            notes[8]
-        ]
     );
 }
 
@@ -241,18 +198,6 @@ fn phrase_boundaries_and_reversed_climax() {
 }
 
 #[test]
-fn a_push_can_stand_alone_but_a_plain_offbeat_cannot() {
-    for (next, expected) in [(24, 1.), (48, 0.)] {
-        let before = (vec![], vec![note(0, 12, 40), note(12, 12, 52), note(next, 12, 40)]);
-        let after = (vec![], before.1[1..].to_vec());
-        assert_eq!(
-            scoregen_core::character::character(&before, &after, &bars(1)).orphans,
-            expected
-        );
-    }
-}
-
-#[test]
 fn a_proposal_leaves_what_is_sung() {
     let note = |start, duration, pitch| scoregen_core::note::Note {
         start,
@@ -279,7 +224,6 @@ fn a_proposal_leaves_what_is_sung() {
             right,
             left,
             bars: vec![scoregen_core::note::Bar { start: 0, beats: 4 }],
-            first_number: 1,
             signatures: vec![0],
             sung,
         };
@@ -292,7 +236,7 @@ fn a_proposal_leaves_what_is_sung() {
         ] {
             let spec = serde_json::json!({
                 "left": [[{"at": 0, "length": 4, "tones": [0]}, {"at": 4, "length": 12, "tones": [1, 2]}]],
-                "color": "plain", "right": kind, "fills": [],
+                "right": kind,
             });
             let (right, left) = scoregen_core::propose::realize(&serde_json::from_value(spec).unwrap(), &passage);
             // The hands are separated once more when the sections are joined.

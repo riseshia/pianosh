@@ -4,6 +4,7 @@ export const locale = localStorage.getItem('locale') ?? Object.keys(LOCALES).fin
 const texts = await (await fetch(`locales/${locale}.json`)).json()
 
 export const t = (key, values = {}) => (texts[key] ?? key).replace(/\{(\w+)\}/g, (_, name) => values[name])
+export const isKnown = key => key in texts
 /** What Rust sends, or an error of the browser. */
 export const told = message => message?.key ? t(message.key, { detail: message.detail == null ? '' : told(message.detail) }) : String(message?.message ?? message)
 

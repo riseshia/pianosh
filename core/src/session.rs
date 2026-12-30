@@ -476,7 +476,6 @@ impl Session {
                 right: right.clone(),
                 left: left.clone(),
                 bars: song.bars[first..stop].to_vec(),
-                first_number: first as i32 + 1,
                 signatures: signatures[first..stop].to_vec(),
                 melody: melody.clone(),
                 sung: sung.clone(),
