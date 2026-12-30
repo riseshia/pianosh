@@ -15,6 +15,13 @@ const FEWEST: usize = 7;
 const SAME_VERSE: f64 = 0.6;
 const SAME_CHORUS: f64 = 0.66;
 
+/// What the analysis calls a passage that is sung, alone or with another one, as in "verse and pre-chorus".
+const SUNG: [&str; 6] = ["verse", "rap", "pre-chorus", "chorus", "post-chorus", "bridge"];
+
+fn is_any(name: &str, kinds: &[&str]) -> bool {
+    name.split(" and ").any(|n| kinds.contains(&n))
+}
+
 /// What is heard of a song beside its notes.
 pub struct Heard<'a> {
     /// In seconds, and one more for the end of the last beat.
@@ -208,14 +215,17 @@ impl Song<'_> {
         (after.0 > before && before <= 3 * TICKS / 2).then_some(after.1)
     }
 
+    /// Whether the last bar that is played has a chord to rest on. A sound that fades out within a phrase has none.
+    fn has_end(&self, last_sound: i32) -> bool {
+        let last = self.bars.partition_point(|b| b.start <= last_sound) - 1;
+        let start = self.bars[last].start;
+        let is_held = last > 0 && self.is_same_chord(start, self.bars[last - 1].start);
+        is_held || self.tonic(start, last).is_some()
+    }
+
     /// The bars from which the song goes on after the chorus, and how the recording ends from there.
     fn ending(&self, chorus: usize, stop: usize) -> Option<Ending> {
         let count = self.bars.len();
-        let last = self.bars[count - 1].start;
-        // Where the sound fades out in the middle of a phrase, there is no end.
-        if !self.is_same_chord(last, self.bars[count.checked_sub(2)?].start) && self.tonic(last, count - 1).is_none() {
-            return None;
-        }
         let mut best: Option<(f64, Ending)> = None;
         let mut offer = |leave: usize, land: usize, is_same: bool| {
             let length = self.seconds(land, count);
@@ -302,7 +312,7 @@ impl Song<'_> {
     /// Where to begin before the verse, which is not where the recording does if it takes its time.
     fn beginning(&self, verse: usize) -> usize {
         let before = self.sections.iter().rev().filter(|s| s.0 < verse);
-        let own = before.take_while(|s| !["verse", "chorus", "pre-chorus", "bridge"].contains(&s.1));
+        let own = before.take_while(|s| !is_any(s.1, &SUNG));
         let Some(first) = own.map(|s| s.0).last() else {
             return verse;
         };
@@ -353,14 +363,15 @@ struct Ending {
 
 /// The first verse, the first chorus after it and its end, as bars.
 fn verse_and_chorus(sections: &[(usize, &str)], count: usize) -> Option<(usize, usize, usize)> {
-    let first = sections.iter().position(|s| s.1 == "verse")?;
-    let chorus = first + sections[first..].iter().position(|s| s.1 == "chorus")?;
-    let after = sections[chorus..].iter().find(|s| s.1 != "chorus");
+    let is_verse = |s: &(usize, &str)| is_any(s.1, &["verse", "rap"]);
+    let is_chorus = |s: &(usize, &str)| is_any(s.1, &["chorus"]);
+    let first = sections.iter().position(is_verse)?;
+    let chorus = first + sections[first..].iter().position(is_chorus)?;
+    let after = sections[chorus..].iter().find(|s| !is_chorus(s));
     // Verses that an interlude separates from the chorus are others.
     let mut verse = chorus;
     for i in (first..chorus).rev() {
-        let is_part = !["intro", "interlude", "outro", "silence"].contains(&sections[i].1);
-        if !is_part && sections[verse..chorus].iter().any(|s| s.1 == "verse") {
+        if !is_any(sections[i].1, &SUNG) && sections[verse..chorus].iter().any(is_verse) {
             break;
         }
         verse = i;
@@ -370,7 +381,7 @@ fn verse_and_chorus(sections: &[(usize, &str)], count: usize) -> Option<(usize, 
 
 pub fn shorten(full: &crate::session::Song, heard: &Heard<'_>) -> Option<Short> {
     let last_sound = full.notes.iter().map(|n| n.start).max()?;
-    let bars = &full.bars[..full.bars.partition_point(|b| b.start <= last_sound)];
+    let bars = &full.bars[..];
     let interval = crate::quantize::interval(heard.beats);
     if interval <= 0.0 || !interval.is_finite() || heard.chords.iter().any(|c| c.tones.len() < 2) {
         return None;
@@ -382,13 +393,13 @@ pub fn shorten(full: &crate::session::Song, heard: &Heard<'_>) -> Option<Short> 
     beats.extend((1..=missing.saturating_sub(beats.len())).map(|i| final_time + interval * i as f64));
     let mut sections: Vec<(usize, &str)> = vec![];
     for (start, _, name) in heard.sections {
-        let ticks = crate::quantize::ticks(start.clamp(0.0, final_time), &beats);
-        let distance = |i: usize| (bars[i].start as f64 - ticks).abs();
-        let bar = (0..bars.len()).min_by(|&i, &j| distance(i).total_cmp(&distance(j)))?;
+        let Some(bar) = crate::quantize::nearest_bar(*start, &beats, bars) else {
+            continue;
+        };
         sections.retain(|s| s.0 < bar);
         sections.push((bar, name));
     }
-    let mut song = Song {
+    let song = Song {
         bars,
         line: full.notes.iter().filter(|n| is_tune(n)).copied().collect(),
         heard,
@@ -396,27 +407,31 @@ pub fn shorten(full: &crate::session::Song, heard: &Heard<'_>) -> Option<Short> 
         sections,
         keys: crate::key::key_signatures(&full.notes, bars),
     };
-    // The last chord may ring on for many bars. One is enough, and that is the last one, in which it rests.
-    while let [.., before, last] = song.bars
-        && song.is_same_chord(before.start, last.start)
-        && song.line.iter().all(|n| n.start < before.start)
-        && song.sections.last().is_some_and(|s| s.0 + 1 < song.bars.len())
-    {
-        song.bars = &song.bars[..song.bars.len() - 1];
-    }
-    let (all, bars) = (bars, song.bars);
-    let (verse, chorus, stop) = verse_and_chorus(&song.sections, bars.len())?;
+    let (verse, chorus, mut stop) = verse_and_chorus(&song.sections, bars.len())?;
     let sounds = full.notes.iter().map(|n| n.start).min()?;
     let first = song.beginning(verse).max(bars.partition_point(|b| end(b) <= sounds));
 
     // What is left after a chorus at the end is its ending.
     let goes_on = stop < bars.len() && song.seconds(stop, bars.len()) > LONGEST_ENDING;
-    let ending = if goes_on { song.ending(chorus, stop) } else { None };
+    let has_end = song.has_end(last_sound);
+    let ending = if goes_on && has_end {
+        song.ending(chorus, stop)
+    } else {
+        None
+    };
     let leave = match &ending {
         Some(e) => e.leave,
-        None if goes_on => stop + usize::from(song.rest(bars[stop].start).is_some()),
+        None if stop == bars.len() && !has_end => {
+            // Its last whole phrase.
+            stop = (chorus + 1..=stop).rfind(|&i| song.is_phrase(i))?;
+            stop
+        }
+        None if goes_on || !has_end => stop + usize::from(song.rest(bars[stop].start).is_some()),
         None => bars.len(),
     };
+    if first >= leave {
+        return None;
+    }
 
     let mut left_out: Vec<std::ops::Range<usize>> = vec![];
     let tail = ending.as_ref().map_or(0, |e| bars.len() - e.land);
@@ -449,13 +464,7 @@ pub fn shorten(full: &crate::session::Song, heard: &Heard<'_>) -> Option<Short> 
     parts.push(from..leave);
     parts.extend(ending.as_ref().map(|e| e.land..bars.len()));
     parts.retain(|p| !p.is_empty());
-    let last = parts.last_mut()?;
-    let has_own_end = last.end == bars.len();
-    if has_own_end && bars.len() < all.len() && last.len() > 1 {
-        last.end -= 1;
-        parts.push(all.len() - 1..all.len());
-    }
-    let bars = all;
+    let has_own_end = parts.last()?.end == bars.len();
 
     let mut kept = vec![];
     let mut times = vec![0.0];
@@ -476,14 +485,12 @@ pub fn shorten(full: &crate::session::Song, heard: &Heard<'_>) -> Option<Short> 
                 at = lead_in * TICKS;
             }
         }
-        if let (Some(previous), Some(e)) = (passages.last_mut(), &ending)
-            && e.land == part.start
-            && !e.is_same
-        {
+        if let Some(previous) = passages.last_mut() {
             let line = &song.line;
-            previous.tune.1 = song.last_note(stop, e.leave);
+            let left = bars.partition_point(|b| b.start < previous.end);
+            previous.tune.1 = song.last_note(stop, left);
             let upbeat = song.upbeat(start);
-            // It would cut the last note of the chorus.
+            // It would cut the last note before the jump.
             let sounds = line
                 .iter()
                 .filter(|n| (previous.start..previous.tune.1).contains(&n.start));
@@ -543,7 +550,7 @@ pub fn shorten(full: &crate::session::Song, heard: &Heard<'_>) -> Option<Short> 
         bars: kept,
         beats: times,
         passages,
-        ending: ending.map(|e| all[e.land].start),
+        ending: ending.map(|e| bars[e.land].start),
         closing,
         slowing,
     })

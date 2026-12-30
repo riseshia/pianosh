@@ -56,9 +56,7 @@ fn sections(
     let mut found: Vec<crate::phrases::Section> = vec![];
     let mut last = "";
     for (start, _, name) in &lead.sections {
-        let pos = crate::quantize::ticks(*start, &score.beats);
-        let distance = |i: usize| (score.bars[i].start as f64 - pos).abs();
-        let Some(bar) = (0..score.bars.len()).min_by(|&i, &j| distance(i).total_cmp(&distance(j))) else {
+        let Some(bar) = crate::quantize::nearest_bar(*start, &score.beats, &score.bars) else {
             continue;
         };
         if let Some(prev) = found.last_mut() {

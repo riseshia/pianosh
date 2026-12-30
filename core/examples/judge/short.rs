@@ -114,7 +114,7 @@ impl<'a> Short<'a> {
                 }
             }
             let last = self.song.bars[self.song.bars.len() - 1];
-            if !score.notes.iter().any(|n| n.start >= last.start) {
+            if !score.notes.iter().any(|n| n.start + n.duration > last.start) {
                 found.push(self.fault("nothing in the last bar", last.start, 1.0, name.to_string()));
             }
         }
@@ -163,9 +163,10 @@ impl<'a> Short<'a> {
             .collect()
     }
 
-    /// A last bar that is not a chord to rest on, or that is struck harder than what goes before.
+    /// A last bar, or the last one that is not only the sound of the ones before, that is not a chord to rest on, or that is struck harder than what goes before.
     fn bad_end(&self) -> Option<crate::score::Fault> {
-        let bar = self.song.bars[self.song.bars.len() - 1];
+        let struck = self.song.notes.iter().map(|n| n.start).max()?;
+        let bar = *self.song.bars.iter().rfind(|b| b.start <= struck)?;
         let (last, earlier): (Vec<&scoregen_core::note::Note>, Vec<_>) =
             self.song.notes.iter().partition(|n| n.start >= bar.start);
         let held: Vec<_> = last.iter().filter(|n| n.velocity != 96).collect();
@@ -184,7 +185,12 @@ impl<'a> Short<'a> {
         };
         let near = bar.start - 4 * TICKS;
         let before = loudest(&mut earlier.iter().filter(|n| n.start >= near));
-        let what = if last.is_empty() || self.is_closed && (!is_held || moves) {
+        let rings = self
+            .song
+            .notes
+            .iter()
+            .any(|n| n.start + n.duration > self.song.bars[self.song.bars.len() - 1].start);
+        let what = if !rings || self.is_closed && (!is_held || moves) {
             "does not come to rest at the end"
         } else if own != Some(bass) && !home.contains(&bass) {
             "ends away from home"

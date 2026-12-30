@@ -106,7 +106,9 @@ fn judge(lead: score::Lead) -> judged::Judgement {
 }
 
 /// What is known and not corrected yet.
-const OPEN: [(&str, &str); 2] = [
+const OPEN: [(&str, &str); 3] = [
+    // The made-up song has the same line from its start to its end.
+    ("short version", "the same phrase again"),
     ("very easy", "changed unlike the same bar"),
     ("proposals", "out of reach"),
 ];
@@ -480,6 +482,146 @@ fn the_last_chord_is_not_louder_than_what_it_closes() {
 }
 
 #[test]
+fn a_chorus_that_is_sung_twice_is_played_once() {
+    let [a, b, _] = VERSE;
+    let [d, e, f] = CHORUS;
+    let [i, o] = BAND;
+    let (lead, song) = converted(song_of(&[
+        ("intro", &[i]),
+        ("verse", &[a, b]),
+        ("chorus", &[d, e, d, e, d, e]),
+        ("bridge", &[f, a]),
+        ("chorus", &[d, e]),
+        ("outro", &[i, o]),
+    ]));
+    assert_eq!(kept_bars(&lead, &song), [(1, 12), (29, 36), (57, 60)]);
+}
+
+#[test]
+fn an_upbeat_goes_with_its_phrase_where_a_repeat_is_left_out() {
+    let upbeats = |bar: f64| {
+        let mut lead = repeating_song();
+        let at = |beat: f64| (4.0 * bar + beat) * BEAT;
+        lead.vocal
+            .extend([(at(3.0), at(3.5) - 0.02, 62), (at(3.5), at(4.0) - 0.02, 63)]);
+        lead.vocal.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let (lead, song) = converted(lead);
+        assert_eq!(kept_bars(&lead, &song), [(13, 16), (25, 48), (81, 88)]);
+        let short = short::Short::new(&lead, &song).expect("a short version");
+        assert!(short.faults().iter().all(|f| f.what != "cut inside a phrase"));
+        let line = short.song.notes.iter().filter(|n| n.velocity == 96);
+        line.filter(|n| [62, 63].contains(&n.pitch) && (3 * 96..4 * 96).contains(&n.start))
+            .count()
+    };
+    // Before the second verse, which stays, and before the first one, which does not.
+    assert_eq!(upbeats(23.0), 2);
+    assert_eq!(upbeats(15.0), 0);
+}
+
+#[test]
+fn a_section_may_be_a_verse_or_a_chorus_by_another_name() {
+    let (lead, song) = converted(repeating_song());
+    let bars = kept_bars(&lead, &song);
+    for (verse, chorus) in [
+        ("rap", "chorus"),
+        ("verse and pre-chorus", "chorus"),
+        ("verse", "pre-chorus and chorus"),
+    ] {
+        let mut lead = repeating_song();
+        for (_, _, name) in &mut lead.sections {
+            match &**name {
+                "verse" => *name = verse.to_string(),
+                "chorus" => *name = chorus.to_string(),
+                _ => {}
+            }
+        }
+        let (lead, song) = converted(lead);
+        assert_eq!(kept_bars(&lead, &song), bars, "{verse}, {chorus}");
+    }
+    // What is sung is not cut as an introduction may be.
+    for name in ["rap", "post-chorus"] {
+        let [a, b, c] = VERSE;
+        let [d, e, f] = CHORUS;
+        let (lead, song) = converted(song_of(&[
+            (name, &[c, f, b, d]),
+            ("verse", &[a, b]),
+            ("chorus", &[d, e]),
+            ("bridge", &[f, a]),
+            ("outro", &[c, f, BAND[1]]),
+        ]));
+        let first = kept_bars(&lead, &song)[0].0;
+        assert_eq!(first, if name == "rap" { 1 } else { 17 });
+    }
+}
+
+/// The song with silent bars after its end.
+fn with_silence(mut lead: score::Lead, bars: usize) -> score::Lead {
+    let from = lead.beats.len();
+    lead.beats.extend((from..from + 4 * bars).map(|i| i as f64 * BEAT));
+    lead.downbeats = lead.beats.iter().step_by(4).copied().collect();
+    for levels in [&mut lead.loudness, &mut lead.voice, &mut lead.backing] {
+        levels.resize(from + 4 * bars, 0.0001);
+    }
+    lead
+}
+
+#[test]
+fn a_last_note_rings_on_over_its_bar() {
+    let mut lead = with_silence(repeating_song(), 3);
+    let end = lead.beats[lead.beats.len() - 4];
+    let last = lead.instrumental.last_mut().expect("an outro");
+    last.1 = end;
+    lead.chords.last_mut().expect("chords").end = end;
+    let (lead, song) = converted(lead);
+    let short = scoregen_core::build::short_version(&song, &lead).expect("a short version");
+    let last = |song: &Song| {
+        song.notes
+            .iter()
+            .filter(|n| n.velocity == 96)
+            .max_by_key(|n| n.start)
+            .map(|n| n.duration)
+    };
+    assert!(last(&song) > Some(96), "{:?}", last(&song));
+    assert_eq!(last(&short), last(&song));
+}
+
+#[test]
+fn a_chorus_that_fades_out_in_a_phrase_closes_with_the_one_before() {
+    let [a, b, c] = VERSE;
+    let [d, e, f] = CHORUS;
+    let mut lead = song_of(&[("intro", &[BAND[0]]), ("verse", &[a, b, a, c]), ("chorus", &[d, e, f])]);
+    // Three of the four bars of the last phrase.
+    let end = 31.0 * 4.0 * BEAT;
+    lead.vocal.retain(|n| n.0 < end);
+    lead.beats.retain(|t| *t < end);
+    lead.downbeats.retain(|t| *t < end);
+    lead.chords.retain(|c| c.start < end);
+    let last = lead.sections.last_mut().expect("a chorus");
+    last.1 = end;
+    let (lead, song) = converted(lead);
+    assert_eq!(kept_bars(&lead, &song).last().map(|p| p.1), Some(28));
+    let short = short::Short::new(&lead, &song).expect("a short version");
+    assert!(!short.song.slowing.is_empty());
+    let found = short.faults();
+    assert!(found.iter().all(|f| f.what == "the same phrase again"), "{found:?}");
+}
+
+#[test]
+fn a_section_after_the_last_sound_is_none() {
+    let (lead, song) = converted(repeating_song());
+    let bars = kept_bars(&lead, &song);
+    for name in ["silence", "fade-out"] {
+        let mut lead = with_silence(repeating_song(), 4);
+        let from = 88.0 * 4.0 * BEAT;
+        lead.sections.push((from, from + 16.0 * BEAT, name.to_string()));
+        let (lead, longer) = converted(lead);
+        let places = |song: &Song| song.sections.iter().map(|s| (s.first, s.stop)).collect::<Vec<_>>();
+        assert_eq!(places(&longer), places(&song));
+        assert_eq!(kept_bars(&lead, &longer), bars);
+    }
+}
+
+#[test]
 fn a_band_that_plays_on_after_the_singer_keeps_its_strength() {
     let mut lead = repeating_song();
     let after = 72.0 * 4.0 * BEAT;
@@ -496,19 +638,10 @@ fn a_band_that_plays_on_after_the_singer_keeps_its_strength() {
 }
 
 #[test]
-fn a_chorus_that_is_sung_twice_is_played_once() {
-    let [a, b, _] = VERSE;
-    let [d, e, f] = CHORUS;
-    let [i, o] = BAND;
-    let (lead, song) = converted(song_of(&[
-        ("intro", &[i]),
-        ("verse", &[a, b]),
-        ("chorus", &[d, e, d, e, d, e]),
-        ("bridge", &[f, a]),
-        ("chorus", &[d, e]),
-        ("outro", &[i, o]),
-    ]));
-    assert_eq!(kept_bars(&lead, &song), [(1, 12), (29, 36), (57, 60)]);
+fn a_song_that_sounds_only_after_its_chorus_has_no_short_version() {
+    let (lead, mut song) = converted(repeating_song());
+    song.notes.retain(|n| n.start >= 80 * 96);
+    assert!(scoregen_core::build::short_version(&song, &lead).is_none());
 }
 
 #[test]
@@ -564,7 +697,14 @@ fn a_song_without_a_chorus_after_a_verse_has_no_short_version() {
 
 #[test]
 fn a_short_version_can_be_made_of_any_sections() {
-    let names = ["intro", "verse", "chorus", "outro", "silence", "bridge"];
+    // All that the analysis knows.
+    let names = "silence,intro,outro,verse,chorus,bridge,pre-chorus,post-chorus,interlude,fade-out,loop,rap,preshot,\
+                 irregular,instrumental,intro and verse,pre-chorus and chorus,verse and pre-chorus,solo,theme,\
+                 development,variation,pre-outro";
+    let mut names: Vec<_> = names.split(',').collect();
+    // Without these there would hardly be a short version.
+    names.extend(["verse", "chorus"].repeat(6));
+    let mut made = 0;
     let whole = repeating_song();
     for seed in 0..400_usize {
         let mut lead = whole.clone();
@@ -583,10 +723,12 @@ fn a_short_version_can_be_made_of_any_sections() {
         }
         let (lead, song) = converted(lead);
         if let Some(short) = scoregen_core::build::short_version(&song, &lead) {
+            made += 1;
             assert!(short.bars.len() < song.bars.len(), "{seed}");
             assert_eq!(short.sections.last().map(|s| s.stop), Some(short.bars.len()), "{seed}");
         }
     }
+    assert!(made > 40, "{made}");
 }
 
 #[test]

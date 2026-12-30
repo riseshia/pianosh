@@ -81,6 +81,15 @@ pub(crate) fn ticks(time: f64, beats: &[f64]) -> f64 {
     index * TICKS as f64
 }
 
+/// The bar whose start is nearest, or none if the end of the last one is nearer.
+pub(crate) fn nearest_bar(time: f64, beats: &[f64], bars: &[crate::note::Bar]) -> Option<usize> {
+    let last = bars.last()?;
+    let place = ticks(time, beats);
+    let starts = bars.iter().map(|b| b.start).chain([last.start + last.beats * TICKS]);
+    let distances: Vec<f64> = starts.map(|s| (f64::from(s) - place).abs()).collect();
+    Some(argmin(&distances)).filter(|i| *i < bars.len())
+}
+
 fn argmin(values: &[f64]) -> usize {
     let mut best = 0;
     for i in 1..values.len() {

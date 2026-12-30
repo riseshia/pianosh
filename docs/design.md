@@ -107,9 +107,9 @@ The rules follow these constraints:
 
 - It has a short introduction, one verse and one chorus. Where the same tune follows itself, only the second one stays, because that one leads on. A chorus whose second half is another tune stays whole, and so does a verse if less than 45 seconds would be left.
 - The end is the last phrase of the recording. It has to begin where a phrase does, and the chord before or after the jump, or at least the key, has to be the same as where the chorus is left.
-- A recording that ends in another key, or fades out within a phrase, does not give an end. Then the last phrase of the chorus closes the song. Nothing is transposed.
+- A recording that ends in another key, or fades out within a phrase, does not give an end. Then the last whole phrase of the chorus closes the song. Nothing is transposed.
 - The jumps are at bar lines, but an upbeat goes with its phrase. A last note that is sung after the bar line is kept.
-- The end of the recording is played as it is, without a slowing or a chord that is not there. Of a last chord that rings on for many bars, only the last bar is kept.
+- The end of the recording is played as it is, without a slowing or a chord that is not there.
 - Where the chorus closes the song, a chord that the song is at home in is held under the last note of the tune. Before it, the tempo falls for three seconds as the speed of a runner who comes to a stop.
 
 A song in which no chorus follows a verse has no short version.
