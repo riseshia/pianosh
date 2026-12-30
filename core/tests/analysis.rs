@@ -37,6 +37,7 @@ fn shared(song: impl serde::Serialize, arranged: bool) -> serde_json::Value {
     let mut song = serde_json::to_value(song).expect("song");
     if let Some(fields) = song.as_object_mut() {
         fields.remove("swing");
+        fields.remove("paces");
         for section in fields["sections"].as_array_mut().into_iter().flatten() {
             section.as_object_mut().expect("section").remove("name");
         }

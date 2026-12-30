@@ -37,6 +37,13 @@ flowchart LR
 
 The left hand is calm where the recording is quiet and busy where it is loud. Quiet passages have broken chords, in eighths, or in quarters if a beat is shorter than 0.45 seconds, because eighths would make them the busiest part of a fast song. Loud passages have the rhythm of the bass and every beat that the bass leaves out. If that makes more than five attacks a second, only the eighths that lead to a strong beat are kept.
 
+Some rules come from comparing the scores with piano arrangements by people, among them the 909 of POP909:
+
+- A piano note dies away where a singer would hold it. Under a note of the tune that lasts for a beat and a half or more, the right hand therefore goes on with single chord notes, mostly where the left hand rests. It leaves the place free if the band plays something there.
+- In loud passages, long notes of the tune are played in octaves, with fewer chord notes in between.
+- Where a line of the tune ends, the last eighth of the left hand leads to the next bass by step, unless the song is too fast for it.
+- The rhythm of the left hand follows the bass in every other bar separately, because a bass often answers itself.
+
 Where the melody rests for two beats or more, the band often plays something that belongs to the song. The app removes the voice, drums and bass from these places and listens to the remainder with the piano model. It then listens to the original recording in the same way and adds the notes that the removal took away. The right hand plays what is found there.
 
 Sometimes the whole band falls silent for a moment. The app finds these stops where the recording is suddenly at least 15 decibels quieter than the music around it. Both hands and the pedal rest there, and a low note marks where the band comes back. Without the silence, a listener does not recognise the passage even if the notes after it are right.

@@ -52,6 +52,7 @@ fn compared(
         seconds_per_beat: 0.5,
         shown,
         slowing: &[],
+        paces: &[],
         swings: false,
         against,
     }

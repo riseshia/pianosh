@@ -67,25 +67,37 @@ impl<T: Loudness> Lead<T> {
         const NEAR: usize = 8;
         const HALF: std::ops::RangeInclusive<f64> = 0.38..=0.62;
         let lengths: Vec<_> = self.beats.windows(2).map(|w| w[1] - w[0]).collect();
-        let Some(clear) = (2..lengths.len().min(LATEST)).find(|&i| lengths[i] > 1.6 * lengths[i - 1]) else {
+        let pace = |i: usize| crate::quantize::median(lengths[i..].iter().take(NEAR).copied().collect());
+        let clears = |i: &usize| lengths[*i] > 1.6 * lengths[i - 1] && lengths[*i] > 0.8 * pace(*i);
+        let Some(clear) = (2..lengths.len().min(LATEST)).find(clears) else {
             return self;
         };
-        let beat = crate::quantize::median(lengths[clear..].iter().take(NEAR).copied().collect());
-        // The very first beat is only where the recording begins.
-        if !lengths[1..clear].iter().all(|l| HALF.contains(&(l / beat))) {
+        let beat = pace(clear);
+        // The very first beat is only where the recording begins. Before the band comes in, a beat may be found twice.
+        let early: Vec<_> = lengths[1..clear].iter().map(|l| l / beat).collect();
+        let halves = early.iter().filter(|l| HALF.contains(l)).count();
+        if early.iter().any(|l| l > HALF.end()) || early.len() - halves > early.len() / 4 {
             return self;
         }
+        let mut kept = vec![clear];
+        while let Some(&next) = kept.last().filter(|k| **k > 1) {
+            let distance = |i: &usize| (self.beats[next] - beat - self.beats[*i]).abs();
+            kept.extend((0..next).min_by(|a, b| distance(a).total_cmp(&distance(b))));
+        }
+        kept.reverse();
         for levels in [&mut self.loudness, &mut self.voice, &mut self.backing] {
             if levels.len() > clear {
-                let mut merged: Vec<T> = levels[..clear].rchunks(2).map(T::mean).collect();
-                merged.reverse();
+                let mut merged: Vec<T> = kept.windows(2).map(|k| T::mean(&levels[k[0]..k[1]])).collect();
+                if kept[0] == 1 {
+                    merged.insert(0, levels[0]);
+                }
                 merged.extend(&levels[clear..]);
                 *levels = merged;
             }
         }
         self.downbeats.retain(|d| *d > self.beats[clear - 1]);
-        let mut beats: Vec<f64> = (clear % 2..clear).step_by(2).map(|i| self.beats[i]).collect();
-        if clear % 2 == 1 {
+        let mut beats: Vec<f64> = kept[..kept.len() - 1].iter().map(|i| self.beats[*i]).collect();
+        if kept[0] == 1 {
             beats.insert(0, self.beats[1] - beat);
         }
         beats.extend(&self.beats[clear..]);
@@ -189,6 +201,9 @@ mod tests {
         assert_eq!(found.beats[..5], [0.0, 0.45, 0.95, 1.45, 1.95]);
         assert_eq!(found.loudness[..4], [0.5, 2.5, 4.5, 6.0]);
         assert_eq!(found.downbeats, [1.45, 3.45]);
+        let twice = [0.0, 0.07, 0.31, 0.43, 0.67, 0.95, 1.19, 1.45].into_iter();
+        let found = lead(twice.chain(song.clone().skip(1)).collect()).with_steady_start();
+        assert_eq!(found.beats[..5], [0.0, 0.43, 0.95, 1.45, 1.95]);
         let steady: Vec<_> = song.collect();
         assert_eq!(lead(steady.clone()).with_steady_start().beats, steady);
     }

@@ -67,6 +67,8 @@ pub struct Score<'a> {
     pub shown: std::ops::Range<usize>,
     /// Positions from which the ending slows down, with the share of the normal tempo.
     pub slowing: &'a [(i32, f64)],
+    /// Positions from which the song goes on at another tempo, with its share of the normal one.
+    pub paces: &'a [(i32, f64)],
     /// Whether to ask for sixteenths long and short in turn.
     pub swings: bool,
     /// Another right and left hand. What is written differently from them gets the colour `CHANGED`.
@@ -530,13 +532,17 @@ impl Score<'_> {
         let bar = self.bars[index];
         let inside = |position: &i32| (bar.start..bar.start + bar.beats * TICKS).contains(position);
         let tempo = 60.0 / self.seconds_per_beat;
-        if index == 0 {
+        let begins = (index == 0 && self.paces.first().is_none_or(|p| p.0 > 0)).then_some((0, 1.0));
+        for (position, share) in begins.iter().chain(self.paces).filter(|(p, _)| inside(p)) {
+            let tempo = tempo * share;
             let mark =
                 format!("<metronome><beat-unit>quarter</beat-unit><per-minute>{tempo:.0}</per-minute></metronome>");
-            out.push_str(&direction("above", &mark, 0, 1, Some(tempo.round_ties_even() as i64)));
-            if self.swings {
-                out.push_str(&direction("above", "<words>Swing 16ths</words>", 0, 1, None));
-            }
+            let played = Some(tempo.round_ties_even() as i64);
+            out.push_str(&direction("above", &mark, position - bar.start, 1, played));
+        }
+        let tempo = tempo * self.paces.last().map_or(1.0, |p| p.1);
+        if index == 0 && self.swings {
+            out.push_str(&direction("above", "<words>Swing 16ths</words>", 0, 1, None));
         }
         for (i, (position, share)) in self.slowing.iter().enumerate().filter(|(_, (p, _))| inside(p)) {
             let words = if i == 0 {

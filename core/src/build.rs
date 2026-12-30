@@ -8,6 +8,7 @@ fn song(name: &str, score: crate::quantize::Quantized) -> crate::session::Song {
         tune: None,
         sections: vec![],
         slowing: vec![],
+        paces: vec![],
         swing: crate::swing::STRAIGHT,
     }
 }
@@ -17,6 +18,33 @@ pub fn from_transcription(name: &str, input: &crate::quantize::Transcription) ->
         name,
         crate::quantize::in_common_time(crate::quantize::quantize(input)?),
     ))
+}
+
+/// Where the song goes on at clearly another tempo, with its share of the normal one.
+fn paces(score: &crate::quantize::Quantized) -> Vec<(i32, f64)> {
+    /// A shorter change is the freedom of the players, not another tempo.
+    const BARS: usize = 4;
+    const CLEAR: f64 = 0.08;
+    let normal = crate::quantize::interval(&score.beats);
+    let differs = |a: f64, b: f64| (a / b - 1.0).abs() > CLEAR;
+    let share = |bar: &crate::note::Bar| {
+        let first = (bar.start / crate::note::TICKS) as usize;
+        let beats = score.beats.get(first..=first + bar.beats as usize)?;
+        Some(normal * f64::from(bar.beats) / (beats[beats.len() - 1] - beats[0]))
+    };
+    let shares: Vec<f64> = score.bars.iter().map_while(share).collect();
+    let mut paces = vec![];
+    let mut now = 1.0;
+    for (i, next) in shares.windows(BARS).enumerate() {
+        let pace = crate::quantize::median(next.to_vec());
+        if !differs(pace, now) || next.iter().any(|s| differs(*s, pace)) {
+            continue;
+        }
+        now = if differs(pace, 1.0) { pace } else { 1.0 };
+        // The beats before the first full bar belong to it.
+        paces.push((if i <= 1 { 0 } else { score.bars[i].start }, now));
+    }
+    paces
 }
 
 fn sections(
@@ -60,9 +88,11 @@ pub fn from_lead(
         None
     };
     let sections = sections(lead, &score);
+    let paces = paces(&score);
     Some(crate::session::Song {
         tune,
         sections,
+        paces,
         swing: crate::swing::swing(&score.beats, &lead.bass_onsets),
         ..song(name, score)
     })
@@ -110,6 +140,14 @@ pub fn short_version(
         }
         result
     });
+    let mut paces: Vec<(i32, f64)> = vec![];
+    for p in &cut.passages {
+        let carried = crate::session::tempos_within(&full.paces, p.start, p.end);
+        if !paces.is_empty() && carried.first().is_none_or(|c| c.0 > p.start) {
+            paces.push((p.start + p.shift, 1.0));
+        }
+        paces.extend(carried.iter().map(|(position, share)| (position + p.shift, *share)));
+    }
     Some(crate::session::Song {
         name: format!("{}.short", full.name),
         notes: cut.notes,
@@ -119,6 +157,41 @@ pub fn short_version(
         tune,
         sections,
         slowing: cut.slowing,
+        paces,
         swing: full.swing,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_slow_introduction_keeps_its_tempo() {
+        let beats = |slow: usize| {
+            let lengths = (0..60).map(move |i| if i < slow { 0.5 } else { 0.4 });
+            let sum = lengths.scan(0.0, |at, l| {
+                *at += l;
+                Some(*at)
+            });
+            std::iter::once(0.0).chain(sum).collect::<Vec<f64>>()
+        };
+        let paces = |beats: Vec<f64>| {
+            let bars = (0..15)
+                .map(|i| crate::note::Bar {
+                    start: i * 96,
+                    beats: 4,
+                })
+                .collect();
+            super::paces(&crate::quantize::Quantized {
+                notes: vec![],
+                bars,
+                meter: 4,
+                beats,
+            })
+        };
+        let found = paces(beats(20));
+        assert_eq!(found.iter().map(|p| p.0).collect::<Vec<_>>(), [0, 5 * 96]);
+        assert!((found[0].1 - 0.8).abs() < 1e-9 && found[1].1 == 1.0, "{found:?}");
+        // Two slow bars are not another tempo.
+        assert_eq!(paces(beats(8)), []);
+    }
 }

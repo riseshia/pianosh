@@ -17,6 +17,9 @@ pub struct Song {
     pub sections: Vec<crate::phrases::Section>,
     /// Positions from which the ending slows down, with the share of the normal tempo.
     pub slowing: Vec<(i32, f64)>,
+    /// Positions from which the song goes on at another tempo, with its share of the normal one.
+    #[serde(default)]
+    pub paces: Vec<(i32, f64)>,
     /// Share of an eighth after which its second sixteenth is played.
     #[serde(default = "straight")]
     pub swing: f64,
@@ -24,6 +27,25 @@ pub struct Song {
 
 fn straight() -> f64 {
     crate::swing::STRAIGHT
+}
+
+impl Song {
+    /// Every tempo of the song, with the ending measured from the one before it.
+    fn tempos(&self) -> Vec<(i32, f64)> {
+        let closes = self.slowing.first().map_or(i32::MAX, |s| s.0);
+        let mut tempos: Vec<_> = self.paces.iter().filter(|p| p.0 < closes).copied().collect();
+        let last = tempos.last().map_or(1.0, |p| p.1);
+        tempos.extend(self.slowing.iter().map(|(position, share)| (*position, last * share)));
+        tempos
+    }
+}
+
+/// The tempos between two positions, beginning with the one that `start` is played at.
+pub(crate) fn tempos_within(tempos: &[(i32, f64)], start: i32, end: i32) -> Vec<(i32, f64)> {
+    let begun = tempos.iter().rev().find(|t| t.0 <= start && t.1 != 1.0);
+    let begun = begun.filter(|b| tempos.iter().all(|t| t.0 <= b.0 || t.0 > start));
+    let later = tempos.iter().filter(|t| start < t.0 && t.0 < end).copied();
+    begun.map(|b| (start, b.1)).into_iter().chain(later).collect()
 }
 
 /// What is written down between two visits.
@@ -149,7 +171,8 @@ pub struct Excerpt {
     pub right: Vec<crate::note::Note>,
     pub left: Vec<crate::note::Note>,
     pub bars: Vec<crate::note::Bar>,
-    pub slowing: Vec<(i32, f64)>,
+    /// As in `Song::slowing`, for every change of tempo.
+    pub tempos: Vec<(i32, f64)>,
 }
 
 struct Proposal {
@@ -795,7 +818,7 @@ impl Session {
     }
 
     pub fn state(&self) -> crate::session::State {
-        let clock = crate::sound::Clock::new(&self.song.slowing, self.song.seconds_per_beat, self.song.swing);
+        let clock = crate::sound::Clock::new(&self.song.tempos(), self.song.seconds_per_beat, self.song.swing);
         let end = self.song.bars.last().map_or(0, |b| crate::restyle::bar_end(*b));
         let hands = self.hands(None);
         let section = |(s, section): (usize, &crate::phrases::Section)| crate::session::SectionState {
@@ -861,12 +884,9 @@ impl Session {
                     ..*b
                 })
                 .collect(),
-            slowing: self
-                .song
-                .slowing
-                .iter()
-                .filter(|(p, _)| inside(*p))
-                .map(|(p, s)| (p - start, *s))
+            tempos: crate::session::tempos_within(&self.song.tempos(), start, end)
+                .into_iter()
+                .map(|(p, share)| (p - start, share))
                 .collect(),
         }
     }
@@ -900,6 +920,7 @@ impl Session {
             seconds_per_beat: self.song.seconds_per_beat,
             shown,
             slowing: &self.song.slowing,
+            paces: &self.song.paces,
             // Easier hands may have no sixteenths left to swing.
             against: against.as_ref(),
             swings: self.song.swing > crate::swing::STRAIGHT
@@ -909,7 +930,7 @@ impl Session {
     }
 
     pub fn sounding(&self, excerpt: &crate::session::Excerpt) -> Vec<crate::sound::Sounding> {
-        let clock = crate::sound::Clock::new(&excerpt.slowing, self.song.seconds_per_beat, self.song.swing);
+        let clock = crate::sound::Clock::new(&excerpt.tempos, self.song.seconds_per_beat, self.song.swing);
         let changes = crate::pedal::pedal_changes(&excerpt.right, &excerpt.left, &excerpt.bars);
         let notes = [excerpt.right.as_slice(), &excerpt.left].concat();
         crate::sound::ringing(&notes, &changes, &clock)
