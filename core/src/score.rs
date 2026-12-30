@@ -73,6 +73,8 @@ pub struct Score<'a> {
     pub swings: bool,
     /// Another right and left hand. What is written differently from them gets the colour `CHANGED`.
     pub against: Option<&'a crate::arrange::HandPair>,
+    /// The hand to print finger numbers for, if they are wanted.
+    pub fingers_for: Option<crate::hand::Size>,
 }
 
 pub const CHANGED: &str = "#D9540B";
@@ -121,6 +123,7 @@ struct Printed {
     name: crate::spelling::Name,
     accidental: Option<&'static str>,
     changed: bool,
+    finger: Option<usize>,
 }
 
 /// The upper and the lower voice of the right hand, and the left hand.
@@ -245,7 +248,12 @@ fn values(start: i32, ticks: i32) -> Vec<Value> {
     chosen
 }
 
-fn symbols(pieces: &[Piece], bar: crate::note::Bar, names: &crate::spelling::Names) -> Vec<Symbol> {
+fn symbols(
+    pieces: &[Piece],
+    bar: crate::note::Bar,
+    names: &crate::spelling::Names,
+    fingers: &crate::finger_numbers::Numbers,
+) -> Vec<Symbol> {
     let mut found = vec![];
     for piece in pieces {
         let (first, last) = (
@@ -258,17 +266,19 @@ fn symbols(pieces: &[Piece], bar: crate::note::Bar, names: &crate::spelling::Nam
         for (from, to) in crate::layout::written_segments(first, last, bar.beats, piece.notes.is_empty()) {
             let mut at = from;
             for value in values(from, to - from) {
+                let tied_before = !piece.notes.is_empty() && piece.start < bar.start + at;
                 let notes = piece.notes.iter().map(|n| Printed {
                     name: names[&(n.start, n.pitch)],
                     accidental: None,
                     changed: piece.changed.has(n.pitch),
+                    finger: fingers.get(&(n.start, n.pitch)).copied().filter(|_| !tied_before),
                 });
                 found.push(Symbol {
                     start: at,
                     value,
                     notes: notes.collect(),
                     rest_changed: matches!(piece.changed, Changed::Everything),
-                    tied_before: !piece.notes.is_empty() && piece.start < bar.start + at,
+                    tied_before,
                     tied_after: !piece.notes.is_empty() && piece.end > bar.start + at + value.ticks,
                     triplet_edge: None,
                     beams: vec![],
@@ -435,6 +445,13 @@ fn write_symbol(out: &mut String, symbol: &Symbol, voice: &Voice, fermata: bool)
                 notations.push_str("<fermata/>");
             }
         }
+        if let Some(finger) = printed.and_then(|p| p.finger) {
+            let placement = if voice.staff == 1 { "above" } else { "below" };
+            let _ = write!(
+                notations,
+                "<technical><fingering placement=\"{placement}\">{finger}</fingering></technical>"
+            );
+        }
         if !notations.is_empty() {
             let _ = write!(out, "<notations>{notations}</notations>");
         }
@@ -475,11 +492,20 @@ impl Score<'_> {
             mark_changes(&mut voices[..2], &before[..2]);
             mark_changes(&mut voices[2..], &before[2..]);
         }
+        let fingers = [
+            (self.right, crate::note::Hand::Right),
+            (self.left, crate::note::Hand::Left),
+        ]
+        .map(|(notes, hand)| {
+            self.fingers_for.map_or_else(Default::default, |size| {
+                crate::finger_numbers::finger_numbers(notes, hand, size, self.seconds_per_beat, self.bars, &names)
+            })
+        });
         for index in self.shown.clone() {
             let _ = write!(out, "<measure number=\"{}\">", index + 1);
             self.write_attributes(&mut out, index);
             self.write_directions(&mut out, index);
-            self.write_voices(&mut out, index, &voices, &names);
+            self.write_voices(&mut out, index, &voices, &names, &fingers);
             self.write_barline(&mut out, index);
             out.push_str("</measure>\n");
         }
@@ -594,7 +620,14 @@ impl Score<'_> {
             .unwrap_or(i32::MAX)
     }
 
-    fn write_voices(&self, out: &mut String, index: usize, voices: &[Vec<Piece>; 3], names: &crate::spelling::Names) {
+    fn write_voices(
+        &self,
+        out: &mut String,
+        index: usize,
+        voices: &[Vec<Piece>; 3],
+        names: &crate::spelling::Names,
+        fingers: &[crate::finger_numbers::Numbers; 2],
+    ) {
         use std::fmt::Write;
         let bar = self.bars[index];
         let length = bar.beats * TICKS;
@@ -603,11 +636,11 @@ impl Score<'_> {
         let two = lower
             .iter()
             .any(|p| !p.notes.is_empty() && p.start < bar.start + length && p.end > bar.start);
-        let mut right = vec![symbols(upper, bar, names)];
+        let mut right = vec![symbols(upper, bar, names, &fingers[0])];
         if two {
-            right.push(symbols(lower, bar, names));
+            right.push(symbols(lower, bar, names, &fingers[0]));
         }
-        for (staff, mut staff_voices) in [(1, right), (2, vec![symbols(left, bar, names)])] {
+        for (staff, mut staff_voices) in [(1, right), (2, vec![symbols(left, bar, names, &fingers[1])])] {
             mark_accidentals(
                 &mut staff_voices,
                 self.signatures[index],

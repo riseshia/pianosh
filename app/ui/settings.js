@@ -9,6 +9,8 @@ Object.entries(LOCALES).forEach(([value, name]) => $('locale').append(new Option
 $('locale').onchange = () => { localStorage.setItem('locale', $('locale').value); location.reload() }
 invoke('hand').then(({ span }) => { $('span').value = span }).catch(complain)
 $('span').onchange = () => { complain(); invoke('set_hand', { size: { span: $('span').valueAsNumber || 0 } }).catch(complain) }
+invoke('finger_numbers').then(shown => { $('fingers').checked = shown }).catch(complain)
+$('fingers').onchange = () => { complain(); invoke('set_finger_numbers', { shown: $('fingers').checked }).catch(complain) }
 
 // macOS tries a library in several places and names them all with their folders. The first says why, and the folders can
 // tell who the user is.

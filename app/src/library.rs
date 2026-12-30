@@ -158,9 +158,11 @@ pub struct Library {
     sessions: std::sync::Mutex<Sessions>,
     listener: crate::analysis::Listener,
     hand: std::sync::Mutex<scoregen_core::hand::Size>,
+    finger_numbers: std::sync::atomic::AtomicBool,
 }
 
 const HAND: &str = "hand.json";
+const FINGER_NUMBERS: &str = "finger-numbers.json";
 const FELL_BACK: &str = "fell-back.json";
 /// At the end of the name of a folder that is being deleted, for the app may be closed before that is done.
 const REMOVED: &str = ".removed";
@@ -236,6 +238,7 @@ impl Library {
             .ok()
             .and_then(|text| serde_json::from_str(&text).ok())
             .unwrap_or_default();
+        let finger_numbers = std::fs::read_to_string(folder.join(FINGER_NUMBERS)).is_ok_and(|text| text == "true");
         let library = std::sync::Arc::new(Self {
             folder,
             _only: only,
@@ -244,6 +247,7 @@ impl Library {
             sessions: std::sync::Mutex::default(),
             listener,
             hand: hand.into(),
+            finger_numbers: finger_numbers.into(),
         });
         // One worker, because two analyses at once would not fit on a graphics card.
         let worker = library.clone();
@@ -644,6 +648,17 @@ impl Library {
         Ok(())
     }
 
+    /// Whether scores have finger numbers.
+    pub fn finger_numbers(&self) -> bool {
+        self.finger_numbers.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    pub fn set_finger_numbers(&self, shown: bool) -> Result<(), scoregen_core::message::Message> {
+        write(&self.folder.join(FINGER_NUMBERS), &shown)?;
+        self.finger_numbers.store(shown, std::sync::atomic::Ordering::Relaxed);
+        Ok(())
+    }
+
     /// Run something on an arrangement, which is opened first if it has to be.
     pub fn with<T>(
         &self,
@@ -983,6 +998,22 @@ mod tests {
         library.cancel(&id).unwrap();
         wait(&library, &id, is_cancelled);
         assert!(!running.exists());
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn finger_numbers_are_off_until_they_are_wanted() {
+        let (folder, _held) = begin("fingers");
+        let library = open(&folder);
+        assert!(!library.finger_numbers());
+        library.set_finger_numbers(true).unwrap();
+        assert!(library.finger_numbers());
+        let kept = std::fs::read_to_string(folder.join("songs").join(super::FINGER_NUMBERS)).unwrap();
+        // As another start of the app finds it.
+        let again = folder.join("again/songs");
+        std::fs::create_dir_all(&again).unwrap();
+        std::fs::write(again.join(super::FINGER_NUMBERS), kept).unwrap();
+        assert!(open(&folder.join("again")).finger_numbers());
         std::fs::remove_dir_all(folder).unwrap();
     }
 

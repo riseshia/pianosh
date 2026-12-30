@@ -64,6 +64,10 @@ Difficulty ratings and the **A little easier** and **Easy** arrangements depend 
 
 ![Settings screen](images/settings.png)
 
+### Finger numbers (experimental)
+
+To see which fingers to use, tick **Show finger numbers in the score** in the settings. Only places where the hand moves, or where the fingers do not simply run on, get a number. The app guesses the fingers for your hand span, so use others where they feel wrong. Files that you save have the numbers too.
+
 ## Add a song
 
 1. Drop an audio file on the song list, or click the drop area and choose a file.

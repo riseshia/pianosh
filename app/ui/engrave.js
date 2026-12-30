@@ -20,10 +20,9 @@ function outermost(note) {
 }
 // Verovio has no element for white space, but an accidental takes up room in all staves at once. It is drawn even when
 // marked invisible, so `page` takes it out again.
-function addGaps(beats) {
+function addGaps(mei, beats) {
   if (!beats.length) return
   const starting = new Map(toolkit.renderToTimemap().filter(e => e.on).map(e => [e.qstamp.toFixed(3), e.on]))
-  const mei = new DOMParser().parseFromString(toolkit.getMEI(), 'text/xml')
   const byId = new Map([...mei.querySelectorAll('note')].map(e => [e.getAttributeNS(XML, 'id'), e]))
   beats.forEach((beat, number) => {
     // Notes of the other hand can carry the gap when a beam runs across this position in one of them.
@@ -38,7 +37,22 @@ function addGaps(beats) {
       place.parentNode.insertBefore(space, place)
     }
   })
-  toolkit.loadData(new XMLSerializer().serializeToString(mei))
+}
+// Verovio puts each finger number over its own note. Notes a second apart lie side by side, and their numbers would too,
+// so that nobody could tell their order.
+function stackFingers(mei) {
+  const chords = new Map([...mei.querySelectorAll('chord > note')].map(e => [`#${e.getAttributeNS(XML, 'id')}`, e.parentNode]))
+  for (const number of mei.querySelectorAll('fing')) {
+    const chord = chords.get(number.getAttribute('startid'))
+    if (!chord) continue
+    const id = `#${chord.getAttributeNS(XML, 'id')}`
+    number.setAttribute('startid', id)
+    // The first is drawn next to the staff, which is the highest of those below.
+    if (number.getAttribute('place') !== 'below') continue
+    let first = number
+    while (first.previousElementSibling?.getAttribute('startid') === id) first = first.previousElementSibling
+    first.before(number)
+  }
 }
 const page = number => toolkit.renderToSVG(number).replace(new RegExp(`<g id="${GAP}[^"]*"[^>]*>[\\s\\S]*?</g>`, 'g'), '')
 
@@ -46,7 +60,10 @@ function load(options, musicxml, gaps) {
   toolkit.resetOptions()
   toolkit.setOptions({ footer: 'none', svgViewBox: true, ...options })
   if (!toolkit.loadData(musicxml)) throw new Error(t('error.draw'))
-  addGaps(gaps)
+  const mei = new DOMParser().parseFromString(toolkit.getMEI(), 'text/xml')
+  addGaps(mei, gaps)
+  stackFingers(mei)
+  toolkit.loadData(new XMLSerializer().serializeToString(mei))
 }
 
 // The notes that begin and end at each beat, for following the score.

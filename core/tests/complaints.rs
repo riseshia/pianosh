@@ -830,7 +830,7 @@ mod the_judge {
             title: String::new(),
             composer: String::new(),
         };
-        let (xml, _) = session.musicxml(0, super::BARS, None, &credits, None);
+        let (xml, _) = session.musicxml(0, super::BARS, None, &credits, None, false);
         let hands = super::arranged::version(&session, 0);
         let score = super::score::Score::new("", &lead, &song, &hands);
         assert!(super::arranged::wrong_lengths(&score, &xml).is_empty());

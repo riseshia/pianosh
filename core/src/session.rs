@@ -1083,6 +1083,7 @@ impl Session {
         preview: Option<crate::session::Preview>,
         credits: &crate::score::Credits,
         against: Option<&crate::session::Against>,
+        with_fingers: bool,
     ) -> (String, Vec<f64>) {
         let (right, left) = self.hands(preview);
         let against = against.map(|a| self.hands_at(a.levels.as_ref().unwrap_or(&self.levels), a.preview));
@@ -1106,6 +1107,7 @@ impl Session {
             paces: &self.song.paces,
             // Easier hands may have no sixteenths left to swing.
             against: against.as_ref(),
+            fingers_for: with_fingers.then_some(self.size),
             swings: self.song.swing > crate::swing::STRAIGHT
                 && right.iter().chain(&left).any(|n| n.start % (TICKS / 2) != 0),
         };

@@ -74,6 +74,16 @@ fn set_hand(library: Library, size: scoregen_core::hand::Size) -> Result<(), sco
     library.set_hand(size)
 }
 
+#[tauri::command]
+fn finger_numbers(library: Library) -> bool {
+    library.finger_numbers()
+}
+
+#[tauri::command(async)]
+fn set_finger_numbers(library: Library, shown: bool) -> Result<(), scoregen_core::message::Message> {
+    library.set_finger_numbers(shown)
+}
+
 #[tauri::command(async)]
 fn open_model_folder(library: Library) -> Result<(), scoregen_core::message::Message> {
     tauri_plugin_opener::open_path(library.model_folder()?, None::<&str>)
@@ -232,6 +242,7 @@ fn score(
             passage.preview,
             &credits,
             against.as_ref(),
+            library.finger_numbers(),
         );
         Ok(Written { musicxml, gaps })
     })
@@ -267,7 +278,10 @@ fn save_musicxml(
     path: std::path::PathBuf,
 ) -> Result<(), scoregen_core::message::Message> {
     let text = library.with(&open.id, open.version, |session| {
-        Ok(session.musicxml(0, session.song().bars.len(), None, &credits, None).0)
+        let bars = session.song().bars.len();
+        Ok(session
+            .musicxml(0, bars, None, &credits, None, library.finger_numbers())
+            .0)
     })?;
     write(&path, text.as_bytes())
 }
@@ -309,6 +323,8 @@ fn main() {
             device,
             hand,
             set_hand,
+            finger_numbers,
+            set_finger_numbers,
             open_model_folder,
             delete_model,
             add_song,

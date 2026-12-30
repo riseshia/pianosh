@@ -137,6 +137,10 @@ To see the hands play in 3D, run the following command and open the page that it
 cargo run --release -p scoregen-core --example hand
 ```
 
+### Finger numbers
+
+If the player wants them, `core/src/finger_numbers.rs` prints the fingers of this model for the hand span in the settings. It follows printed music, where a number says where the hand goes and the rest follows from it. The first note, and the first after a rest of a beat, get one. After that, a note gets one only if another finger lies over its key than readers would expect from the notes before: where the thumb passes under, where the hand moves or opens, or where a key is struck again with another finger. A chord gets none if it is no wider than a fifth, or if the thumb and the little finger take its outer keys. A move that was there in the last four bars gets none either.
+
 ### Making a song easier
 
 `core/src/ease.rs` makes the **A little easier** and **Easy** arrangements with the same model. **A little easier** aims at an effort 0.1 below that of the song, within 0.6 and 0.75 of the limits. **Easy** aims at 0.6, and goes down to 0.5 only if it would otherwise be hardly easier than **A little easier**, because a low aim costs rhythm. Each changes only what is above that, and the same way in every bar with that rhythm. The tune and the first bass note of each bar stay.
@@ -189,6 +193,7 @@ Songs and settings are stored in the app data folder (`%APPDATA%\dev.pianosh.app
 | `songs/<id>/analysis.json` | Generated score |
 | `songs/<id>/full.json`, `short.json` | Arrangements of the full and the shortened song |
 | `songs/hand.json` | Hand span |
+| `songs/finger-numbers.json` | Whether scores have finger numbers |
 | `models/` | Downloaded weights of the models |
 
 ## Tests

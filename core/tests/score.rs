@@ -55,6 +55,7 @@ fn compared(
         paces: &[],
         swings: false,
         against,
+        fingers_for: None,
     }
     .to_musicxml()
 }
@@ -175,4 +176,47 @@ fn accidental_is_repeated_when_its_tie_is_cut_off() {
     let before_bar_two = whole.len() - second.len();
     assert!(!marked(&whole)[before_bar_two]);
     assert!(marked(&second)[0]);
+}
+
+#[test]
+fn finger_numbers_add_nothing_else() {
+    // The second note is tied over the bar line.
+    let right = [note(0, 72, 72), note(72, 48, 74), note(120, 24, 72)];
+    let left = [note(0, 96, 48), note(96, 96, 36)];
+    let bars = [0, 96].map(|start| scoregen_core::note::Bar { start, beats: 4 });
+    let credits = scoregen_core::score::Credits::default();
+    let written = |fingers_for| {
+        let score = scoregen_core::score::Score {
+            credits: &credits,
+            right: &right,
+            left: &left,
+            bars: &bars,
+            signatures: &[0, 0],
+            seconds_per_beat: 0.5,
+            shown: 0..2,
+            slowing: &[],
+            paces: &[],
+            swings: false,
+            against: None,
+            fingers_for,
+        };
+        score.to_musicxml()
+    };
+    let (without, with) = (written(None), written(Some(scoregen_core::hand::Size::default())));
+    let numbers: Vec<_> = with.split("<note").filter(|n| n.contains("<fingering")).collect();
+    assert!(!without.contains("<fingering") && !numbers.is_empty());
+    for number in &numbers {
+        let place = if number.contains("<staff>1</staff>") {
+            "above"
+        } else {
+            "below"
+        };
+        assert!(number.contains(&format!("<technical><fingering placement=\"{place}\">")));
+        assert!(!number.contains("<tie type=\"stop\"/>"));
+    }
+    let mut left_out = with.clone();
+    while let Some((before, rest)) = left_out.split_once("<technical>") {
+        left_out = [before, rest.split_once("</technical>").unwrap().1].concat();
+    }
+    assert_eq!(left_out.replace("<notations></notations>", ""), without);
 }
