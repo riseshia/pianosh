@@ -306,7 +306,9 @@ fn accompany(
                     .collect()
             };
             let heard = style.heard.struck(n.start - bar.start);
-            let is_heard = |tone: i32| heard.iter().any(|m| m.pitch.rem_euclid(12) == tone);
+            // The tune an octave lower is no harmony, and the hand would have to open for it.
+            let is_heard =
+                |tone: i32| tone != n.pitch.rem_euclid(12) && heard.iter().any(|m| m.pitch.rem_euclid(12) == tone);
             let mut tones = under(&|tone| c.tones.contains(&tone) && is_heard(tone));
             if tones.is_empty() {
                 tones = under(&|tone| c.tones.contains(&tone));
@@ -1136,6 +1138,31 @@ mod tests {
         let notes = super::accompany(BAR, &tune, &[], 0, &[(0, 96, &chord)], &style);
         let has = |pitch: i32| notes.iter().any(|n| (n.start, n.pitch) == (48, pitch));
         assert!(has(57) && has(81) && !has(69), "{notes:?}");
+    }
+
+    #[test]
+    fn the_right_hand_does_not_double_the_tune_that_the_band_plays_too() {
+        let chord = crate::lead::ChordSpan {
+            start: 0.0,
+            end: 2.0,
+            tones: vec![5, 9, 0],
+            bass: 5,
+        };
+        let heard = crate::heard::Part {
+            others: vec![crate::note::Note { pitch: 69, ..sung(48) }],
+            ..Default::default()
+        };
+        let style = super::Style {
+            energy: 1,
+            groove: &[0],
+            step: super::HALF,
+            heard: &heard,
+            left: &[],
+        };
+        let tune = [crate::note::Note { pitch: 81, ..sung(48) }];
+        let notes = super::accompany(BAR, &tune, &[], 0, &[(0, 96, &chord)], &style);
+        let has = |pitch: i32| notes.iter().any(|n| (n.start, n.pitch) == (48, pitch));
+        assert!(has(81) && has(77) && !has(69), "{notes:?}");
     }
 
     #[test]
