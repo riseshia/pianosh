@@ -288,12 +288,16 @@ pub fn join_bars(
         let nearer = near(gone[0].pitch, goal);
         let before = notes.range(..(at, 0)).map(|n| n.0).rfind(low);
         let is_reached = before.is_none_or(|(start, pitch)| {
-            let time = f64::from(at - start) * seconds / f64::from(TICKS);
             // Otherwise the leap would only come earlier.
-            let is_shorter = (nearer - pitch).abs() < (gone[0].pitch - goal).abs();
-            is_shorter || time >= needed(f64::from((nearer - pitch).abs()))
+            let time = f64::from(at - start) * seconds / f64::from(TICKS);
+            time >= needed(f64::from((nearer - pitch).abs()))
         });
-        if gone.len() == 1 && is_reached && !is_close(nearer) && BASS.contains(&nearer) {
+        if gone.len() == 1
+            && is_reached
+            && !is_close(nearer)
+            && BASS.contains(&nearer)
+            && !notes.contains_key(&(at, nearer))
+        {
             let note = crate::note::Note {
                 pitch: nearer,
                 ..gone[0]
@@ -383,6 +387,13 @@ mod tests {
         assert_eq!(joined([(0, 72)], 1.0), [(84, 28), (96, 52)]);
         assert_eq!(joined([(0, 72)], 0.3), [(84, 52), (96, 52)]);
         assert_eq!(joined([(0, 72)], 0.2), [(96, 52)]);
+        // Nor does a shorter leap help that has to be made earlier.
+        let mut notes: std::collections::BTreeMap<_, _> = [note(72, 50), note(84, 55), note(96, 31)]
+            .into_iter()
+            .map(|n| ((n.start, n.pitch), n))
+            .collect();
+        super::join_bars(&mut notes, &[(0, 84)].into(), &bars(), 0.3);
+        assert_eq!(notes.into_keys().collect::<Vec<_>>(), [(72, 50), (96, 31)]);
         // A low tune is not the left hand's to give up.
         assert_eq!(joined([(84, 28)], 0.2), [(84, 28), (96, 52)]);
     }
