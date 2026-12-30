@@ -15,6 +15,7 @@ mod heard;
 mod judged;
 mod person;
 mod score;
+mod short;
 mod songs;
 mod version;
 

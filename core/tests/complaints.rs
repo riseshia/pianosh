@@ -13,6 +13,8 @@ mod judged;
 mod person;
 #[path = "../examples/judge/score.rs"]
 mod score;
+#[path = "../examples/judge/short.rs"]
+mod short;
 #[path = "../examples/judge/songs.rs"]
 mod songs;
 #[path = "../examples/judge/version.rs"]
@@ -315,6 +317,215 @@ fn no_sung_note_is_lost() {
     let (lead, song) = converted(lead);
     assert_eq!(song.tune.as_ref().map(|t| t.notes.len()), Some(count));
     assert_none(&judged::judge(&lead, &song, &judged::Witnesses::default()), &LOST);
+}
+
+/// The pitches of a tune of four bars.
+type Phrase = [i32; 9];
+const VERSE: [Phrase; 3] = [
+    [67, 64, 65, 67, 69, 67, 64, 62, 60],
+    [64, 65, 67, 69, 67, 65, 64, 65, 62],
+    [64, 65, 67, 71, 72, 71, 69, 67, 67],
+];
+const CHORUS: [Phrase; 3] = [
+    [72, 74, 76, 74, 72, 71, 72, 69, 67],
+    [76, 77, 79, 76, 74, 72, 69, 71, 74],
+    [79, 76, 77, 74, 76, 72, 74, 71, 72],
+];
+const BAND: [Phrase; 2] = [
+    [84, 83, 79, 81, 79, 76, 77, 76, 74],
+    [76, 79, 81, 83, 81, 79, 77, 74, 72],
+];
+
+/// Sections of a song by name, with their phrases. The chorus has an upbeat.
+fn song_of(parts: &[(&str, &[Phrase])]) -> score::Lead {
+    let mut lead = song();
+    let mut beat = 0.0;
+    let mut sections = vec![];
+    (lead.vocal, lead.instrumental) = (vec![], vec![]);
+    for (name, phrases) in parts {
+        let from = beat;
+        for phrase in *phrases {
+            const PLACES: [(f64, f64); 9] = [
+                (0.0, 1.0),
+                (1.0, 2.0),
+                (2.0, 3.5),
+                (4.0, 5.0),
+                (5.0, 6.0),
+                (6.0, 7.5),
+                (8.0, 10.0),
+                (10.0, 12.0),
+                (12.0, 14.0),
+            ];
+            let notes = PLACES
+                .iter()
+                .zip(phrase)
+                .map(|((a, b), p)| ((beat + a) * BEAT, (beat + b) * BEAT - 0.02, *p));
+            if BAND.contains(phrase) {
+                lead.instrumental.extend(notes);
+            } else {
+                if *name == "chorus" {
+                    for (at, pitch) in [(beat - 1.0, phrase[0] - 3), (beat - 0.5, phrase[0] - 2)] {
+                        lead.vocal.push((at * BEAT, (at + 0.5) * BEAT - 0.02, pitch));
+                    }
+                }
+                lead.vocal.extend(notes);
+            }
+            beat += 16.0;
+        }
+        sections.push((from * BEAT, beat * BEAT, (*name).to_string()));
+    }
+    let count = beat as usize;
+    lead.beats = (0..count).map(|i| i as f64 * BEAT).collect();
+    lead.downbeats = lead.beats.iter().step_by(4).copied().collect();
+    lead.bass_onsets.clone_from(&lead.beats);
+    let chords = lead.chords[..4].to_vec();
+    lead.chords = (0..count / 4)
+        .map(|i| {
+            let start = i as f64 * 4.0 * BEAT;
+            let is_last = i + 1 == count / 4;
+            scoregen_core::lead::ChordSpan {
+                start,
+                end: start + 4.0 * BEAT,
+                ..chords[if is_last { 0 } else { i % 4 }].clone()
+            }
+        })
+        .collect();
+    for (levels, level) in [
+        (&mut lead.loudness, 0.2),
+        (&mut lead.voice, 0.1),
+        (&mut lead.backing, 0.05),
+    ] {
+        *levels = vec![level; count];
+    }
+    lead.band = scoregen_core::lead::Band::default();
+    lead.sections = sections;
+    lead
+}
+
+/// Everything comes twice in a row, the second time with another end.
+fn repeating_song() -> score::Lead {
+    let [a, b, c] = VERSE;
+    let [d, e, f] = CHORUS;
+    let [i, o] = BAND;
+    song_of(&[
+        ("intro", &[i, i, i, o]),
+        ("verse", &[a, b]),
+        ("verse", &[a, c]),
+        ("chorus", &[d, e, d, f]),
+        ("interlude", &[i, o]),
+        ("verse", &[a, b]),
+        ("chorus", &[d, e, d, f]),
+        ("outro", &[i, o]),
+    ])
+}
+
+/// The bars of the song that its short version has, each part from its first to its last, from 1.
+fn kept_bars(lead: &score::Lead, song: &Song) -> Vec<(usize, usize)> {
+    let cut = scoregen_core::build::shortened(song, lead).expect("a short version");
+    let passages = cut.passages.iter();
+    passages
+        .map(|p| ((p.start / 96) as usize + 1, (p.end / 96) as usize))
+        .collect()
+}
+
+#[test]
+fn the_short_version_has_a_verse_and_a_chorus_once_and_the_last_phrase() {
+    let (lead, song) = converted(repeating_song());
+    // The end of the introduction, the second verse, all of a chorus whose halves differ, and the end.
+    assert_eq!(kept_bars(&lead, &song), [(13, 16), (25, 48), (81, 88)]);
+    let short = short::Short::new(&lead, &song).expect("a short version");
+    let found = short.faults();
+    let kinds: Vec<_> = found.iter().map(|f| &*f.what).collect();
+    // The introduction comes back as the end.
+    assert!(kinds.iter().all(|k| *k == "the same phrase again"), "{found:?}");
+    assert!(short.repeated() < 0.5);
+}
+
+#[test]
+fn a_chorus_that_is_sung_twice_is_played_once() {
+    let [a, b, _] = VERSE;
+    let [d, e, f] = CHORUS;
+    let [i, o] = BAND;
+    let (lead, song) = converted(song_of(&[
+        ("intro", &[i]),
+        ("verse", &[a, b]),
+        ("chorus", &[d, e, d, e, d, e]),
+        ("bridge", &[f, a]),
+        ("chorus", &[d, e]),
+        ("outro", &[i, o]),
+    ]));
+    assert_eq!(kept_bars(&lead, &song), [(1, 12), (29, 36), (57, 60)]);
+}
+
+#[test]
+fn the_chorus_closes_a_short_version_if_the_recording_ends_in_another_key() {
+    let mut lead = repeating_song();
+    let late = 80.0 * 4.0 * BEAT - 0.1;
+    let moved = lead.vocal.iter_mut().chain(&mut lead.instrumental);
+    moved.filter(|n| n.0 > late).for_each(|n| n.2 += 3);
+    for c in lead.chords.iter_mut().filter(|c| c.start > late) {
+        c.tones.iter_mut().for_each(|t| *t = (*t + 3) % 12);
+        c.bass = (c.bass + 3) % 12;
+    }
+    let (lead, song) = converted(lead);
+    assert_eq!(kept_bars(&lead, &song), [(13, 16), (25, 48)]);
+    let short = short::Short::new(&lead, &song).expect("a short version");
+    // The chorus ends on another chord, so the one of its key follows.
+    assert_eq!(short.song.bars.len(), 4 + 24 + 1);
+    // The two halves of the chorus begin alike.
+    let found = short.faults();
+    assert_eq!(
+        found.iter().map(|f| &*f.what).collect::<Vec<_>>(),
+        ["the same phrase again"]
+    );
+    let last = short.song.bars[28].start;
+    let bass = short
+        .song
+        .notes
+        .iter()
+        .filter(|n| n.start >= last)
+        .map(|n| n.pitch)
+        .min();
+    assert_eq!(bass.map(|p| p % 12), Some(0));
+}
+
+#[test]
+fn a_song_without_a_chorus_after_a_verse_has_no_short_version() {
+    for names in [["verse"; 3], ["chorus", "verse", "verse"], ["", "intro", "chorus"]] {
+        let mut lead = song();
+        for (section, name) in lead.sections.iter_mut().zip(names) {
+            section.2 = name.to_string();
+        }
+        let (lead, song) = converted(lead);
+        assert!(scoregen_core::build::short_version(&song, &lead).is_none());
+    }
+}
+
+#[test]
+fn a_short_version_can_be_made_of_any_sections() {
+    let names = ["intro", "verse", "chorus", "outro", "silence", "bridge"];
+    let whole = repeating_song();
+    for seed in 0..400_usize {
+        let mut lead = whole.clone();
+        // Borders at any second, and also some that are out of order.
+        let mut state = seed * 7919 + 13;
+        let mut next = |below: usize| {
+            state = (state * 1_103_515_245 + 12345) % (1 << 31);
+            state / 65536 % below
+        };
+        let mut at = 0.0;
+        lead.sections.clear();
+        for _ in 0..next(9) {
+            let end = at + next(60) as f64 - 2.0;
+            lead.sections.push((at, end, names[next(names.len())].to_string()));
+            at = end;
+        }
+        let (lead, song) = converted(lead);
+        if let Some(short) = scoregen_core::build::short_version(&song, &lead) {
+            assert!(short.bars.len() < song.bars.len(), "{seed}");
+            assert_eq!(short.sections.last().map(|s| s.stop), Some(short.bars.len()), "{seed}");
+        }
+    }
 }
 
 #[test]
@@ -785,6 +996,59 @@ mod the_judge {
         let all = share(&lead);
         lead.vocal.truncate(48);
         assert!(share(&lead) < 0.75 * all);
+    }
+
+    #[test]
+    fn finds_what_is_wrong_with_a_short_version() {
+        let (lead, song) = super::converted(super::repeating_song());
+        let short = || super::short::Short::new(&lead, &song).expect("a short version");
+        let whats =
+            |short: &super::short::Short| -> Vec<String> { short.faults().into_iter().map(|f| f.what).collect() };
+        let finds = |short: &super::short::Short, what: &str| {
+            let found = whats(short);
+            assert!(found.iter().any(|f| f == what), "{what}: {found:?}");
+        };
+        // The tune begins with the second note of an upbeat.
+        let mut late = short();
+        let passage = &mut late.passages[1];
+        passage.tune.0 = 32 * 96 - 12;
+        let from = passage.tune.0 + passage.shift;
+        late.song.notes.retain(|n| n.start >= from);
+        finds(&late, "cut inside a phrase");
+        let mut cut = short();
+        cut.song.tune.as_mut().expect("a singer").notes[3].duration /= 2;
+        finds(&cut, "sung note cut");
+        let mut open = short();
+        let last = open.song.bars[open.song.bars.len() - 1].start;
+        open.song.notes.retain(|n| n.start < last);
+        finds(&open, "does not come to rest at the end");
+        let mut away = short();
+        let end = away.song.notes.iter_mut().filter(|n| n.start >= last);
+        end.for_each(|n| n.pitch += 1);
+        finds(&away, "ends away from home");
+        let mut again = short();
+        let before = again.repeated();
+        // The phrase of the verse in place of the one after it.
+        let first = 96 * 4;
+        let verse: Vec<_> = again
+            .song
+            .notes
+            .iter()
+            .filter(|n| (first..first + 384).contains(&n.start))
+            .copied()
+            .collect();
+        again
+            .song
+            .notes
+            .retain(|n| !(first + 384..first + 768).contains(&n.start));
+        again
+            .song
+            .notes
+            .extend(verse.into_iter().map(|n| scoregen_core::note::Note {
+                start: n.start + 384,
+                ..n
+            }));
+        assert!(again.repeated() > before);
     }
 
     #[test]

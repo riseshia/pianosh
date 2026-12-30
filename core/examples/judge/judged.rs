@@ -144,6 +144,12 @@ pub fn judge(lead: &crate::score::Lead, song: &scoregen_core::session::Song, wit
         .faults
         .extend(crate::arranged::not_easier(&names, &efforts, &first));
     judgement.faults.extend(proposed(lead, song, &session, &original));
+    if let Some(short) = crate::short::Short::new(lead, song) {
+        judgement.faults.extend(short.faults());
+        judgement
+            .numbers
+            .insert(crate::short::REPEATED.to_string(), short.repeated());
+    }
     judgement
 }
 

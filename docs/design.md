@@ -123,6 +123,7 @@ A song in which no chorus follows a verse has no short version.
 | Converted | The analysis | A figure of the band is missing, a silence is played through, the singer is covered |
 | Arranged | The original score | A sung note is lost, a grip is out of reach, a repeated bar is changed differently, an easier version is not easier |
 | Shown | The written bars | A bar is not full |
+| Shortened | The full song | A phrase comes twice, a jump cuts a phrase or a sung note, the end does not come to rest |
 
 ```sh
 cargo run --release -p scoregen-core --example judge song.lead.json person.piano.json song.voice.json
