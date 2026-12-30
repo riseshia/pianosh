@@ -189,7 +189,7 @@
   "version.full": "Full",
   "version.short": "Short",
   "step.preparing": "Getting ready",
-  "step.kind": "Finding out whether it is a piano or a band",
+  "step.kind": "Finding out what kind of music it is",
   "step.download": "Downloading the models, {detail} GB (only once)",
   "step.listening": "Hearing the melody and chords",
   "step.listening-share": "Hearing the melody and chords {detail}%",

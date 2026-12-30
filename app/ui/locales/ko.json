@@ -189,7 +189,7 @@
   "version.full": "풀버전",
   "version.short": "숏컷",
   "step.preparing": "준비하는 중",
-  "step.kind": "피아노곡인지 밴드곡인지 알아보는 중",
+  "step.kind": "어떤 종류의 곡인지 알아보는 중",
   "step.download": "모델을 받는 중 {detail}GB (처음 한 번만)",
   "step.listening": "원곡에서 멜로디와 화음을 뽑는 중",
   "step.listening-share": "원곡에서 멜로디와 화음을 뽑는 중 {detail}%",

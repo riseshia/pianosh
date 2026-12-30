@@ -4,7 +4,7 @@ A desktop app that turns audio recordings into piano sheet music and arranges it
 
 Homepage: [English](https://riseshia.github.io/pianosh/), [日本語](https://riseshia.github.io/pianosh/ja/)
 
-- Transcribes piano recordings, and arranges songs and band music for piano
+- Transcribes piano recordings, and arranges songs and instrumental music for piano
 - Offers arrangements at several difficulty levels, for the whole song or a single section
 - Takes the player's hand span into account
 - Exports PDF and MusicXML

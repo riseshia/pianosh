@@ -189,7 +189,7 @@
   "version.full": "フル",
   "version.short": "ショート",
   "step.preparing": "準備しています",
-  "step.kind": "ピアノ曲かバンド曲かを調べています",
+  "step.kind": "曲の種類を調べています",
   "step.download": "モデルをダウンロードしています {detail}GB (初回のみ)",
   "step.listening": "原曲からメロディーと和音を聴き取っています",
   "step.listening-share": "原曲からメロディーと和音を聴き取っています {detail}%",
