@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Put the built app together with all it needs to run, into target/dist. Run `mise run build` first.
 #
-# release/package.sh windows-x86_64|macos-aarch64|macos-x86_64
+# release/package.sh windows-x86_64|macos-aarch64
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -50,19 +50,10 @@ case $platform in
     runtime=$(printf '%s\n' "$(cygpath -u "$studio")"/VC/Redist/MSVC/*/x64/Microsoft.VC*.CRT | sort -V | tail -n 1)
     cp "$runtime"/{msvcp140,msvcp140_1,vcruntime140,vcruntime140_1}.dll "$ship"
     ;;
-  macos-*)
-    case $platform in
-      macos-aarch64)
-        name="onnxruntime-osx-arm64-1.24.4"
-        sum=93787795f47e1eee369182e43ed51b9e5da0878ab0346aecf4258979b8bba989
-        ;;
-      macos-x86_64)
-        # The last version for Intel.
-        name="onnxruntime-osx-x86_64-1.23.2"
-        sum=d10359e16347b57d9959f7e80a225a5b4a66ed7d7e007274a15cae86836485a6
-        ;;
-    esac
-    fetch "$onnxruntime/v${name##*-}/$name.tgz" "$sum" "$work/onnxruntime.tgz"
+  macos-aarch64)
+    name="onnxruntime-osx-arm64-1.24.4"
+    fetch "$onnxruntime/v${name##*-}/$name.tgz" \
+      93787795f47e1eee369182e43ed51b9e5da0878ab0346aecf4258979b8bba989 "$work/onnxruntime.tgz"
     tar -xzf "$work/onnxruntime.tgz" -C "$work"
     cp -L "$work/$name/lib/libonnxruntime.dylib" "$ship/models"
     cp "$work/$name/ThirdPartyNotices.txt" "$ship/licenses/ONNXRuntime-ThirdPartyNotices.txt"

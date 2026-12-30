@@ -25,8 +25,9 @@
 | パソコン | ファイル |
 |---|---|
 | Windows | `…-windows-x86_64.zip` |
-| Appleシリコン搭載のMac | `…-macos-aarch64.zip` |
-| Intelプロセッサ搭載のMac | `…-macos-x86_64.zip` |
+| Mac | `…-macos-aarch64.zip` |
+
+Macは、Appleシリコン（M1以降のチップ）を搭載したものが必要です。
 
 **Windows:** インストールは不要です。フォルダーを置いた場所でそのまま動きます。
 

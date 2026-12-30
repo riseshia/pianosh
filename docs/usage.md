@@ -24,8 +24,9 @@ Download the app from [Releases](https://github.com/riseshia/pianosh/releases).
 | System | File |
 |---|---|
 | Windows | `…-windows-x86_64.zip` |
-| Mac with Apple silicon | `…-macos-aarch64.zip` |
-| Mac with an Intel processor | `…-macos-x86_64.zip` |
+| Mac | `…-macos-aarch64.zip` |
+
+A Mac needs Apple silicon, that is, an M1 chip or a later one.
 
 **Windows:** The app needs no installation. It runs from its folder.
 

@@ -37,8 +37,6 @@ jobs:
             os: windows-2025
           - platform: macos-aarch64
             os: macos-15
-          - platform: macos-x86_64
-            os: macos-15-intel
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     defaults:
@@ -87,7 +85,7 @@ jobs:
             exit 1
           fi
           cd dist
-          files=("pianosh-${TAG#v}"-{windows-x86_64,macos-aarch64,macos-x86_64}.zip)
+          files=("pianosh-${TAG#v}"-{windows-x86_64,macos-aarch64}.zip)
           sha256sum -- "${files[@]}" > SHA256SUMS
           gh release create "$TAG" --draft --verify-tag --title "pianosh ${TAG#v}" --generate-notes -- "${files[@]}" SHA256SUMS
         env:

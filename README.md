@@ -16,7 +16,7 @@ Homepage: [English](https://riseshia.github.io/pianosh/), [日本語](https://ri
 
 Download the zip file for Windows from [Releases](https://github.com/riseshia/pianosh/releases), extract it and start `pianosh.exe`. There is nothing to install. The [user guide](docs/usage.md#get-the-app) has the details.
 
-The first release is in preparation. It will also contain an app for macOS 14 or later, which has not been tried on a Mac yet.
+The first release is in preparation. It will also contain an app for Macs with Apple silicon (M1 or later) and macOS 14 or later, which has not been tried on a Mac yet.
 
 ## Documentation
 
