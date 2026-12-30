@@ -131,7 +131,7 @@ pub fn shortened(
     crate::shorten::shorten(full, &heard)
 }
 
-/// A song that takes less time, with an ending of its own.
+/// A song that takes less time.
 pub fn short_version(
     full: &crate::session::Song,
     lead: &crate::lead::Lead<impl crate::lead::Loudness>,
@@ -143,14 +143,6 @@ pub fn short_version(
             all.entry((n.start, n.pitch)).or_insert(n);
         }
         all.into_values().collect::<Vec<_>>()
-    };
-    let closed = |notes: &[crate::note::Note]| {
-        let mut notes = carried(notes);
-        if let Some(closing) = &cut.closing {
-            closing.end(&mut notes);
-        }
-        notes.sort_by_key(|n| (n.start, n.pitch));
-        notes
     };
     let mut sections: Vec<crate::phrases::Section> = vec![];
     let mut last = None;
@@ -164,8 +156,7 @@ pub fn short_version(
             // An upbeat before the first bar belongs to the first section.
             let first = if sections.is_empty() { 0 } else { begins + p.shift };
             let first = cut.bars.partition_point(|b| b.start < first);
-            let is_ending = cut.ending.is_some_and(|e| p.start >= e);
-            if last != Some((s, is_ending)) {
+            if last != Some(s) {
                 if let Some(previous) = sections.last_mut() {
                     previous.stop = first;
                 }
@@ -173,7 +164,7 @@ pub fn short_version(
                     first,
                     stop: cut.bars.len(),
                 });
-                last = Some((s, is_ending));
+                last = Some(s);
             }
         }
     }
@@ -212,27 +203,25 @@ pub fn short_version(
             let to = if to == i32::MAX { to } else { to.min(p.end) + p.shift };
             stops.push((from.max(p.start) + p.shift, to));
         }
-    }
-    if let Some(closing) = &cut.closing {
-        // Only the last chord is struck in the last bar, also by a figure for a whole bar.
-        let last = closing.bar.start;
-        stops.retain(|s| s.1 <= last);
-        stops.push((last + 1, i32::MAX));
+        if p.strokes < p.end {
+            stops.retain(|s| s.1 < p.strokes + p.shift);
+            stops.push((p.strokes + p.shift, i32::MAX));
+        }
     }
     Some(crate::session::Song {
         name: format!("{}.short", full.name),
         easier: full
             .easier
             .as_ref()
-            .map(|versions| versions.each_ref().map(|n| closed(n))),
+            .map(|versions| versions.each_ref().map(|n| carried(n))),
         stops,
-        notes: closed(&full.notes),
+        notes: carried(&full.notes),
         seconds_per_beat: crate::quantize::interval(&cut.beats),
         duration: cut.beats.last()? - cut.beats[0],
         bars: cut.bars,
         tune,
         sections,
-        slowing: cut.slowing,
+        slowing: vec![],
         paces,
         chords: chords.collect(),
         swing: full.swing,

@@ -109,12 +109,11 @@ The rules follow these constraints:
 
 `core/src/shorten.rs` chooses the bars that are played, by the names of the sections and by the notes:
 
-- It has a short introduction, one verse and one chorus. Where the same tune follows itself, only the second one stays, because that one leads on. A chorus whose second half is another tune stays whole, and so does a verse if less than 45 seconds would be left.
-- The end is the last phrase of the recording. It has to begin where a phrase does, and the chord before or after the jump, or at least the key, has to be the same as where the chorus is left.
-- A recording that ends in another key, or fades out within a phrase, does not give an end. Then the last whole phrase of the chorus closes the song. Nothing is transposed.
-- The jumps are at bar lines, but an upbeat goes with its phrase. A last note that is sung after the bar line is kept, and there is no jump where the next phrase would cut it short.
-- The end of the recording is played as it is, without a slowing or a chord that is not there.
-- Where the chorus closes the song, a chord that the song is at home in is held under the last note of the tune, for as long as that lasts. Before it, the tempo falls for three seconds as the speed of a runner who comes to a stop.
+- It has a short introduction and the first verse. Where the first chorus would begin, it goes on into the last choruses, and the recording plays from there to its own end. Nothing is added to that.
+- The chorus after the verse has the chords or the tune of the first one, at the same bars. One in another key has neither, so an earlier one is taken. Nothing is transposed. If the song changes its key after that, so does the short version.
+- Where a tune of the verse follows itself, only the second one stays, because that one leads on. This stops at 70 seconds. The last choruses are played whole, but if they last longer than the first one, only from the section on that leaves about as many bars as that has. More than 120 seconds are too long, and then the song goes on from another chorus.
+- If no chorus fits, the first one closes the song. If its last chord is not one to rest on, the next chord of the band follows. The same goes for a recording that fades out within a phrase, after its last whole phrase.
+- The jumps are at bar lines. The tune runs up to them as it does in the song, with the upbeat to the first chorus, because the last one begins in the same way. A last note that is sung after the bar line is kept, and there is no jump where the next phrase would cut it short.
 
 A song in which no chorus follows a verse has no short version.
 
@@ -128,7 +127,7 @@ A song in which no chorus follows a verse has no short version.
 | Converted | The analysis | A figure of the band is missing, a silence is played through, the singer is covered |
 | Arranged | The original score | A sung note is lost, a grip is out of reach, a repeated bar is changed differently, an easier version is not easier |
 | Shown | The written bars | A bar is not full |
-| Shortened | The full song | A phrase comes twice, a jump cuts a phrase or a sung note, the end does not come to rest or is louder than what goes before |
+| Shortened | The full song | A phrase comes twice, a jump cuts a phrase or a sung note, the end does not come to rest, or is louder than what goes before though the recording goes on |
 
 ```sh
 cargo run --release -p scoregen-core --example judge song.lead.json person.piano.json song.voice.json
