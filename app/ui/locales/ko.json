@@ -45,6 +45,7 @@
   "error.too-short": "너무 짧거나 소리가 없는 파일이에요.",
   "error.no-more-ideas": "이 구간에서 보여 줄 수 있는 제안을 다 보여 드렸어요.",
   "error.analysis": "분석하다가 문제가 생겼어요.",
+  "error.crashed": "이 곡을 분석하는 도중에 앱이 거듭 꺼졌어요.",
   "error.other": "{detail}",
   "settings.title": "설정",
   "settings.language": "언어",

@@ -334,9 +334,18 @@ fn main() {
             save_musicxml,
             save_pdf
         ])
-        .run(tauri::generate_context!());
-    if let Err(error) = result {
-        eprintln!("{error}");
-        std::process::exit(1);
+        .build(tauri::generate_context!());
+    match result {
+        Ok(app) => app.run(|app, event| {
+            if let tauri::RunEvent::Exit = event
+                && let Some(library) = app.try_state::<std::sync::Arc<crate::library::Library>>()
+            {
+                library.leave();
+            }
+        }),
+        Err(error) => {
+            eprintln!("{error}");
+            std::process::exit(1);
+        }
     }
 }

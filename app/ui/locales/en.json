@@ -45,6 +45,7 @@
   "error.too-short": "The file is too short or silent.",
   "error.no-more-ideas": "There are no more suggestions for this section.",
   "error.analysis": "Something went wrong during the analysis.",
+  "error.crashed": "The app closed unexpectedly while it analysed this song, more than once.",
   "error.other": "{detail}",
   "settings.title": "Settings",
   "settings.language": "Language",

@@ -45,6 +45,7 @@
   "error.too-short": "短すぎるか、音のないファイルです。",
   "error.no-more-ideas": "この区間で出せる提案はすべて表示しました。",
   "error.analysis": "分析中に問題が起きました。",
+  "error.crashed": "この曲の分析中に、アプリが繰り返し予期せず終了しました。",
   "error.other": "{detail}",
   "settings.title": "設定",
   "settings.language": "言語",

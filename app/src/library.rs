@@ -115,10 +115,26 @@ impl Version {
     }
 }
 
-type Sessions = std::collections::HashMap<
-    (String, crate::library::Version),
-    std::sync::Arc<std::sync::Mutex<scoregen_core::session::Session>>,
->;
+type Session = std::sync::Arc<std::sync::Mutex<scoregen_core::session::Session>>;
+
+#[derive(Default)]
+struct Sessions {
+    open: std::collections::HashMap<(String, crate::library::Version), Session>,
+    /// How often any were closed, by which one that was being opened at that time knows that it is out of date.
+    closed: u64,
+}
+
+impl Sessions {
+    fn close(&mut self, which: impl Fn(&str) -> bool) {
+        self.closed += 1;
+        self.open.retain(|(song, _), _| !which(song));
+    }
+
+    /// Unless it is out of date. Somebody else may have opened it in the meantime, and then theirs is the one.
+    fn keep(&mut self, key: (String, crate::library::Version), session: Session, closed: u64) -> Option<Session> {
+        (self.closed == closed).then(|| self.open.entry(key).or_insert(session).clone())
+    }
+}
 
 struct Song {
     entry: Entry,
@@ -148,6 +164,10 @@ const HAND: &str = "hand.json";
 const FELL_BACK: &str = "fell-back.json";
 /// At the end of the name of a folder that is being deleted, for the app may be closed before that is done.
 const REMOVED: &str = ".removed";
+/// In the folder of a song that is being analysed: how many times in a row that has begun without coming to an end.
+const RUNNING: &str = "running.json";
+/// Once can be a power cut. More often, it is likely the analysis that ends the app.
+const CRASHES: u32 = 2;
 const GONE: &str = "error.no-such-song";
 const BUSY: &str = "error.busy";
 
@@ -168,6 +188,11 @@ pub fn write(path: &std::path::Path, value: &impl serde::Serialize) -> Result<()
     std::fs::write(&half, text)
         .and_then(|()| std::fs::rename(&half, path))
         .map_err(|e| scoregen_core::message::Message::with("error.save", e))
+}
+
+fn running(song: &std::path::Path) -> u32 {
+    let text = std::fs::read_to_string(song.join(RUNNING)).ok();
+    text.and_then(|text| serde_json::from_str(&text).ok()).unwrap_or(0)
 }
 
 impl Library {
@@ -196,6 +221,9 @@ impl Library {
                 let status = match (entry.ready, entry.cancelled) {
                     (true, _) => Status::Ready,
                     (false, true) => Status::Cancelled,
+                    (false, false) if running(&item.path()) >= CRASHES => Status::Failed {
+                        error: "error.crashed".into(),
+                    },
                     (false, false) => {
                         songs.queue.push_back(id.clone());
                         Status::Waiting
@@ -346,6 +374,7 @@ impl Library {
 
     fn enqueue(&self, songs: &mut Songs, id: &str) {
         if let Some(song) = songs.all.get_mut(id) {
+            self.ended(id);
             song.status = Status::Waiting;
             songs.queue.push_back(id.to_string());
             self.changed.notify_all();
@@ -491,7 +520,23 @@ impl Library {
     }
 
     fn forget(&self, id: &str) {
-        lock(&self.sessions).retain(|(song, _), _| song != id);
+        lock(&self.sessions).close(|song| song == id);
+    }
+
+    /// An analysis came to an end of any kind that is not a crash.
+    fn ended(&self, id: &str) {
+        let _ = std::fs::remove_file(self.folder.join(id).join(RUNNING));
+    }
+
+    /// The app is closed. An analysis goes on the next time, and no other begins now.
+    pub fn leave(&self) {
+        let mut songs = lock(&self.songs);
+        songs.queue.clear();
+        for (id, song) in &songs.all {
+            if matches!(song.status, Status::Working { .. }) {
+                self.ended(id);
+            }
+        }
     }
 
     /// The song whose turn it is, once there is one.
@@ -501,6 +546,8 @@ impl Library {
         let id = songs.queue.pop_front().expect("this was waited for");
         let song = songs.all.get_mut(&id).expect("a song leaves the queue with the list");
         let task = std::sync::Arc::new(scoregen_listen::task::Task::default());
+        let folder = self.folder.join(&id);
+        let _ = write(&folder.join(RUNNING), &(running(&folder) + 1));
         song.status = Status::Working {
             step: "step.preparing".into(),
             since: now(),
@@ -556,6 +603,7 @@ impl Library {
             .get_mut(id)
             .expect("a song stays in the list while it is worked on");
         self.changed.notify_all();
+        self.ended(id);
         if task.is_stopped() {
             if song.entry.cancelled {
                 song.status = Status::Cancelled;
@@ -592,7 +640,7 @@ impl Library {
     pub fn set_hand(&self, size: scoregen_core::hand::Size) -> Result<(), scoregen_core::message::Message> {
         write(&self.folder.join(HAND), &size)?;
         *lock(&self.hand) = size;
-        lock(&self.sessions).clear();
+        lock(&self.sessions).close(|_| true);
         Ok(())
     }
 
@@ -603,36 +651,41 @@ impl Library {
         version: crate::library::Version,
         work: impl FnOnce(&mut scoregen_core::session::Session) -> Result<T, scoregen_core::message::Message>,
     ) -> Result<T, scoregen_core::message::Message> {
-        let key = (id.to_string(), version);
-        let known = lock(&self.sessions).get(&key).cloned();
-        let session = match known {
-            Some(session) => session,
-            None => {
-                let title = match lock(&self.songs).all.get(id) {
-                    Some(Song {
-                        entry,
-                        status: Status::Ready,
-                    }) => entry.title.clone(),
-                    _ => return Err(GONE.into()),
-                };
-                let found = crate::analysis::read(&self.folder.join(id).join("analysis.json"))?;
-                let mut song = match version {
-                    Version::Full => found.full,
-                    Version::Short => found.short.ok_or(GONE)?,
-                };
-                song.name = title;
-                let saved = self.saved(id, version);
-                let opened = std::sync::Arc::new(std::sync::Mutex::new(scoregen_core::session::Session::new(
-                    song,
-                    saved,
-                    self.hand(),
-                )));
-                // Somebody may have opened it in the meantime.
-                lock(&self.sessions).entry(key).or_insert(opened).clone()
-            }
-        };
+        let session = self.session(id, version)?;
         let mut session = lock(&session);
         work(&mut session)
+    }
+
+    fn session(&self, id: &str, version: crate::library::Version) -> Result<Session, scoregen_core::message::Message> {
+        let key = (id.to_string(), version);
+        loop {
+            let closed = {
+                let sessions = lock(&self.sessions);
+                if let Some(session) = sessions.open.get(&key) {
+                    return Ok(session.clone());
+                }
+                sessions.closed
+            };
+            let title = match lock(&self.songs).all.get(id) {
+                Some(Song {
+                    entry,
+                    status: Status::Ready,
+                }) => entry.title.clone(),
+                _ => return Err(GONE.into()),
+            };
+            let found = crate::analysis::read(&self.folder.join(id).join("analysis.json"))?;
+            let mut song = match version {
+                Version::Full => found.full,
+                Version::Short => found.short.ok_or(GONE)?,
+            };
+            song.name = title;
+            let saved = self.saved(id, version);
+            let opened = scoregen_core::session::Session::new(song, saved, self.hand());
+            let opened = std::sync::Arc::new(std::sync::Mutex::new(opened));
+            if let Some(session) = lock(&self.sessions).keep(key.clone(), opened, closed) {
+                return Ok(session);
+            }
+        }
     }
 
     fn saved(&self, id: &str, version: crate::library::Version) -> Option<scoregen_core::session::Saved> {
@@ -648,14 +701,21 @@ impl Library {
         work: impl FnOnce(&mut scoregen_core::session::Session) -> Result<(), scoregen_core::message::Message>,
     ) -> Result<Opened, scoregen_core::message::Message> {
         let taken = self.saved(id, version.other()).map_or(0, |s| s.highest_number());
-        self.with(id, version, |session| {
-            session.number_after(taken);
-            work(session)?;
-            write(&self.folder.join(id).join(version.file()), &session.saved())?;
-            Ok(Opened {
-                state: session.state(),
-                arrangements: session.arrangements(),
-            })
+        let held = self.session(id, version)?;
+        let mut session = lock(&held);
+        session.number_after(taken);
+        work(&mut session)?;
+        // Held while this is written, so that it does not appear beside a new analysis. A session that was closed during
+        // the work belongs to a score, a title or a hand that is no longer there.
+        let _songs = lock(&self.songs);
+        let open = lock(&self.sessions).open.get(&(id.to_string(), version)).cloned();
+        if !open.is_some_and(|open| std::sync::Arc::ptr_eq(&open, &held)) {
+            return Err(GONE.into());
+        }
+        write(&self.folder.join(id).join(version.file()), &session.saved())?;
+        Ok(Opened {
+            state: session.state(),
+            arrangements: session.arrangements(),
         })
     }
 }
@@ -849,6 +909,132 @@ mod tests {
         let kept = std::fs::read_to_string(folder.join("songs").join(&id).join("song.json")).unwrap();
         let kept: super::Entry = serde_json::from_str(&kept).unwrap();
         assert!(!kept.ready && kept.cancelled);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    /// As another start of the app finds the songs after this one has ended without a word.
+    fn after_crash(folder: &std::path::Path, id: &str, name: &str) -> (std::path::PathBuf, std::fs::File) {
+        let (next, held) = begin(name);
+        let [from, to] = [folder, &next].map(|f| f.join("songs").join(id));
+        std::fs::create_dir_all(&to).unwrap();
+        for file in std::fs::read_dir(from).unwrap().flatten() {
+            std::fs::copy(file.path(), to.join(file.file_name())).unwrap();
+        }
+        (next, held)
+    }
+
+    fn is_crashed(status: Option<&Status>) -> bool {
+        matches!(status, Some(Status::Failed { error }) if *error == "error.crashed".into())
+    }
+
+    #[test]
+    fn an_analysis_that_ends_the_app_does_not_begin_for_ever() {
+        let (first, _held) = begin("crash-1");
+        let library = open(&first);
+        let id = add(&library, &first, "song");
+        wait(&library, &id, is_working);
+
+        let (second, _held) = after_crash(&first, &id, "crash-2");
+        let library = open(&second);
+        wait(&library, &id, is_working);
+
+        let (third, _held) = after_crash(&second, &id, "crash-3");
+        let library = open(&third);
+        assert!(is_crashed(library.listing().first().map(|s| &s.status)));
+        library.retry(&id).unwrap();
+        wait(&library, &id, is_working);
+
+        // That was the first time again.
+        let (fourth, _held) = after_crash(&third, &id, "crash-4");
+        let library = open(&fourth);
+        wait(&library, &id, is_working);
+        for folder in [first, second, third, fourth] {
+            std::fs::remove_dir_all(folder).unwrap();
+        }
+    }
+
+    #[test]
+    fn closing_the_app_is_no_crash() {
+        let mut folders = vec![begin("close-0")];
+        let library = open(&folders[0].0);
+        let id = add(&library, &folders[0].0, "song");
+        wait(&library, &id, is_working);
+        library.leave();
+        for i in 1..5 {
+            let next = after_crash(&folders[i - 1].0, &id, &format!("close-{i}"));
+            let library = open(&next.0);
+            wait(&library, &id, is_working);
+            library.leave();
+            folders.push(next);
+        }
+        for (folder, _) in folders {
+            std::fs::remove_dir_all(folder).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_cancelled_analysis_does_not_count() {
+        let (folder, _held) = begin("counted");
+        let library = open(&folder);
+        let id = add(&library, &folder, "song");
+        wait(&library, &id, is_working);
+        let running = folder.join("songs").join(&id).join(super::RUNNING);
+        assert!(running.exists());
+        library.cancel(&id).unwrap();
+        wait(&library, &id, is_cancelled);
+        assert!(!running.exists());
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    /// A song whose analysis is there.
+    fn ready(library: &super::Library, folder: &std::path::Path) -> String {
+        let id = add(library, folder, "song");
+        wait(library, &id, is_working);
+        library.cancel(&id).unwrap();
+        wait(library, &id, is_cancelled);
+        let bars = [0, 16, 32].map(|start| serde_json::json!({ "start": start, "beats": 4 }));
+        let analysis = serde_json::json!({ "kind": "piano", "full": {
+            "name": "", "notes": [], "bars": bars, "seconds_per_beat": 0.5, "duration": 4.0, "tune": null,
+            "sections": [], "slowing": [],
+        }, "short": null });
+        std::fs::write(
+            folder.join("songs").join(&id).join("analysis.json"),
+            analysis.to_string(),
+        )
+        .unwrap();
+        super::lock(&library.songs).all.get_mut(&id).unwrap().status = Status::Ready;
+        id
+    }
+
+    #[test]
+    fn a_change_to_the_old_score_is_not_kept_for_the_new() {
+        let (folder, _held) = begin("stale");
+        let library = open(&folder);
+        let id = ready(&library, &folder);
+        let kept = folder.join("songs").join(&id).join(super::Version::Full.file());
+        library.change(&id, super::Version::Full, |_| Ok(())).unwrap();
+        assert!(kept.exists());
+        let changed = library.change(&id, super::Version::Full, |_| library.analyse_as(&id, "piano", true));
+        assert!(changed.is_err());
+        assert!(!kept.exists());
+        assert!(super::lock(&library.sessions).open.is_empty());
+        library.cancel(&id).unwrap();
+        wait(&library, &id, is_cancelled);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_session_that_was_closed_while_it_opened_is_not_kept() {
+        let (folder, _held) = begin("outdated");
+        let library = open(&folder);
+        let id = ready(&library, &folder);
+        let key = (id.clone(), super::Version::Full);
+        let session = library.session(&id, super::Version::Full).unwrap();
+        let closed = super::lock(&library.sessions).closed;
+        library.set_credits(&id, "other".into(), String::new()).unwrap();
+        assert!(super::lock(&library.sessions).keep(key, session, closed).is_none());
+        library.with(&id, super::Version::Full, |_| Ok(())).unwrap();
+        assert_eq!(super::lock(&library.sessions).open.len(), 1);
         std::fs::remove_dir_all(folder).unwrap();
     }
 }
