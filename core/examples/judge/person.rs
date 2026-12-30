@@ -4,6 +4,8 @@
 const FRAME: f64 = 0.1;
 
 type Chroma = [f64; 12];
+/// Start and end in seconds, pitch and velocity.
+pub type Played = Vec<(f64, f64, i32, i32)>;
 
 fn chroma(notes: impl Iterator<Item = (f64, f64, i32)>, end: f64) -> Vec<Chroma> {
     let mut frames = vec![[0.0; 12]; (end / FRAME) as usize + 1];
@@ -26,22 +28,16 @@ fn alike(a: &Chroma, b: &Chroma, up: usize) -> f64 {
 }
 
 /// Beats and pitches of the person's notes, in the key of the song, and how well the harmonies agree.
-pub fn on_beats(
-    played: &[(f64, f64, i32, i32)],
-    ours: &[scoregen_core::note::Note],
-    beats: &[f64],
-) -> (Vec<(f64, i32)>, f64) {
-    let time = |tick: i32| {
-        let at = f64::from(tick) / super::TICKS;
-        let i = (at as usize).min(beats.len() - 2);
-        beats[i] + (at - i as f64) * (beats[i + 1] - beats[i])
-    };
+pub fn on_beats(played: &[(f64, f64, i32, i32)], lead: &crate::score::Lead) -> (Vec<(f64, i32)>, f64) {
+    let beats = &lead.beats;
     let end = |ends: &mut dyn Iterator<Item = f64>| ends.fold(0.0, f64::max);
-    let song = chroma(
-        ours.iter()
-            .map(|n| (time(n.start), time(n.start + n.duration), n.pitch)),
-        end(&mut ours.iter().map(|n| time(n.start + n.duration))),
-    );
+    // Not the score, or another conversion would seem to be heard differently.
+    let chords = lead.chords.iter().flat_map(|c| {
+        let strokes = beats.iter().filter(|b| (c.start - 0.1..c.end - 0.1).contains(*b));
+        strokes.flat_map(|b| c.tones.iter().map(|t| (*b, c.end, *t)))
+    });
+    let tune = lead.vocal.iter().chain(&lead.instrumental).copied();
+    let song = chroma(chords.chain(tune), end(&mut lead.chords.iter().map(|c| c.end)));
     let person = chroma(
         played.iter().map(|n| (n.0, n.1, n.2)),
         end(&mut played.iter().map(|n| n.1)),
@@ -99,7 +95,7 @@ pub fn on_beats(
     let shift = if up > 6 { up as i32 - 12 } else { up as i32 };
     let notes = played.iter().map(|n| {
         let at = place[((n.0 / FRAME) as usize).min(width - 1)];
-        (super::beat(at, beats), n.2 + shift)
+        (crate::score::beat(at, beats), n.2 + shift)
     });
     let same = agreement.iter().filter(|a| **a > 0.6).count() as f64 / agreement.len() as f64;
     (notes.collect(), same)

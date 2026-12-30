@@ -24,6 +24,10 @@ run = "cargo clippy --locked -p scoregen-core -p scoregen-listen --all-targets -
 description = "Test core and listen"
 run = "cargo test --locked -p scoregen-core -p scoregen-listen"
 
+[tasks.songs]
+description = "Judge the scores of real songs, which are not in the repository, and compare them with before"
+run = 'cargo run --locked --release -p scoregen-core --example judge -- --all "$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")/data/judge/songs"'
+
 [tasks.workflows]
 description = "Lint the workflows and the scripts for releases"
 run = ["arbitre", "shellcheck release/*.sh"]

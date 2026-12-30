@@ -87,13 +87,24 @@ The rules follow these constraints:
 
 ## Judging a score
 
-`core/examples/judge` compares a score with its recording and lists the bars that a listener would complain about: a figure of the band that is missing, a silence that is played through, a singer who is covered by the accompaniment, sung notes that are lost. With a piano arrangement of the same song that a person plays, it also shows where the left hand is busier than theirs. It reads what `listen/examples/hear.rs` writes, and neither is part of the app.
+`core/examples/judge` lists the bars that a listener or player would complain about, at each stage:
+
+| Stage | Compared with | For example |
+|---|---|---|
+| Heard | The pitch of the separated voice, and a person's piano version | A sung note that is missing, wrong or in another octave |
+| Converted | The analysis | A figure of the band is missing, a silence is played through, the singer is covered |
+| Arranged | The original score | A sung note is lost, a grip is out of reach, a repeated bar is changed differently, an easier version is not easier |
+| Shown | The written bars | A bar is not full |
 
 ```sh
-cargo run --release -p scoregen-core --example judge song.lead.json person.piano.json
+cargo run --release -p scoregen-core --example judge song.lead.json person.piano.json song.voice.json
 ```
 
-There is no overall score, because a short figure that is missing hardly changes an average. With `--spoil`, the judge has to find faults that are put into the score on purpose.
+The last two files are optional. `listen/examples/hear.rs` writes the first two. The third has the pitch and the loudness of the voice alone, from any pitch tracker, see `heard.rs`. None of this is part of the app.
+
+There is no overall score, because a short figure that is missing hardly changes an average.
+
+`core/tests/complaints.rs` uses the same judge on made-up songs in which an earlier complaint would come back. It also puts each fault into a healthy score, which the judge has to notice. See [Development](development.md#judge-real-songs) for real songs.
 
 ## Difficulty
 
@@ -165,6 +176,7 @@ Songs and settings are stored in the app data folder (`%APPDATA%\dev.pianosh.app
 | Location | Purpose |
 |---|---|
 | `core/tests/golden/` | Regression data generated from synthetic songs |
+| `core/tests/complaints.rs` | What listeners and players have complained about does not come back |
 | `core/tests/ease.rs` | Vocal notes are kept, and grips fit the hand |
 | `core/tests/texts.rs` | Localization |
 

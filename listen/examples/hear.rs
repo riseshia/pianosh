@@ -1,5 +1,54 @@
 //! Prints what each part hears: hear <library> <models> <audio> <piano|beats|kind|parts|onsets|resampled|rests|song|lead> [cpu]
 
+/// The judge of the scores checks with it whether an analysis is up to date.
+#[path = "../../core/examples/judge/version.rs"]
+mod version;
+
+macro_rules! contents {
+    ($($name:literal),* $(,)?) => {
+        [$(($name, include_bytes!(concat!("../", $name)).as_slice())),*]
+    };
+}
+
+/// All that decides what is heard. The judge says so if a file is missing here.
+fn stamp() -> version::Stamp {
+    let files = contents![
+        "src/audio.rs",
+        "src/beats.rs",
+        "src/instruments.rs",
+        "src/lib.rs",
+        "src/model.rs",
+        "src/onsets.rs",
+        "src/piano.rs",
+        "src/song.rs",
+        "src/spectrum.rs",
+        "src/tokens.rs",
+        "graphs/beats.onnx",
+        "graphs/instruments.onnx",
+        "graphs/piano.onnx",
+        "graphs/piano_touch.onnx",
+        "graphs/piano_windows.onnx",
+        "graphs/song_decoder.onnx",
+        "graphs/song_decoder_card.onnx",
+        "graphs/song_encoder_0.onnx",
+        "graphs/song_encoder_1.onnx",
+        "graphs/song_encoder_2.onnx",
+        "graphs/song_encoder_3.onnx",
+        "graphs/song_encoder_4.onnx",
+        "graphs/song_encoder_5.onnx",
+        "graphs/song_encoder_card_0.onnx",
+        "graphs/song_encoder_card_1.onnx",
+        "graphs/song_encoder_card_2.onnx",
+        "graphs/song_encoder_card_3.onnx",
+        "graphs/song_encoder_card_4.onnx",
+        "graphs/song_encoder_card_5.onnx",
+    ];
+    let marked = files
+        .iter()
+        .map(|(name, contents)| (name.to_string(), version::mark(name, contents)));
+    marked.collect()
+}
+
 fn main() -> Result<(), scoregen_core::message::Message> {
     let arguments: Vec<_> = std::env::args().collect();
     let models =
@@ -48,7 +97,9 @@ fn main() -> Result<(), scoregen_core::message::Message> {
         "lead" => {
             let mut lead = scoregen_listen::lead(&models, &sound, |_| ())?;
             lead.fills = scoregen_listen::passages(&models, &sound, &lead.rests())?;
-            serde_json::json!(lead)
+            let mut found = serde_json::json!(lead);
+            found["listen"] = serde_json::json!(stamp());
+            found
         }
         "resampled" => serde_json::json!([
             sound.mono().at_rate(24000, &scoregen_listen::audio::PLAIN).channels[0],
