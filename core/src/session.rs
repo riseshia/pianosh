@@ -126,7 +126,6 @@ pub struct Uneven {
 
 #[derive(Debug, PartialEq, serde::Deserialize, serde::Serialize)]
 pub struct SectionState {
-    pub name: String,
     pub first: usize,
     pub end: usize,
     pub stage: usize,
@@ -221,7 +220,6 @@ impl Session {
         let count = song.bars.len();
         if song.sections.is_empty() {
             let eight = |first| crate::phrases::Section {
-                name: String::new(),
                 first,
                 stop: (first + 8).min(count),
             };
@@ -801,7 +799,6 @@ impl Session {
         let end = self.song.bars.last().map_or(0, |b| crate::restyle::bar_end(*b));
         let hands = self.hands(None);
         let section = |(s, section): (usize, &crate::phrases::Section)| crate::session::SectionState {
-            name: section.name.clone(),
             first: section.first,
             end: section.stop,
             stage: self.levels[s],

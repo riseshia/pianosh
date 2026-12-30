@@ -29,10 +29,14 @@ function toast(text, undoable = false) {
 const fail = e => toast(t('error.problem', { detail: told(e) }))
 
 // Names
-const NAMES = { intro: 'section.intro', verse: 'section.verse', 'pre-chorus': 'section.pre-chorus', chorus: 'section.chorus', 'post-chorus': 'section.post-chorus', bridge: 'section.bridge', interlude: 'section.interlude', solo: 'section.solo', outro: 'section.outro' }
 const sectionAt = bar => state.sections.findIndex(s => s.first <= bar && bar < s.end)
 const barsOf = s => t('editor.bars', { first: s.first + 1, end: s.end })
-const sectionTitle = s => s.name ? t(NAMES[s.name] ?? s.name) : barsOf(s)
+/** A letter for each melody, in the order in which they come. After Z it goes on with A2. */
+function letterOf(section) {
+  const firsts = state.sections.flatMap((s, i) => s.same.some(other => other < i) ? [] : [i])
+  const n = firsts.indexOf(Math.min(section, ...state.sections[section].same))
+  return String.fromCharCode(65 + n % 26) + (n < 26 ? '' : Math.floor(n / 26) + 1)
+}
 const ABOUT = {
   0: 'about.original', 8: 'about.easier', 10: 'about.easy', 4: 'about.easiest',
   9: 'about.bass', 5: 'about.held', 6: 'about.oompah', 7: 'about.broken',
@@ -64,7 +68,7 @@ function against() {
 function target() {
   const section = chosen(), places = concerned().length
   if (section == null) return t('editor.whole')
-  const name = sectionTitle(state.sections[section])
+  const name = letterOf(section)
   return places > 1 ? t('editor.places', { name, n: places }) : name
 }
 
@@ -163,7 +167,7 @@ async function drawScore() {
 }
 // Clickable areas lie over the engraving because staves have no fill to click on.
 function area(bar, line, left, right) {
-  const hit = element('div', { className: 'hit', tabIndex: 0, title: `${sectionTitle(state.sections[sectionAt(bar)])} · ${t('play.from-here')}`, onclick: () => pick(bar), ondblclick: () => playFrom(bar), onkeydown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(bar) } } })
+  const hit = element('div', { className: 'hit', tabIndex: 0, title: `${letterOf(sectionAt(bar))} · ${t('play.from-here')}`, onclick: () => pick(bar), ondblclick: () => playFrom(bar), onkeydown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(bar) } } })
   Object.assign(hit.style, { left: `${left * 100}%`, width: `${(right - left) * 100}%`, top: `${line.top * 100}%`, height: `${(line.bottom - line.top) * 100}%` })
   hit.dataset.bar = bar
   hit.setAttribute('role', 'button')
@@ -210,7 +214,8 @@ function mark() {
 }
 
 // Sound
-let playing = null, preparing = false, shownLine = null
+/** `playing.at` is the second to go on from. */
+let playing = null, paused = false, preparing = false, shownLine = null
 const sounds = new Map()
 async function soundOf(passage) {
   const key = JSON.stringify([open.version, passage, levels()])
@@ -223,29 +228,41 @@ async function soundOf(passage) {
 }
 async function play(first, count) {
   stop()
-  playing = { first, count }
+  playing = { first, count, at: 0 }
   await sound()
 }
 /** Makes what is shown sound. If something is playing already, it goes on from the same place. */
 async function sound() {
   const mine = playing
-  if (!mine) return
+  if (!mine || paused) return
   const now = preview()
   preparing = player.paused
   drawPlay()
   const url = await soundOf({ first: mine.first, count: mine.count, preview: now })
-  if (playing !== mine || JSON.stringify(preview()) !== JSON.stringify(now)) return
+  if (playing !== mine || paused || JSON.stringify(preview()) !== JSON.stringify(now)) return
   preparing = false
-  if (player.src !== url) {
-    const at = player.paused ? 0 : player.currentTime
-    player.src = url
+  if (player.src !== url || player.paused) {
+    const at = player.paused ? mine.at : player.currentTime
+    if (player.src !== url) player.src = url
     player.currentTime = at
   }
   await player.play().catch(e => { if (e.name !== 'AbortError') throw e })
   drawPlay()
 }
+function pause() {
+  if (!player.paused) playing.at = player.currentTime
+  paused = true
+  preparing = false
+  player.pause()
+  drawPlay()
+}
+function resume() {
+  paused = false
+  return sound()
+}
 function stop() {
   playing = null
+  paused = false
   preparing = false
   player.pause()
   clearHeads()
@@ -258,10 +275,11 @@ function clearHeads() {
 }
 function follow() {
   requestAnimationFrame(follow)
-  if (!playing || !paper || player.paused || !player.currentTime) return
+  const at = paused ? playing.at : player.currentTime
+  if (!playing || !paper || !at || player.paused && !paused) return
   const starts = state.barBeats, clock = state.beatSeconds, total = clock.length - 1
   const from = starts[playing.first], until = starts[playing.first + playing.count] ?? total
-  const seconds = clock[from] + player.currentTime
+  const seconds = clock[from] + at
   const i = Math.min(total - 1, Math.max(0, clock.findLastIndex(s => s <= seconds)))
   const beat = i + (seconds - clock[i]) / (clock[i + 1] - clock[i])
   // The sound rings on after the last beat.
@@ -269,19 +287,23 @@ function follow() {
   const line = showHead(paper, beat, total)
   if (line && shownLine !== line) {
     shownLine = line
+    if (paused) return
     const r = paper.head.getBoundingClientRect(), m = $('score').getBoundingClientRect()
     if (r.top < m.top || r.bottom > m.bottom) paper.head.scrollIntoView({ block: 'center', behavior: 'smooth' })
   }
 }
 const playFrom = bar => play(bar, state.bars - bar).catch(fail)
-const ICONS = { play: 'M7 4.5v15L20 12z', stop: 'M6 6h12v12H6z' }
+const ICONS = { play: 'M7 4.5v15L20 12z', pause: 'M6 5h4v14H6zM14 5h4v14h-4z' }
 function drawPlay() {
-  $('play').innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[playing ? 'stop' : 'play']}"/></svg>`
-  $('play').append(t(preparing ? 'play.preparing' : playing ? 'play.stop' : picked == null ? 'play.start' : asSection ? 'play.section' : 'play.from-bar', { bar: picked + 1, section: picked == null ? '' : sectionTitle(state.sections[chosen()]) }))
+  $('play').innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[playing && !paused ? 'pause' : 'play']}"/></svg>`
+  $('play').append(t(preparing ? 'play.preparing' : paused ? 'play.resume' : playing ? 'play.pause' : picked == null ? 'play.start' : asSection ? 'play.section' : 'play.from-bar', { bar: picked + 1, section: picked == null ? '' : letterOf(chosen()) }))
+  $('stop').disabled = !playing
 }
 $('all').onclick = () => playFrom(0)
+$('stop').onclick = stop
 $('play').onclick = () => {
-  if (playing) return stop()
+  if (paused) return resume().catch(fail)
+  if (playing) return pause()
   // What was clicked is what is heard.
   if (picked != null && asSection) play(picked, state.sections[chosen()].end - picked).catch(fail)
   else playFrom(picked ?? 0)
@@ -298,6 +320,8 @@ async function refresh() {
   await sound()
 }
 function pick(bar, section = false) {
+  // Whoever chooses another place wants to hear that one.
+  if (paused) stop()
   const same = bar != null && picked != null && sectionAt(bar) === chosen()
   picked = bar
   asSection = section
@@ -328,7 +352,7 @@ function drawMap() {
   }
   const sections = state.sections.map((s, i) => {
     const stage = changed.includes(i) ? trial : s.stage, own = stage >= state.stages.length && changed.includes(i) ? chosen() : i
-    const b = button(i, sectionTitle(s), styleName(stage, own ?? i), barsOf(s))
+    const b = button(i, `${letterOf(i)} ${s.first + 1}–${s.end}`, styleName(stage, own ?? i), barsOf(s))
     b.style.flexGrow = s.end - s.first
     return b
   })
@@ -344,7 +368,7 @@ function drawSide() {
     element('b', { textContent: styleName(stage, section) }), element('small', { textContent: about }),
     element('i', { textContent: `${stage === now ? `${t('editor.now')} · ` : ''}${difficulty.toFixed(1)}`, title: t('editor.difficulty', { n: difficulty }) }))
   const stages = (...all) => all.map(stage => choice(stage, t(ABOUT[stage]), difficulties[stage]))
-  box.replaceChildren(element('h2', { textContent: s ? sectionTitle(s) : t('editor.whole') }))
+  box.replaceChildren(element('h2', { textContent: s ? letterOf(section) : t('editor.whole') }))
   if (!s) box.append(element('p', { className: 'note', textContent: t(now == null ? 'editor.mixed' : 'editor.pick-section') }))
   else {
     box.append(element('p', { className: 'note', textContent: concerned().map(i => barsOf(state.sections[i])).join(', ') }))

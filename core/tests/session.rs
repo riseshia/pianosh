@@ -49,6 +49,10 @@ fn assert_same(found: &serde_json::Value, expected: &serde_json::Value, place: &
                 if key == "stages" || key.to_lowercase().contains("difficult") {
                     continue;
                 }
+                // Sections have no names any more.
+                if key == "name" && a.contains_key("same") {
+                    continue;
+                }
                 if key == "stage" {
                     let stage = value.as_u64().map(|n| renumbered(usize::try_from(n).unwrap()) as u64);
                     assert_eq!(a[key].as_u64(), stage, "{place}.{key}");
@@ -70,8 +74,23 @@ fn assert_same(found: &serde_json::Value, expected: &serde_json::Value, place: &
 
 #[test]
 fn choices_lead_to_the_same_notes() {
+    let mut compared = 0;
     for recording in recordings() {
         let mut session = scoregen_core::session::Session::new(recording.song, None, HAND);
+        // The first version kept sections with the same melody apart if their names differed.
+        let state = serde_json::to_value(session.state()).unwrap();
+        let same = |state: &serde_json::Value| -> Vec<serde_json::Value> {
+            state["sections"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|s| s["same"].clone())
+                .collect()
+        };
+        if same(&state) != same(&recording.steps[0].state) {
+            continue;
+        }
+        compared += 1;
         for step in recording.steps {
             // Later proposals keep away from the new stages too.
             if step.what[0] == "propose" && step.what[1] == 1 {
@@ -87,6 +106,7 @@ fn choices_lead_to_the_same_notes() {
             assert_eq!(session.hands(None), step.hands, "{:?}", step.what);
         }
     }
+    assert!(compared > 0);
 }
 
 #[test]

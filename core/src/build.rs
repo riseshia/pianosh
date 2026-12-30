@@ -24,6 +24,7 @@ fn sections(
     score: &crate::quantize::Quantized,
 ) -> Vec<crate::phrases::Section> {
     let mut found: Vec<crate::phrases::Section> = vec![];
+    let mut last = "";
     for (start, _, name) in &lead.sections {
         let pos = crate::quantize::ticks(*start, &score.beats);
         let distance = |i: usize| (score.bars[i].start as f64 - pos).abs();
@@ -31,16 +32,16 @@ fn sections(
             continue;
         };
         if let Some(prev) = found.last_mut() {
-            if prev.name == *name || prev.first == bar {
+            if last == name || prev.first == bar {
                 continue;
             }
             prev.stop = bar;
         }
         found.push(crate::phrases::Section {
-            name: name.clone(),
             first: if found.is_empty() { 0 } else { bar },
             stop: score.bars.len(),
         });
+        last = name;
     }
     found.retain(|s| s.stop > s.first);
     found
@@ -90,11 +91,10 @@ pub fn short_version(
         .filter(|s| s.first < leave)
         .map(|s| crate::phrases::Section {
             stop: s.stop.min(leave),
-            ..s.clone()
+            first: s.first,
         })
         .collect();
     sections.push(crate::phrases::Section {
-        name: "outro".into(),
         first: leave,
         stop: cut.bars.len(),
     });

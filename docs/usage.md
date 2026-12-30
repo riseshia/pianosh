@@ -79,7 +79,7 @@ The number next to each arrangement is its estimated difficulty. It goes up to 2
 
 ## Change a single section
 
-1. Click a section in the bar at the top, or a measure in the score. **Listen** then plays that section, or from that measure to the end.
+1. Click a section in the bar at the top, or a measure in the score. Sections with the same letter have the same melody. **Listen** then plays that section, or from that measure to the end. **Pause** keeps the place, and the square button next to it goes back to the start.
 2. To leave other sections with the same melody unchanged, clear **Change all … places with this melody**.
 3. Select an arrangement and click **Apply**.
 

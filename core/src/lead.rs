@@ -58,6 +58,42 @@ impl<T> Lead<T> {
     }
 }
 
+impl<T: Loudness> Lead<T> {
+    /// The model often counts twice as fast until the first bar is clear, and a pickup would be written at half its
+    /// speed. This makes one beat of every two there.
+    #[must_use]
+    pub fn with_steady_start(mut self) -> Self {
+        const LATEST: usize = 16;
+        const NEAR: usize = 8;
+        const HALF: std::ops::RangeInclusive<f64> = 0.38..=0.62;
+        let lengths: Vec<_> = self.beats.windows(2).map(|w| w[1] - w[0]).collect();
+        let Some(clear) = (2..lengths.len().min(LATEST)).find(|&i| lengths[i] > 1.6 * lengths[i - 1]) else {
+            return self;
+        };
+        let beat = crate::quantize::median(lengths[clear..].iter().take(NEAR).copied().collect());
+        // The very first beat is only where the recording begins.
+        if !lengths[1..clear].iter().all(|l| HALF.contains(&(l / beat))) {
+            return self;
+        }
+        for levels in [&mut self.loudness, &mut self.voice, &mut self.backing] {
+            if levels.len() > clear {
+                let mut merged: Vec<T> = levels[..clear].rchunks(2).map(T::mean).collect();
+                merged.reverse();
+                merged.extend(&levels[clear..]);
+                *levels = merged;
+            }
+        }
+        self.downbeats.retain(|d| *d > self.beats[clear - 1]);
+        let mut beats: Vec<f64> = (clear % 2..clear).step_by(2).map(|i| self.beats[i]).collect();
+        if clear % 2 == 1 {
+            beats.insert(0, self.beats[1] - beat);
+        }
+        beats.extend(&self.beats[clear..]);
+        self.beats = beats;
+        self
+    }
+}
+
 fn accidentals(name: &str) -> i32 {
     name.matches('#').count() as i32 - name.matches('b').count() as i32
 }
@@ -127,4 +163,33 @@ pub fn loudness<T: Loudness>(beats: &[f64], times: &[f64], rms: &[T]) -> Vec<T> 
             if a >= b { T::default() } else { T::mean(&rms[a..b]) }
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_pickup_counted_twice_as_fast_gets_the_speed_of_the_song() {
+        let doubled = [0.0, 0.2, 0.45, 0.7, 0.95, 1.2];
+        let song = (0..20).map(|i| 1.45 + 0.5 * f64::from(i));
+        let lead = |beats: Vec<f64>| crate::lead::Lead::<f64> {
+            vocal: vec![],
+            instrumental: vec![],
+            chords: vec![],
+            loudness: (0..beats.len()).map(|i| i as f64).collect(),
+            beats,
+            downbeats: vec![0.0, 0.95, 1.45, 3.45],
+            sections: vec![],
+            bass_onsets: vec![],
+            voice: vec![],
+            backing: vec![],
+            fills: vec![],
+            stops: vec![],
+        };
+        let found = lead(doubled.into_iter().chain(song.clone()).collect()).with_steady_start();
+        assert_eq!(found.beats[..5], [0.0, 0.45, 0.95, 1.45, 1.95]);
+        assert_eq!(found.loudness[..4], [0.5, 2.5, 4.5, 6.0]);
+        assert_eq!(found.downbeats, [1.45, 3.45]);
+        let steady: Vec<_> = song.collect();
+        assert_eq!(lead(steady.clone()).with_steady_start().beats, steady);
+    }
 }

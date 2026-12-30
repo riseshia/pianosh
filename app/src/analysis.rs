@@ -192,6 +192,7 @@ impl Listener {
             Ok(scoregen_listen::passages(self.models()?, &sound()?, &lead.rests())?)
         })?;
         report("step.arranging".into());
+        let mut lead = lead.with_steady_start();
         if !request.vocal {
             lead.vocal.clear();
         }

@@ -269,6 +269,7 @@ fn main() {
     let (flags, files): (Vec<_>, Vec<_>) = std::env::args().skip(1).partition(|a| a.starts_with("--"));
     let read = |path: &String| std::fs::read_to_string(path).expect("a file written by the example `hear`");
     let lead: Lead = serde_json::from_str(&read(&files[0])).expect("a song");
+    let lead = lead.with_steady_start();
     let score = |lead, song: &scoregen_core::session::Song, notes| Score {
         lead,
         bars: song.bars.clone(),

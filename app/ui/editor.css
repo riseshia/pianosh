@@ -37,10 +37,10 @@
   .choice input { position:absolute; opacity:0; width:1px; height:1px } .choice:has(:focus-visible) { outline:2px solid var(--pick); outline-offset:-2px }
   .choice:has(:checked) { background:var(--pickbg) } .choice:has(:checked) b { font-weight:700; color:var(--pick) }
   #side > button { margin:6px 8px 0; color:var(--pick); font-weight:500 }
-  footer { border-top:1px solid var(--line); padding:12px 16px 16px; display:grid; gap:10px 8px; grid-template-columns:auto auto minmax(0,1fr) }
-  footer .icon, #play { height:40px; background:var(--hover) } #play { display:flex; align-items:center; gap:6px; padding:0 13px 0 9px; font-weight:600 } #play svg { width:20px; height:20px; fill:currentColor }
+  footer { border-top:1px solid var(--line); padding:12px 16px 16px; display:grid; gap:10px 8px; grid-template-columns:auto minmax(0,1fr) auto }
+  footer .icon, #play { height:40px; background:var(--hover) } #play { min-width:0; overflow:hidden; display:flex; align-items:center; gap:6px; padding:0 13px 0 9px; font-weight:600 } #play svg { width:20px; height:20px; fill:currentColor }
   footer .icon:hover, #play:hover { background:#e6e5e1 }
-  #compare { display:grid; grid-template-columns:1fr 1fr; padding:3px; border-radius:6px; background:var(--hover) } #compare.idle { visibility:hidden }
+  #compare { grid-column:1/-1; height:40px; display:grid; grid-template-columns:1fr 1fr; padding:3px; border-radius:6px; background:var(--hover) } #compare.idle { display:none }
   #compare button { padding:0; border-radius:4px; color:var(--soft) } #compare [aria-pressed=true] { background:var(--card); color:var(--ink); font-weight:600; box-shadow:0 1px 2px #0003 }
   #apply { grid-column:1/-1; height:44px; overflow:hidden; text-overflow:ellipsis }
 

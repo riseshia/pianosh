@@ -59,7 +59,7 @@ The rules follow these constraints:
 
 - Notes of the vocal melody are never removed.
 - A repeated figure is changed in all its occurrences. Removing a note from only one of them sounds like a mistake.
-- Sections with the same melody are changed together by default.
+- Sections with the same melody are changed together by default. They carry the same letter. The model also names the sections, such as verse and chorus, but the app does not show these names or rely on them to find the same melody, because some of them are wrong.
 
 | Module | Output |
 |---|---|

@@ -9,7 +9,8 @@ struct Case {
     tempo: f64,
     rounds: Vec<Vec<(serde_json::Value, Hands)>>,
     scores: Vec<(f64, f64)>,
-    sections: Vec<scoregen_core::phrases::Section>,
+    /// Each with a name that is not used any more.
+    sections: Vec<(String, usize, usize)>,
     same: Vec<Vec<usize>>,
     parts: Vec<(usize, usize)>,
     uneven: Vec<(usize, f64, f64)>,
@@ -89,12 +90,17 @@ fn proposals() {
         close(scores.hook, case.character.hook);
         close(scores.orphans, case.character.orphans);
         close(scores.consistency, case.character.consistency);
+        let sections: Vec<_> = case
+            .sections
+            .iter()
+            .map(|&(_, first, stop)| scoregen_core::phrases::Section { first, stop })
+            .collect();
         assert_eq!(
-            scoregen_core::phrases::same_phrases(&case.sections, &p.bars, &p.right),
+            scoregen_core::phrases::same_phrases(&sections, &p.bars, &p.right),
             case.same
         );
         assert_eq!(
-            scoregen_core::balance::phrases(&case.sections, &p.bars, &p.right),
+            scoregen_core::balance::phrases(&sections, &p.bars, &p.right),
             case.parts
         );
         assert_eq!(
@@ -193,11 +199,7 @@ fn alternating_octave_leaves_the_unpaired_note_alone() {
 #[test]
 fn transposed_phrase_after_an_extra_bar() {
     let sections: Vec<_> = [(0, 4), (4, 9), (9, 13)]
-        .map(|(first, stop)| scoregen_core::phrases::Section {
-            name: "verse".into(),
-            first,
-            stop,
-        })
+        .map(|(first, stop)| scoregen_core::phrases::Section { first, stop })
         .into();
     let tune: Notes = [60, 62, 64, 65, 67, 65, 64, 62]
         .into_iter()
@@ -218,11 +220,7 @@ fn transposed_phrase_after_an_extra_bar() {
 
 #[test]
 fn phrase_boundaries_and_reversed_climax() {
-    let sections = [(0, 8), (8, 16)].map(|(first, stop)| scoregen_core::phrases::Section {
-        name: "verse".into(),
-        first,
-        stop,
-    });
+    let sections = [(0, 8), (8, 16)].map(|(first, stop)| scoregen_core::phrases::Section { first, stop });
     let tune: Notes = (0..64).filter(|i| i % 16 < 13).map(|i| note(24 * i, 24, 72)).collect();
     let bars = bars(16);
     let parts = scoregen_core::balance::phrases(&sections, &bars, &tune);

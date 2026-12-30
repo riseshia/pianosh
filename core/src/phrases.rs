@@ -1,6 +1,5 @@
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
 pub struct Section {
-    pub name: String,
     pub first: usize,
     pub stop: usize,
 }
@@ -24,7 +23,7 @@ pub fn same_phrases(sections: &[Section], bars: &[crate::note::Bar], tune: &[cra
             .iter()
             .position(|g| {
                 let other = &sections[g[0]];
-                s.name == other.name && likeness(&events[s.first..s.stop], &events[other.first..other.stop]) >= 0.6
+                likeness(&events[s.first..s.stop], &events[other.first..other.stop]) >= 0.6
             })
             .unwrap_or_else(|| {
                 groups.push(vec![]);
