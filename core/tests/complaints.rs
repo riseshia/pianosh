@@ -1077,6 +1077,29 @@ fn chords_that_change_within_a_bar_are_followed() {
 }
 
 #[test]
+fn a_chord_on_the_last_beat_does_not_ring_into_the_one_before() {
+    let mut lead = song();
+    let last = |bar: usize| (4 * bar + 3) as f64 * BEAT;
+    let mut pushed = vec![];
+    for chord in &mut lead.chords {
+        let bar = (chord.start / (4.0 * BEAT)).round() as usize;
+        let mut second = chord.clone();
+        chord.end = last(bar);
+        (second.start, second.tones, second.bass) = (last(bar), vec![4, 7, 11], 4);
+        pushed.push(second);
+    }
+    lead.chords.extend(pushed);
+    lead.chords.sort_by(|a, b| a.start.total_cmp(&b.start));
+    let (lead, song) = converted(lead);
+    let short = scoregen_core::build::short_version(&song, &lead).expect("a short version");
+    for song in [song, short] {
+        let excerpt = arranged::session(&song).excerpt(1, 4, None);
+        let expected: Vec<i32> = (0..4).flat_map(|bar| [96 * bar, 96 * bar + 72]).collect();
+        assert_eq!(excerpt.pedal, expected, "{}", song.name);
+    }
+}
+
+#[test]
 fn neighbours_in_the_tune_do_not_blur_into_each_other() {
     assert_none(&judge(song()), &["tune blurred by the pedal"]);
 }

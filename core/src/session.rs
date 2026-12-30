@@ -27,6 +27,9 @@ pub struct Song {
     /// Where the whole band is silent for a moment, from one position to another, and after its end.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub stops: Vec<(i32, i32)>,
+    /// Where each chord begins. Empty in piano recordings and in songs that an earlier version made.
+    #[serde(default)]
+    pub chords: Vec<i32>,
     /// Share of an eighth after which its second sixteenth is played.
     #[serde(default = "straight")]
     pub swing: f64,
@@ -224,6 +227,8 @@ pub struct Excerpt {
     pub bars: Vec<crate::note::Bar>,
     /// As in `Song::slowing`, for every change of tempo.
     pub tempos: Vec<(i32, f64)>,
+    /// Where the pedal is renewed.
+    pub pedal: Vec<i32>,
 }
 
 struct Proposal {
@@ -390,6 +395,13 @@ impl Session {
             song.sections = (0..count).step_by(8).map(eight).collect();
         }
         let (right, left) = crate::restyle::full_hands(&song.notes, song.tune.as_ref());
+        if song.chords.is_empty() {
+            let heard = song
+                .bars
+                .iter()
+                .flat_map(|bar| crate::restyle::harmony(&right, &left, *bar));
+            song.chords = heard.map(|c| c.start).collect();
+        }
         let sung = song.tune.as_ref().map(|t| t.notes.clone()).unwrap_or_default();
         let melody = crate::arrange::melody_of(&right, song.tune.as_ref());
         let ranges: Vec<(usize, usize)> = song.sections.iter().map(|s| (s.first, s.stop)).collect();
@@ -1071,6 +1083,11 @@ impl Session {
                 .into_iter()
                 .map(|(p, share)| (p - start, share))
                 .collect(),
+            pedal: crate::pedal::pedal_changes(&right, &left, &self.song.bars, &self.song.chords)
+                .into_iter()
+                .filter(|p| inside(*p))
+                .map(|p| p - start)
+                .collect(),
         }
     }
 
@@ -1105,6 +1122,7 @@ impl Session {
             shown,
             slowing: &self.song.slowing,
             paces: &self.song.paces,
+            pedal: &crate::pedal::pedal_changes(&right, &left, bars, &self.song.chords),
             // Easier hands may have no sixteenths left to swing.
             against: against.as_ref(),
             fingers_for: with_fingers.then_some(self.size),
@@ -1116,9 +1134,8 @@ impl Session {
 
     pub fn sounding(&self, excerpt: &crate::session::Excerpt) -> Vec<crate::sound::Sounding> {
         let clock = crate::sound::Clock::new(&excerpt.tempos, self.song.seconds_per_beat, self.song.swing);
-        let changes = crate::pedal::pedal_changes(&excerpt.right, &excerpt.left, &excerpt.bars);
         let notes = [excerpt.right.as_slice(), &excerpt.left].concat();
-        crate::sound::ringing(&notes, &changes, &clock)
+        crate::sound::ringing(&notes, &excerpt.pedal, &clock)
     }
 
     pub fn song(&self) -> &crate::session::Song {

@@ -115,20 +115,16 @@ fn arrangements_are_the_same() {
 }
 
 #[test]
-fn layout_and_pedal_are_the_same() {
+fn layout_is_the_same() {
     let songs: Vec<Arrangement> = serde_json::from_str(include_str!("golden/arrangements.json")).unwrap();
     for (i, song) in songs.iter().enumerate() {
-        let (right, left) = &song.hands;
+        let (right, _) = &song.hands;
         assert_eq!(
             scoregen_core::layout::phrase_starts(right),
             song.phrase_starts,
             "song {i}"
         );
         assert_eq!(scoregen_core::layout::high_runs(right), song.high_runs, "song {i}");
-        // It also comes up in silences, which these songs were not made for.
-        let mut pedal = scoregen_core::pedal::pedal_changes(right, left, &song.bars);
-        pedal.retain(|change| song.pedal.contains(change));
-        assert_eq!(pedal, song.pedal, "song {i}");
     }
 }
 

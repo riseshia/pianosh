@@ -69,6 +69,8 @@ pub struct Score<'a> {
     pub slowing: &'a [(i32, f64)],
     /// Positions from which the song goes on at another tempo, with its share of the normal one.
     pub paces: &'a [(i32, f64)],
+    /// Positions where the pedal is renewed.
+    pub pedal: &'a [i32],
     /// Whether to ask for sixteenths long and short in turn.
     pub swings: bool,
     /// Another right and left hand. What is written differently from them gets the colour `CHANGED`.
@@ -580,9 +582,8 @@ impl Score<'_> {
             out.push_str(&direction("above", words, position - bar.start, 1, Some(slower)));
         }
         let first_shown = self.bars[self.shown.start].start;
-        let changes = crate::pedal::pedal_changes(self.right, self.left, self.bars);
-        for change in changes.iter().filter(|c| inside(c)) {
-            let begins = changes.iter().find(|c| **c >= first_shown) == Some(change);
+        for change in self.pedal.iter().filter(|c| inside(c)) {
+            let begins = self.pedal.iter().find(|c| **c >= first_shown) == Some(change);
             let mark = format!(
                 "<pedal type=\"{}\" line=\"yes\"/>",
                 if begins { "start" } else { "change" }
@@ -666,11 +667,7 @@ impl Score<'_> {
             }
         }
         let pedalled = |c: &i32| *c >= self.bars[self.shown.start].start && *c < bar.start + length;
-        if index + 1 == self.shown.end
-            && crate::pedal::pedal_changes(self.right, self.left, self.bars)
-                .iter()
-                .any(pedalled)
-        {
+        if index + 1 == self.shown.end && self.pedal.iter().any(pedalled) {
             out.push_str(&direction("below", "<pedal type=\"stop\" line=\"yes\"/>", 0, 2, None));
         }
     }

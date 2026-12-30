@@ -68,6 +68,8 @@ A silence from which the band does not come back is the end. Once a recording st
 
 Where the band strikes nothing for a bar or more, the piano strikes nothing either. The chord before it is held under the tune. Instruments that only go along with the tune do not count, but a new chord does, as its strokes may not have been heard. Nothing is struck after the last stroke of the recording, and a last chord that is broken slowly is written as one chord. In the songs that a person has arranged too, about one bar in thirty is changed by this, and the left hand is then mostly closer to the person's.
 
+The pedal is renewed in every bar and at every chord, on whichever beat it begins. The chords are kept with the song for this. Those of a piano recording are found in its notes.
+
 The accompaniment follows the balance of the recording. The app measures how loud the singer and the band without its drums are in each bar, and plays the accompaniment as far below the tune, from 4 to 10 decibels. A passage that the band plays by itself keeps its strength.
 
 **Analysis results are cached.** Inference takes minutes and arranging takes about a second. The results are stored with the song, so it can be converted again without repeating the inference. Songs that were analysed before the parts of the band were kept need only this part of it once. Until then they open with the score they have.

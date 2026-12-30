@@ -14,7 +14,7 @@ fn above(tone: i32, low: i32) -> i32 {
     low + (tone - low).rem_euclid(12)
 }
 
-fn rounded(time: f64, beats: &[f64], step: i32) -> i32 {
+pub(crate) fn rounded(time: f64, beats: &[f64], step: i32) -> i32 {
     (crate::quantize::ticks(time, beats) / step as f64).round_ties_even() as i32 * step
 }
 

@@ -11,6 +11,7 @@ fn song(name: &str, score: crate::quantize::Quantized) -> crate::session::Song {
         sections: vec![],
         slowing: vec![],
         paces: vec![],
+        chords: vec![],
         swing: crate::swing::STRAIGHT,
     }
 }
@@ -103,10 +104,14 @@ pub fn from_lead(
     };
     let sections = sections(lead, &score);
     let paces = paces(&score);
+    let same = |a: &crate::lead::ChordSpan, b: &crate::lead::ChordSpan| (&a.tones, a.bass) == (&b.tones, b.bass);
+    let chords = lead.chords.chunk_by(same);
+    let chords = chords.map(|c| crate::compose::rounded(c[0].start, &score.beats, crate::note::TICKS / 2));
     Some(crate::session::Song {
         tune,
         sections,
         paces,
+        chords: chords.collect(),
         swing: crate::swing::swing(&score.beats, &lead.bass_onsets),
         ..song(name, score)
     })
@@ -197,6 +202,10 @@ pub fn short_version(
     {
         first.0 = 0;
     }
+    let chords = cut.passages.iter().flat_map(|p| {
+        let inside = full.chords.iter().filter(|c| (p.start..p.end).contains(*c));
+        inside.map(|c| c + p.shift)
+    });
     let mut stops: Vec<(i32, i32)> = vec![];
     for p in &cut.passages {
         for &(from, to) in full.stops.iter().filter(|s| s.0 < p.end && p.start < s.1) {
@@ -225,6 +234,7 @@ pub fn short_version(
         sections,
         slowing: cut.slowing,
         paces,
+        chords: chords.collect(),
         swing: full.swing,
     })
 }
