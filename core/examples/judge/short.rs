@@ -14,8 +14,6 @@ pub struct Short<'a> {
     full: &'a scoregen_core::session::Song,
     pub song: scoregen_core::session::Song,
     pub passages: Vec<scoregen_core::shorten::Passage>,
-    /// Whether the last chord is not one of the recording.
-    is_closed: bool,
 }
 
 /// Also what an instrument plays in the place of a singer.
@@ -34,7 +32,6 @@ impl<'a> Short<'a> {
             lead,
             full,
             song: scoregen_core::build::short_version(full, lead)?,
-            is_closed: cut.closing.is_some(),
             passages: cut.passages,
         })
     }
@@ -169,12 +166,6 @@ impl<'a> Short<'a> {
         let bar = *self.song.bars.iter().rfind(|b| b.start <= struck)?;
         let (last, earlier): (Vec<&scoregen_core::note::Note>, Vec<_>) =
             self.song.notes.iter().partition(|n| n.start >= bar.start);
-        let held: Vec<_> = last.iter().filter(|n| n.velocity != 96).collect();
-        let is_held = held.len() >= 3
-            && held
-                .iter()
-                .all(|n| n.start == bar.start && n.start + n.duration >= end(&bar));
-        let moves = last.iter().any(|n| 2 * (n.start - bar.start) >= bar.beats * TICKS);
         // It may have been struck before the last note of the tune.
         let sounds = |n: &&scoregen_core::note::Note| n.velocity != 96 && n.start + n.duration > bar.start;
         let bass = self.song.notes.iter().filter(sounds).map(|n| n.pitch).min();
@@ -195,7 +186,7 @@ impl<'a> Short<'a> {
             .notes
             .iter()
             .any(|n| n.start + n.duration > self.song.bars[self.song.bars.len() - 1].start);
-        let what = if !rings || self.is_closed && (!is_held || moves) {
+        let what = if !rings {
             "does not come to rest at the end"
         } else if bass.is_some_and(|b| own != Some(b) && !home.contains(&b)) {
             "ends away from home"
