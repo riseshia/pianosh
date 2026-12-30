@@ -475,6 +475,7 @@ impl Library {
             vocal: entry.vocal,
             task: &task,
         };
+        let _awake = crate::awake::Awake::begin();
         let result = self.listener.analyse(&request, report).and_then(|found| {
             write(&folder.join("analysis.json"), &found)?;
             Ok(Entry {
