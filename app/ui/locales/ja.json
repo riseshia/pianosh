@@ -66,7 +66,7 @@
   "song.kind-of": "{title}の種類",
   "song.kind-about": "自動で判定した種類です。間違っているときだけ変えてください。",
   "song.kind": "種類",
-  "song.again": "編曲し直す",
+  "song.again": "変換し直す",
   "song.again-about": "アプリが新しくなったとき、聴き取った内容はそのままで、ピアノ譜だけを作り直します。",
   "song.ask-again": "ピアノ譜を作り直しますか？",
   "song.drop-vocal": "ボーカルを抜く",

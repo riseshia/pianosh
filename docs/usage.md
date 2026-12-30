@@ -85,7 +85,7 @@ To correct the type, select another one from the list next to the song.
 To create an accompaniment without the vocal melody, clear **Include the vocal melody in the score** before adding the song. For a song already in the list, click **Leave out vocals**.
 
 > [!WARNING]
-> Changing the type, **Arrange again**, **Leave out vocals** and **Add vocals** delete all arrangements of the song.
+> Changing the type, **Convert again**, **Leave out vocals** and **Add vocals** delete all arrangements of the song.
 
 ## Choose an arrangement
 
