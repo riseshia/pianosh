@@ -6,9 +6,7 @@ const PHRASE: usize = 4;
 /// In seconds.
 const INTRODUCTION: std::ops::RangeInclusive<f64> = 6.0..=12.0;
 /// In seconds. Songs for television last some ninety. Below, a repeated passage is better than none.
-const LENGTH: std::ops::RangeInclusive<f64> = 70.0..=110.0;
-/// Bars that are left of the verses and of the chorus.
-const FEWEST: usize = 7;
+const LENGTH: std::ops::RangeInclusive<f64> = 70.0..=120.0;
 /// Share of the notes that a passage has in common with one that repeats it.
 const SAME: f64 = 0.6;
 
@@ -34,7 +32,7 @@ pub struct Heard<'a> {
 pub struct Passage {
     pub start: i32,
     pub end: i32,
-    /// Between these begin the notes of the tune, because an upbeat goes with its phrase.
+    /// Between these begin the notes of the tune. Before a jump, the upbeat to what the song goes on with there stays.
     pub tune: (i32, i32),
     /// Until here, the accompaniment is struck. What is struck last is held if that is before the end.
     pub strokes: i32,
@@ -68,16 +66,6 @@ impl Passage {
             })
             .collect()
     }
-}
-
-/// How the tune goes over a jump.
-struct Join {
-    /// Where the tune before it ends, and where the one after it begins.
-    tune: (i32, i32),
-    /// How long the last note may ring on after the bar line.
-    room: i32,
-    /// Whether that is as long as it does.
-    is_whole: bool,
 }
 
 #[derive(Debug)]
@@ -191,23 +179,11 @@ impl Song<'_> {
         last.map_or(0, |n| n.start + n.duration)
     }
 
-    /// From the bar line before `leave` to the one before `land`.
-    fn join(&self, leave: usize, land: usize) -> Join {
+    /// How long the tune may ring on over the bar line in a jump to a bar.
+    fn room(&self, land: usize) -> i32 {
         let start = self.bars[land].start;
-        let line = end(&self.bars[leave - 1]);
-        // Without what leads on to other bars.
-        let until = self.upbeat(line);
-        let held = self.rings(until) - line;
-        let upbeat = self.upbeat(start);
-        // It would cut the last note before the jump.
-        let from = if held <= upbeat - start { upbeat } else { start };
-        let next = self.line.iter().find(|n| n.start >= from);
-        let room = next.map_or(i32::MAX, |n| (n.start - start).max(0));
-        Join {
-            tune: (until, from),
-            room,
-            is_whole: held <= room,
-        }
+        let next = self.line.iter().find(|n| n.start >= start);
+        next.map_or(i32::MAX, |n| n.start - start)
     }
 
     /// Where to begin before the verse, which is not where the recording does if it takes its time.
@@ -329,7 +305,10 @@ pub fn shorten(full: &crate::session::Song, heard: &Heard<'_>) -> Option<Short> 
                 None => parts.push(i..i + 1),
             }
         }
-        let is_whole = parts.windows(2).all(|w| song.join(w[0].end, w[1].start).is_whole);
+        let is_whole = parts.windows(2).all(|w| {
+            let line = end(&bars[w[0].end - 1]);
+            song.rings(line) - line <= song.room(w[1].start)
+        });
         is_whole.then_some(parts)
     };
     let length = |parts: &[std::ops::Range<usize>]| -> f64 { parts.iter().map(|p| song.seconds(p.start, p.end)).sum() };
@@ -338,20 +317,15 @@ pub fn shorten(full: &crate::session::Song, heard: &Heard<'_>) -> Option<Short> 
         let between = chorus..land;
         let mut left_out = vec![between];
         let mut parts = without(&left_out, stop)?;
-        for part in [land..stop, verse..chorus] {
-            let mut bars_left = part.len();
-            for repeat in song.repeats(part) {
-                // Two that overlap would together leave out more than what comes again.
-                if left_out.iter().any(|r| r.start < repeat.end && repeat.start < r.end) {
-                    continue;
-                }
-                left_out.push(repeat.clone());
-                let shorter = without(&left_out, stop)
-                    .filter(|parts| bars_left >= FEWEST + repeat.len() && length(parts) >= *LENGTH.start());
-                if let Some(shorter) = shorter {
-                    bars_left -= repeat.len();
-                    parts = shorter;
-                } else {
+        for repeat in song.repeats(verse..chorus) {
+            // Two that overlap would together leave out more than what comes again.
+            if left_out.iter().any(|r| r.start < repeat.end && repeat.start < r.end) {
+                continue;
+            }
+            left_out.push(repeat);
+            match without(&left_out, stop).filter(|parts| length(parts) >= *LENGTH.start()) {
+                Some(shorter) => parts = shorter,
+                None => {
                     left_out.pop();
                 }
             }
@@ -398,10 +372,7 @@ pub fn shorten(full: &crate::session::Song, heard: &Heard<'_>) -> Option<Short> 
             }
         }
         if let Some(previous) = passages.last_mut() {
-            let left = bars.partition_point(|b| b.start < previous.end);
-            let join = song.join(left, part.start);
-            (previous.tune.1, tune.0) = join.tune;
-            previous.held += join.room.min(until - start);
+            previous.held += song.room(part.start).min(until - start);
         }
         let shift = at - start;
         for beat in start / TICKS - lead_in..until / TICKS {

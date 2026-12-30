@@ -118,11 +118,14 @@ impl<'a> Short<'a> {
         found
     }
 
-    /// Jumps between two notes that follow each other within a beat, unless the tune goes on in the same way.
+    /// Jumps between two notes that follow each other within a beat, unless the tune goes on as it does from one of them.
     fn cut_phrases(&self) -> Vec<crate::score::Fault> {
         let (full, short) = (tune(self.full), tune(&self.song));
         let mut found = vec![];
-        for (i, p) in self.passages.iter().enumerate() {
+        let is_there =
+            |n: &scoregen_core::note::Note, shift: i32| short.iter().any(|s| (s.start - n.start - shift).abs() <= 3);
+        let mut goes_on = true;
+        for p in &self.passages {
             let inside: Vec<_> = full
                 .iter()
                 .filter(|n| (p.tune.0..p.tune.1).contains(&n.start))
@@ -132,15 +135,16 @@ impl<'a> Short<'a> {
             };
             let before = full.iter().rfind(|n| n.start < first.start);
             let after = full.iter().find(|n| n.start > last.start);
-            for (edge, next, is_known) in [(first, before, i == 0), (last, after, false)] {
-                let Some(next) = next.filter(|n| (n.start - edge.start).abs() < TICKS && !is_known) else {
-                    continue;
-                };
-                let is_there = short.iter().any(|n| (n.start - next.start - p.shift).abs() <= 3);
-                if !is_there {
-                    found.push(self.fault("cut inside a phrase", edge.start + p.shift, 1.0, String::new()));
-                }
+            let is_cut = |edge: &scoregen_core::note::Note, next: Option<&scoregen_core::note::Note>| {
+                next.is_some_and(|n| (n.start - edge.start).abs() < TICKS && !is_there(n, p.shift))
+            };
+            if !goes_on && is_cut(first, before) {
+                found.push(self.fault("cut inside a phrase", first.start + p.shift, 1.0, String::new()));
             }
+            if is_cut(last, after) {
+                found.push(self.fault("cut inside a phrase", last.start + p.shift, 1.0, String::new()));
+            }
+            goes_on = after.is_some_and(|n| is_there(n, p.shift));
         }
         found
     }
@@ -186,12 +190,14 @@ impl<'a> Short<'a> {
             .notes
             .iter()
             .any(|n| n.start + n.duration > self.song.bars[self.song.bars.len() - 1].start);
+        // The recording may end as loud as it likes.
+        let is_own = self.passages.last()?.end >= end(self.full.bars.last()?);
         let what = if !rings {
             "does not come to rest at the end"
         } else if bass.is_some_and(|b| own != Some(b) && !home.contains(&b)) {
             "ends away from home"
-        } else if before
-            .is_some_and(|b| loudest(&mut last.iter()).is_some_and(|l| f64::from(l) > LOUDER * f64::from(b)))
+        } else if !is_own
+            && before.is_some_and(|b| loudest(&mut last.iter()).is_some_and(|l| f64::from(l) > LOUDER * f64::from(b)))
         {
             "ends louder than before"
         } else {

@@ -541,23 +541,23 @@ fn a_last_chord_that_is_broken_slowly_is_struck_once() {
 }
 
 #[test]
-fn a_chorus_that_is_sung_twice_is_played_once() {
-    let [a, b, c] = VERSE;
+fn a_verse_that_is_sung_again_is_played_once_and_a_last_chorus_whole() {
+    let [a, _, c] = VERSE;
     let [d, e, f] = CHORUS;
     let [i, o] = BAND;
     let (lead, song) = converted(song_of(&[
         ("intro", &[i]),
-        ("verse", &[a, b]),
+        ("verse", &[a, c, a, c, a, c, a, c]),
         ("chorus", &[d, f]),
         ("bridge", &[e, a]),
-        ("chorus", &[d, f, d, f, d, f, d, f]),
+        ("chorus", &[d, f, d, f]),
         ("outro", &[i, o, e, c]),
     ]));
-    assert_eq!(kept_bars(&lead, &song), [(1, 12), (53, 76)]);
+    assert_eq!(kept_bars(&lead, &song), [(1, 4), (29, 36), (53, 84)]);
 }
 
 #[test]
-fn an_upbeat_goes_with_its_phrase_where_a_repeat_is_left_out() {
+fn an_upbeat_stays_with_what_goes_before_a_repeat_that_is_left_out() {
     let upbeats = |bar: f64| {
         let mut lead = repeating_song();
         let at = |beat: f64| (4.0 * bar + beat) * BEAT;
@@ -572,9 +572,65 @@ fn an_upbeat_goes_with_its_phrase_where_a_repeat_is_left_out() {
         line.filter(|n| [62, 63].contains(&n.pitch) && (3 * 96..4 * 96).contains(&n.start))
             .count()
     };
-    // Before the second verse, which stays, and before the first one, which does not.
-    assert_eq!(upbeats(23.0), 2);
-    assert_eq!(upbeats(15.0), 0);
+    // Before the first verse and before the second one, which begins as the first one does.
+    assert_eq!(upbeats(15.0), 2);
+    assert_eq!(upbeats(23.0), 0);
+}
+
+#[test]
+fn the_tune_runs_on_from_the_verse_into_the_last_chorus() {
+    let [a, b, c] = VERSE;
+    let [d, e, f] = CHORUS;
+    let [i, o] = BAND;
+    let plain = song_of(&[
+        ("intro", &[i]),
+        ("verse", &[a]),
+        ("verse", &[b]),
+        ("pre-chorus", &[c]),
+        ("chorus", &[d, e]),
+        ("bridge", &[f, a]),
+        ("chorus", &[d, e, d, f]),
+        ("outro", &[i, o]),
+    ]);
+    // The choruses begin after 16 and 32 bars, with eighths or quarters over the bar before.
+    let running = |bars: &[(usize, f64, i32)]| {
+        let mut lead = plain.clone();
+        for &(bar, step, pitch) in bars {
+            let line = (4 * bar) as f64 * BEAT;
+            lead.vocal
+                .retain(|n| !(line - 4.0 * BEAT - 0.01..line - 0.01).contains(&n.0));
+            for k in 0..(4.0 / step) as i32 {
+                let at = line - 4.0 * BEAT + f64::from(k) * step * BEAT;
+                lead.vocal.push((at, at + step * BEAT - 0.02, pitch + k % 3));
+            }
+        }
+        lead.vocal.sort_by(|a, b| a.0.total_cmp(&b.0));
+        lead
+    };
+    for bars in [
+        vec![],
+        vec![(16, 0.5, 64)],
+        vec![(32, 0.5, 64)],
+        vec![(16, 0.5, 64), (32, 0.5, 69)],
+        vec![(16, 1.0, 64), (32, 0.5, 69)],
+    ] {
+        let (lead, song) = converted(running(&bars));
+        assert_eq!(kept_bars(&lead, &song), [(1, 16), (33, 56)], "{bars:?}");
+        let short = short::Short::new(&lead, &song).expect("a short version");
+        let found = short.faults();
+        assert!(
+            found.iter().all(|f| f.what == "the same phrase again"),
+            "{bars:?}: {found:?}"
+        );
+        let line = |song: &Song| -> Vec<_> {
+            let bar = song
+                .notes
+                .iter()
+                .filter(|n| n.velocity == 96 && (15 * 96..16 * 96).contains(&n.start));
+            bar.map(|n| (n.start, n.pitch)).collect()
+        };
+        assert_eq!(line(&short.song), line(&song), "{bars:?}");
+    }
 }
 
 /// The last sung note before a bar, counted from 0, is held for so many beats after the bar line.
@@ -596,14 +652,16 @@ fn a_sung_note_that_is_held_over_a_jump_is_kept() {
     let [i, o] = BAND;
     let mut repeated = song_of(&[
         ("intro", &[i]),
-        ("verse", &[a, b]),
+        ("verse", &[f, e, a, b, a, b]),
         ("chorus", &[d, e]),
         ("bridge", &[f, a]),
-        ("chorus", &[d, e, d, e, d, e, d, e]),
+        ("chorus", &[d, e, d, e]),
         ("outro", &[i, o]),
     ]);
-    // Without this, the last repeat of the chorus would follow the verse.
-    held_over(&mut repeated, 12, 2.0);
+    let (lead, song) = converted(repeated.clone());
+    assert_eq!(kept_bars(&lead, &song), [(1, 8), (17, 28), (45, 68)]);
+    // Where that jump would begin.
+    held_over(&mut repeated, 8, 2.0);
     // The last chorus begins before this note ends.
     let mut verse = repeating_song();
     held_over(&mut verse, 32, 10.0);
@@ -1361,12 +1419,12 @@ mod the_judge {
             let found = whats(short);
             assert!(found.iter().any(|f| f == what), "{what}: {found:?}");
         };
-        // The tune begins with the second note of an upbeat.
+        // The verse ends within its last phrase, and the chorus begins with the second note of an upbeat.
         let mut late = short();
-        let passage = &mut late.passages[2];
-        passage.tune.0 = 64 * 96 - 12;
-        let from = passage.tune.0 + passage.shift;
-        late.song.notes.retain(|n| n.start >= from);
+        late.passages[1].tune.1 = 32 * 96 - 12;
+        late.passages[2].tune.0 = 64 * 96 - 12;
+        let (until, from) = (12 * 96 - 12, 64 * 96 + late.passages[2].shift);
+        late.song.notes.retain(|n| !(until..from + 48).contains(&n.start));
         finds(&late, "cut inside a phrase");
         let mut cut = short();
         cut.song.tune.as_mut().expect("a singer").notes[3].duration /= 2;
@@ -1388,6 +1446,7 @@ mod the_judge {
             n.pitch = 54;
         }
         finds(&tied, "ends away from home");
+        // Not where the recording ends like that.
         let mut loud = short();
         let end = loud
             .song
@@ -1395,6 +1454,8 @@ mod the_judge {
             .iter_mut()
             .filter(|n| n.start >= last && n.velocity != 96);
         end.for_each(|n| n.velocity += 30);
+        assert!(whats(&loud).iter().all(|w| w != "ends louder than before"));
+        loud.passages.last_mut().expect("a chorus").end -= 96;
         finds(&loud, "ends louder than before");
         let mut again = short();
         let before = again.repeated();
