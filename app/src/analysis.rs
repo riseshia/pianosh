@@ -161,7 +161,12 @@ impl Listener {
         request: &Request,
         report: impl Fn(scoregen_core::message::Message),
     ) -> Result<Analysis, Halt> {
-        let sound = || scoregen_listen::audio::read(request.audio);
+        let sound = || {
+            request.task.check()?;
+            let sound = scoregen_listen::audio::read(request.audio)?;
+            request.task.check()?;
+            Ok::<_, scoregen_core::message::Message>(sound)
+        };
         let kind = match request.kind {
             Some(kind) => kind,
             None => {

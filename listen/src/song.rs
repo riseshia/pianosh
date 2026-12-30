@@ -425,7 +425,10 @@ fn encode(
     plan: &[Window],
     on_card: bool,
 ) -> Result<Vec<ort::value::DynValue>, scoregen_core::message::Message> {
-    let mel = |w: &Window| crate::model::tensor(&[1, FRAMES, BANDS], spectrogram(&sound.channels[0], w.start));
+    let mel = |w: &Window| {
+        models.task().check()?;
+        crate::model::tensor(&[1, FRAMES, BANDS], spectrogram(&sound.channels[0], w.start))
+    };
     let mut states = plan
         .iter()
         .map(|w| Ok(vec![mel(w)?]))

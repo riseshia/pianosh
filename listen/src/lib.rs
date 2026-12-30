@@ -61,16 +61,19 @@ pub fn lead(
     for (channel, low) in backing.channels.iter_mut().zip(&bass.channels) {
         channel.iter_mut().zip(low).for_each(|(sample, low)| *sample += low);
     }
-    let heard = |sound: &audio::Sound| sound.mono().at_rate(onsets::RATE, &audio::FINE).channels.remove(0);
-    let volume = onsets::loudness(&heard(sound));
+    let heard = |sound: &audio::Sound| {
+        models.task().check()?;
+        Ok::<_, scoregen_core::message::Message>(sound.mono().at_rate(onsets::RATE, &audio::FINE).channels.remove(0))
+    };
+    let volume = onsets::loudness(&heard(sound)?);
     let times: Vec<_> = (0..volume.len()).map(onsets::frame_time).collect();
     let by_beat = |volume: &[f32]| scoregen_core::lead::loudness(&sheet.beats, &times, volume);
     let stops = onsets::stops(&volume, &sheet.beats);
     Ok(scoregen_core::lead::Lead {
         loudness: by_beat(&volume),
-        voice: by_beat(&onsets::loudness(&heard(&voice))),
-        backing: by_beat(&onsets::loudness(&heard(&backing))),
-        bass_onsets: onsets::onsets(&heard(&bass)),
+        voice: by_beat(&onsets::loudness(&heard(&voice)?)),
+        backing: by_beat(&onsets::loudness(&heard(&backing)?)),
+        bass_onsets: onsets::onsets(&heard(&bass)?),
         vocal: sheet.vocal,
         instrumental: sheet.instrumental,
         chords: sheet.chords,
