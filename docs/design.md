@@ -138,7 +138,7 @@ Texts are stored in `app/ui/locales/<language>.json`. Rust code returns message 
 
 ## Data storage
 
-Songs and settings are stored in the app data folder (`%APPDATA%\dev.scoregen.app` on Windows).
+Songs and settings are stored in the app data folder (`%APPDATA%\dev.pianosh.app` on Windows).
 
 | Path | Content |
 |---|---|

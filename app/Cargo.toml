@@ -1,5 +1,5 @@
 [package]
-name = "scoregen"
+name = "pianosh"
 edition.workspace = true
 license.workspace = true
 version.workspace = true

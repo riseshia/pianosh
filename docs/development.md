@@ -15,7 +15,7 @@ cargo test -p scoregen-core -p scoregen-listen
 ## Build the app
 
 ```sh
-cargo build --release -p scoregen
+cargo build --release -p pianosh
 ```
 
 To analyse audio, the app also needs the ONNX Runtime library and the converted models in a `models` folder next to the executable. They are not in this repository.

@@ -491,7 +491,7 @@ $('arrangement').ariaLabel = t('version.title')
 $('arrangement').onchange = () => openVersion(...JSON.parse($('arrangement').value)).catch(fail)
 $('menu').addEventListener('click', () => $('menu').hidePopover())
 $('copy').onclick = () => change('copy_arrangement').then(() => toast(t('version.saved', { name: current() }))).catch(fail)
-$('delete').onclick = async () => await window.__TAURI__.dialog.ask(t('version.ask-delete', { name: current() }), { title: 'scoregen', kind: 'warning' }) && change('delete_arrangement').catch(fail)
+$('delete').onclick = async () => await window.__TAURI__.dialog.ask(t('version.ask-delete', { name: current() }), { title: 'pianosh', kind: 'warning' }) && change('delete_arrangement').catch(fail)
 $('rename').onclick = () => {
   const now = state.arrangements.all[state.arrangements.open]
   $('called').value = now.name ?? ''

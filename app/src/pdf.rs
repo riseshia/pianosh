@@ -44,7 +44,7 @@ pub fn from_pages(pages: &[String], title: &str, author: &str) -> Result<Vec<u8>
     if !author.is_empty() {
         info.author(pdf_writer::TextStr(author));
     }
-    info.creator(pdf_writer::TextStr("scoregen"));
+    info.creator(pdf_writer::TextStr("pianosh"));
     drop(info);
     pdf.catalog(catalog).pages(tree);
     let count = i32::try_from(ids.len()).map_err(|e| scoregen_core::message::Message::with("error.other", e))?;

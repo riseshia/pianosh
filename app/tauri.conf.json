@@ -1,15 +1,19 @@
 {
-  "productName": "scoregen",
+  "productName": "pianosh",
   "version": "0.1.0",
-  "identifier": "dev.scoregen.app",
+  "identifier": "dev.pianosh.app",
   "build": { "frontendDist": "./ui" },
   "app": {
     "withGlobalTauri": true,
-    "windows": [{ "title": "scoregen", "width": 1360, "height": 880, "minWidth": 760, "minHeight": 560 }],
+    "windows": [{ "title": "pianosh", "width": 1360, "height": 880, "minWidth": 760, "minHeight": 560 }],
     "security": {
       "csp": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; media-src blob:; connect-src 'self' data: ipc: http://ipc.localhost",
       "dangerousDisableAssetCspModification": ["style-src"]
     }
   },
-  "bundle": { "active": true, "targets": "all", "icon": ["icons/icon.png", "icons/icon.ico"] }
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "icon": ["icons/icon.png", "icons/icon.ico"]
+  }
 }

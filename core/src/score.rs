@@ -462,7 +462,7 @@ impl Score<'_> {
         let mut out = format!(
             "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<!DOCTYPE score-partwise PUBLIC \"-//Recordare//DTD MusicXML 4.0 \
              Partwise//EN\" \"http://www.musicxml.org/dtds/partwise.dtd\">\n<score-partwise version=\"4.0\"><work><work-title>{}\
-             </work-title></work><identification>{composer}<encoding><software>scoregen</software></encoding></identification><part-list><score-part id=\"P1\"><part-name/></score-part></part-list>\
+             </work-title></work><identification>{composer}<encoding><software>pianosh</software></encoding></identification><part-list><score-part id=\"P1\"><part-name/></score-part></part-list>\
              <part id=\"P1\">\n",
             escape(&self.credits.title)
         );

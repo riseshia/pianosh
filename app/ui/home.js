@@ -4,7 +4,7 @@ const { invoke } = window.__TAURI__.core
 const $ = id => document.getElementById(id)
 const element = (tag, props = {}, ...children) => { const e = Object.assign(document.createElement(tag), props); e.append(...children); return e }
 const complain = e => { $('error').textContent = e ? told(e) : ''; $('error').hidden = !e }
-const ask = text => window.__TAURI__.dialog.ask(text, { title: 'scoregen', kind: 'warning' })
+const ask = text => window.__TAURI__.dialog.ask(text, { title: 'pianosh', kind: 'warning' })
 
 // Asked once for what the user has just done. Whoever declines finds a button beside the song.
 const mayAsk = () => localStorage.setItem('ask', 'yes')

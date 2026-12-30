@@ -18,7 +18,7 @@ async function show() {
 $('folder').onclick = () => { complain(); invoke('open_model_folder').catch(complain) }
 $('delete').onclick = async () => {
   complain(); say('done', '')
-  if (!await window.__TAURI__.dialog.ask(`${t('model.ask-delete')}\n${t('model.delete-about')}`, { title: 'scoregen', kind: 'warning' })) return
+  if (!await window.__TAURI__.dialog.ask(`${t('model.ask-delete')}\n${t('model.delete-about')}`, { title: 'pianosh', kind: 'warning' })) return
   await invoke('delete_model').then(() => say('done', t('model.deleted'))).catch(complain)
   await show()
 }
