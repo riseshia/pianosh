@@ -442,6 +442,27 @@ fn the_short_version_has_a_verse_and_a_chorus_once_and_the_last_phrase() {
 }
 
 #[test]
+fn the_last_chord_is_not_louder_than_what_it_closes() {
+    let mut lead = song();
+    let last = lead.beats[lead.beats.len() - 1];
+    // The singer stops two bars before the band does.
+    lead.vocal.retain(|n| n.0 < last - 8.0 * BEAT);
+    lead.backing.clone_from(&lead.voice);
+    let (_, song) = converted(lead);
+    let loudest = |from: usize, to: usize| {
+        let (from, to) = (song.bars[from].start, song.bars[to - 1].start + 96);
+        let notes = song.notes.iter().filter(|n| (from..to).contains(&n.start));
+        notes
+            .filter(|n| n.velocity != 96)
+            .map(|n| n.velocity)
+            .max()
+            .expect("an accompaniment")
+    };
+    let bars = song.bars.len();
+    assert!(loudest(bars - 1, bars) <= loudest(bars - 6, bars - 3));
+}
+
+#[test]
 fn a_chorus_that_is_sung_twice_is_played_once() {
     let [a, b, _] = VERSE;
     let [d, e, f] = CHORUS;

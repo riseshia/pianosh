@@ -613,6 +613,7 @@ fn balance<T: crate::lead::Loudness>(
         decibels(&levels[at(from)..at(to)])
     };
     let is_sung = !lead.vocal.is_empty();
+    let last_note = line.last().map_or(i32::MAX, |n| n.start);
     for (i, bar) in bars.iter().enumerate() {
         let end = bar.start + bar.beats * TICKS;
         // The singer is as present in a bar of rest between two lines as in the lines.
@@ -636,9 +637,11 @@ fn balance<T: crate::lead::Loudness>(
                 continue;
             }
             let beat = n.start / TICKS * TICKS;
-            let has_tune = line
-                .iter()
-                .any(|m| m.start < beat + TICKS && m.start + m.duration > beat);
+            // The last chord is the end of the tune and not louder than what it closes.
+            let has_tune = end > last_note
+                || line
+                    .iter()
+                    .any(|m| m.start < beat + TICKS && m.start + m.duration > beat);
             let quieter = if filled.contains(&n.start) {
                 above(beat, beat + TICKS).clamp(0.0, MOST)
             } else {
