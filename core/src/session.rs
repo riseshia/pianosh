@@ -273,18 +273,6 @@ fn rounded(value: f64) -> f64 {
     (format!("{value:.1}")).parse().unwrap_or(value)
 }
 
-/// One worker for each, because every section takes a noticeable part of a second.
-fn at_once<T: Send>(count: usize, work: impl Fn(usize) -> T + Sync) -> Vec<T> {
-    let work = &work;
-    std::thread::scope(|scope| {
-        let workers: Vec<_> = (0..count).map(|i| scope.spawn(move || work(i))).collect();
-        workers
-            .into_iter()
-            .map(|w| w.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)))
-            .collect()
-    })
-}
-
 /// The top of what a hand plays above the middle.
 fn high_line(hand: &[crate::note::Note]) -> Vec<crate::note::Note> {
     let groups = crate::note::group_by_start(hand).into_iter();
@@ -379,7 +367,21 @@ impl Session {
     /// # Panics
     ///
     /// The song needs bars, and its sections have to cover them.
-    pub fn new(mut song: crate::session::Song, saved: Option<crate::session::Saved>, size: crate::hand::Size) -> Self {
+    pub fn new(song: crate::session::Song, saved: Option<crate::session::Saved>, size: crate::hand::Size) -> Self {
+        let mut session = Self::with_stages(song, size);
+        if let Some(saved) = saved {
+            session.restore(saved);
+        }
+        session.offer_first();
+        session
+    }
+
+    /// Without proposals, which take longer than all the rest.
+    ///
+    /// # Panics
+    ///
+    /// Like `new`.
+    pub fn with_stages(mut song: crate::session::Song, size: crate::hand::Size) -> Self {
         assert!(!song.bars.is_empty(), "a song needs bars");
         let count = song.bars.len();
         if song.sections.is_empty() {
@@ -425,7 +427,7 @@ impl Session {
             &thinner(0, crate::voicing::Thinner::Doubled),
             crate::ease::a_little_below(effort(&full)),
         );
-        let stages = crate::session::at_once(STAGES, |stage| match stage {
+        let stages = crate::threads::at_once(STAGES, |stage| match stage {
             crate::restyle::EASED => little.clone(),
             crate::restyle::EASY => {
                 let enough = effort(&little) - crate::ease::STEP;
@@ -470,7 +472,7 @@ impl Session {
                 sung: sung.clone(),
             })
             .collect();
-        let pools = crate::session::at_once(passages.len(), |s| {
+        let pools = crate::threads::at_once(passages.len(), |s| {
             crate::propose::Pool::new(&passages[s], song.seconds_per_beat)
         });
         let sections = song.sections.len();
@@ -494,17 +496,13 @@ impl Session {
             size,
             song,
         };
-        session.stage_difficulties = crate::session::at_once(sections, |s| {
+        session.stage_difficulties = crate::threads::at_once(sections, |s| {
             session
                 .stages
                 .iter()
                 .map(|stage| session.section_difficulty(stage, s))
                 .collect()
         });
-        if let Some(saved) = saved {
-            session.restore(saved);
-        }
-        session.offer_first();
         session
     }
 
@@ -681,7 +679,7 @@ impl Session {
         crate::session::Arrangements {
             open: self.open,
             original_difficulty: crate::session::rounded(self.difficulty(&self.stages[0])),
-            stage_difficulties: crate::session::at_once(STAGES, |stage| {
+            stage_difficulties: crate::threads::at_once(STAGES, |stage| {
                 crate::session::rounded(self.difficulty(&self.stages[stage]))
             }),
             undoable: !self.history.is_empty(),
@@ -709,7 +707,7 @@ impl Session {
         let empty = |session: &Self, s: usize| session.proposals[s].is_empty();
         // Ranking is the slow part and does not depend on what other sections are offered.
         let waiting: Vec<usize> = (0..self.levels.len()).filter(|s| empty(self, *s)).collect();
-        crate::session::at_once(waiting.len(), |i| self.pools[waiting[i]].candidates().len());
+        crate::threads::at_once(waiting.len(), |i| self.pools[waiting[i]].candidates().len());
         for section in waiting {
             if empty(self, section) {
                 // A section with nothing to offer still has its stages.

@@ -307,11 +307,8 @@ pub fn all(arguments: &[String]) -> Result<u8, String> {
         println!("Nothing was judged. Hear these songs again, or add --old to judge only what follows the hearing.");
         return Ok(2);
     }
-    let results = std::thread::scope(|scope| {
-        let work: Vec<_> = songs.iter().map(|s| scope.spawn(move || judged(folder, s))).collect();
-        let done = work.into_iter().map(|w| w.join().expect("judging does not panic"));
-        done.collect::<Result<Vec<_>, _>>()
-    })?;
+    let results = scoregen_core::threads::at_once(songs.len(), |i| judged(folder, &songs[i]));
+    let results = results.into_iter().collect::<Result<Vec<_>, _>>()?;
     let now: Vec<Line> = results.into_iter().flatten().collect();
     let store = folder.join(BASELINE);
     let before: Vec<Line> = match std::fs::read_to_string(&store) {

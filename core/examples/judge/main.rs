@@ -1,16 +1,19 @@
 //! Finds the places in a score that a listener or player would complain about.
 //!
-//!     judge <song.lead.json> [person.piano.json] [song.voice.json]
-//!     judge --all <folder> [--old] [--accept <why>]
+//!     judge [-j <cores>] <song.lead.json> [person.piano.json] [song.voice.json]
+//!     judge [-j <cores>] --all <folder> [--old] [--accept <why>]
 //!
 //! The first form lists the faults of one song. The second judges every `*.lead.json` in a folder and prints only what
 //! is worse or better than in its baseline. It ends with 1 if something is worse, and with 2 if an analysis was not made
 //! by the `listen` that is here now, unless `--old` allows that. `--accept` makes the present state the baseline.
 //!
+//! It works on half of the cores unless `-j` says how many. How hands hold the grips is kept in `target/grips.json`.
+//!
 //! `lead` and `piano` files are written by the example `hear` of `scoregen-listen`, for a song and for an arrangement of
 //! it that a person plays. A `voice` file has the pitch of the singer alone, see `heard::Voice`.
 
 mod arranged;
+mod grips;
 mod heard;
 mod judged;
 mod person;
@@ -56,13 +59,34 @@ fn one(files: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-fn main() -> std::process::ExitCode {
-    let arguments: Vec<_> = std::env::args().skip(1).collect();
-    let done = match arguments.iter().position(|a| a == "--all") {
+/// Takes `-j` with its number out of the arguments.
+fn cores(arguments: &mut Vec<String>) -> Result<(), String> {
+    let Some(at) = arguments.iter().position(|a| a == "-j") else {
+        return Ok(());
+    };
+    let count = arguments.get(at + 1).and_then(|n| n.parse().ok());
+    scoregen_core::threads::use_cores(count.filter(|n| *n > 0).ok_or("-j needs a number of cores")?);
+    arguments.drain(at..at + 2);
+    Ok(())
+}
+
+fn judged(mut arguments: Vec<String>) -> Result<u8, String> {
+    cores(&mut arguments)?;
+    let grips = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../target/grips.json");
+    grips::recall(&grips);
+    let before = scoregen_core::pose::known().len();
+    let code = match arguments.iter().position(|a| a == "--all") {
         Some(at) => songs::all(&arguments[at + 1..]),
         None => one(&arguments).map(|()| 0),
-    };
-    match done {
+    }?;
+    if scoregen_core::pose::known().len() > before {
+        grips::keep(&grips).map_err(|e| format!("{}: {e}", grips.display()))?;
+    }
+    Ok(code)
+}
+
+fn main() -> std::process::ExitCode {
+    match judged(std::env::args().skip(1).collect()) {
         Ok(code) => code.into(),
         Err(error) => {
             eprintln!("{error}");

@@ -2,7 +2,7 @@
 
 type Hands = scoregen_core::arrange::HandPair;
 
-const SIZE: scoregen_core::hand::Size = scoregen_core::hand::Size { span: 20.0 };
+pub const SIZE: scoregen_core::hand::Size = scoregen_core::hand::Size { span: 20.0 };
 /// What a player is offered, with the names in the app.
 pub const VERSIONS: [(&str, usize); 8] = [
     ("original", 0),

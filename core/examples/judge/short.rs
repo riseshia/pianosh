@@ -103,7 +103,7 @@ impl<'a> Short<'a> {
         let edges = self.passages.iter().flat_map(|p| [p.start + p.shift, p.end + p.shift]);
         let edges: Vec<_> = edges.collect();
         let is_joined = |bar: &scoregen_core::note::Bar| edges.iter().any(|e| (bar.start..=end(bar)).contains(e));
-        let session = crate::arranged::session(&self.song);
+        let session = scoregen_core::session::Session::with_stages(self.song.clone(), crate::arranged::SIZE);
         for (name, stage) in crate::arranged::VERSIONS {
             let hands = crate::arranged::version(&session, stage);
             let score = crate::score::Score::new(name, self.lead, &self.song, &hands);

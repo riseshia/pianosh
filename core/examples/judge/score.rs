@@ -49,7 +49,8 @@ pub struct Score<'a> {
     pub lead: &'a Lead,
     pub bars: &'a [scoregen_core::note::Bar],
     pub notes: Notes,
-    tune: std::collections::BTreeSet<(i32, i32)>,
+    accompaniment: Notes,
+    tune: std::collections::HashSet<(i32, i32)>,
 }
 
 impl<'a> Score<'a> {
@@ -60,13 +61,16 @@ impl<'a> Score<'a> {
         hands: &scoregen_core::arrange::HandPair,
     ) -> Self {
         let sung = song.tune.iter().flat_map(|t| &t.notes);
-        Score {
+        let mut score = Score {
             name,
             lead,
             bars: &song.bars,
             notes: [&hands.0[..], &hands.1].concat(),
+            accompaniment: vec![],
             tune: sung.map(|n| (n.start, n.pitch)).collect(),
-        }
+        };
+        score.accompaniment = score.notes.iter().filter(|n| !score.is_tune(n)).copied().collect();
+        score
     }
 
     pub fn is_tune(&self, n: &scoregen_core::note::Note) -> bool {
@@ -91,7 +95,7 @@ impl<'a> Score<'a> {
     }
 
     pub fn accompaniment(&self) -> impl Iterator<Item = &scoregen_core::note::Note> {
-        self.notes.iter().filter(|n| !self.is_tune(n))
+        self.accompaniment.iter()
     }
 
     /// Figures that the band plays while nobody sings, of which less than half is played.
@@ -218,6 +222,10 @@ impl<'a> Score<'a> {
         let level = |v: i32| 40.0 * (f64::from(v) / 100.0).log10();
         let sum = |levels: &[f64]| 10.0 * levels.iter().map(|l| 10_f64.powf(l / 10.0)).sum::<f64>().log10();
         let mean = |v: &[f32]| v.iter().map(|x| f64::from(*x)).sum::<f64>() / v.len().max(1) as f64;
+        let mut beside = std::collections::HashMap::<i32, Vec<f64>>::new();
+        for n in self.accompaniment() {
+            beside.entry(n.start).or_default().push(level(n.velocity));
+        }
         let mut found = vec![];
         for bar in self.bars {
             let own = |n: &&scoregen_core::note::Note| (bar.start..bar.start + bar.beats * 24).contains(&n.start);
@@ -227,13 +235,8 @@ impl<'a> Score<'a> {
             };
             let mut above = vec![];
             for t in self.notes.iter().filter(own).filter(|n| self.is_tune(n)) {
-                let beside: Vec<_> = self
-                    .accompaniment()
-                    .filter(|n| n.start == t.start)
-                    .map(|n| level(n.velocity))
-                    .collect();
-                if !beside.is_empty() {
-                    above.push(level(t.velocity) - sum(&beside));
+                if let Some(beside) = beside.get(&t.start) {
+                    above.push(level(t.velocity) - sum(beside));
                 }
             }
             if above.is_empty() {

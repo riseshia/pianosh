@@ -25,14 +25,10 @@ pub enum Hand {
 
 /// Notes struck together, lowest first, in the order they are played.
 pub fn group_by_start(notes: &[crate::note::Note]) -> Vec<(i32, Vec<crate::note::Note>)> {
-    let mut groups = std::collections::BTreeMap::<i32, Vec<crate::note::Note>>::new();
-    for note in notes {
-        groups.entry(note.start).or_default().push(*note);
-    }
-    for group in groups.values_mut() {
-        group.sort_by_key(|n| n.pitch);
-    }
-    groups.into_iter().collect()
+    let mut sorted = notes.to_vec();
+    sorted.sort_by_key(|n| (n.start, n.pitch));
+    let groups = sorted.chunk_by(|a, b| a.start == b.start);
+    groups.map(|group| (group[0].start, group.to_vec())).collect()
 }
 
 /// Plays nothing in these silences.

@@ -85,51 +85,85 @@ pub struct Pose {
     pub joints: f64,
 }
 
-fn joints(v: &Variables, scale: f64) -> [[Point; 4]; 5] {
-    let (sin, cos) = (
-        [v[3].sin(), v[4].sin(), v[5].sin()],
-        [v[3].cos(), v[4].cos(), v[5].cos()],
-    );
-    let turned = |p: Point| {
+/// The joints of a finger from the knuckle to the tip.
+type Finger = [Point; 4];
+
+/// As if the wrist lay flat at the origin.
+fn bent(v: &Variables, scale: f64, finger: usize) -> Finger {
+    // To the side and down, of each bone.
+    let directions = if finger == 0 {
+        let [spread, down, first, second] = [v[6], v[7], v[8], v[9]];
         [
-            (cos[0] * cos[2] - sin[0] * sin[1] * sin[2]) * p[0] - sin[0] * cos[1] * p[1]
-                + (cos[0] * sin[2] + sin[0] * sin[1] * cos[2]) * p[2]
-                + v[0],
-            (sin[0] * cos[2] + cos[0] * sin[1] * sin[2]) * p[0]
-                + cos[0] * cos[1] * p[1]
-                + (sin[0] * sin[2] - cos[0] * sin[1] * cos[2]) * p[2]
-                + v[1],
-            -cos[1] * sin[2] * p[0] + sin[1] * p[1] + cos[1] * cos[2] * p[2] + v[2],
+            (-spread, down),
+            (first - spread, down + TILT * first),
+            (first + second - spread, down + TILT * (first + second)),
+        ]
+    } else {
+        let [side, first, second] = [v[7 + 3 * finger], v[8 + 3 * finger], v[9 + 3 * finger]];
+        [
+            (side, first),
+            (side, first + second),
+            (side, first + (1.0 + LAST_JOINT[finger]) * second),
         ]
     };
-    std::array::from_fn(|finger| {
-        // To the side and down, of each bone.
-        let directions = if finger == 0 {
-            let [spread, down, first, second] = [v[6], v[7], v[8], v[9]];
-            [
-                (-spread, down),
-                (first - spread, down + TILT * first),
-                (first + second - spread, down + TILT * (first + second)),
-            ]
-        } else {
-            let [side, first, second] = [v[7 + 3 * finger], v[8 + 3 * finger], v[9 + 3 * finger]];
-            [
-                (side, first),
-                (side, first + second),
-                (side, first + (1.0 + LAST_JOINT[finger]) * second),
-            ]
-        };
-        let mut at = KNUCKLES[finger].map(|x| x * scale);
-        let mut result = [turned(at); 4];
-        for (i, (side, down)) in directions.into_iter().enumerate() {
-            let length = BONES[finger][i] * scale;
-            at[0] += length * side.sin() * down.cos();
-            at[1] += length * side.cos() * down.cos();
-            at[2] -= length * down.sin();
-            result[i + 1] = turned(at);
+    let mut at = KNUCKLES[finger].map(|x| x * scale);
+    let mut result = [at; 4];
+    for (i, (side, down)) in directions.into_iter().enumerate() {
+        let length = BONES[finger][i] * scale;
+        let (sin, cos) = down.sin_cos();
+        at[0] += length * side.sin() * cos;
+        at[1] += length * side.cos() * cos;
+        at[2] -= length * sin;
+        result[i + 1] = at;
+    }
+    result
+}
+
+/// Where the wrist is and how it is turned.
+struct Wrist {
+    at: Point,
+    sin: Point,
+    cos: Point,
+}
+
+impl Wrist {
+    fn new(v: &Variables) -> Self {
+        Wrist {
+            at: [v[0], v[1], v[2]],
+            sin: [v[3].sin(), v[4].sin(), v[5].sin()],
+            cos: [v[3].cos(), v[4].cos(), v[5].cos()],
         }
-        result
-    })
+    }
+
+    fn carries(&self, finger: &Finger) -> Finger {
+        let Wrist { at, sin, cos } = self;
+        finger.map(|p| {
+            [
+                (cos[0] * cos[2] - sin[0] * sin[1] * sin[2]) * p[0] - sin[0] * cos[1] * p[1]
+                    + (cos[0] * sin[2] + sin[0] * sin[1] * cos[2]) * p[2]
+                    + at[0],
+                (sin[0] * cos[2] + cos[0] * sin[1] * sin[2]) * p[0]
+                    + cos[0] * cos[1] * p[1]
+                    + (sin[0] * sin[2] - cos[0] * sin[1] * cos[2]) * p[2]
+                    + at[1],
+                -cos[1] * sin[2] * p[0] + sin[1] * p[1] + cos[1] * cos[2] * p[2] + at[2],
+            ]
+        })
+    }
+}
+
+fn joints(v: &Variables, scale: f64) -> [Finger; 5] {
+    let wrist = Wrist::new(v);
+    std::array::from_fn(|finger| wrist.carries(&crate::pose::bent(v, scale, finger)))
+}
+
+/// The finger that an angle belongs to. None for those of the wrist.
+fn finger_of(angle: usize) -> Option<usize> {
+    match angle {
+        0..3 => None,
+        3..7 => Some(0),
+        _ => Some((angle - 4) / 3),
+    }
 }
 
 fn limits(angle: usize) -> [f64; 3] {
@@ -163,83 +197,135 @@ struct Key {
     edge: f64,
 }
 
-/// At most: a chord of five.
-const MISSES: usize = 99;
+/// Places of what can be wrong: with each finger, between fingers besides the thumb, with each angle, with the wrist.
+const OF_FINGER: usize = 7;
+const PAIRS: usize = 5 * OF_FINGER;
+const STRAINS: usize = PAIRS + 3;
+const OF_ANGLE: usize = 3;
+const WRIST: usize = STRAINS + ANGLES * OF_ANGLE;
+const MISSES: usize = WRIST + 4;
+type Misses = [f64; MISSES];
+
+fn over(x: f64) -> f64 {
+    x.max(0.0)
+}
 
 impl Target {
     /// What is wrong with a pose. The least squares of these are searched for.
-    fn misses(&self, v: &Variables) -> [f64; MISSES] {
+    fn misses(&self, v: &Variables) -> Misses {
         let mut result = [0.0; MISSES];
-        let mut next = 0;
-        let mut add = |miss: f64| {
-            result[next] = miss;
-            next += 1;
-        };
-        let over = |x: f64| x.max(0.0);
-        let hand = crate::pose::joints(v, self.scale);
-        for (finger, key) in hand.iter().zip(self.keys) {
-            let [x, y, z] = finger[3];
-            if let Some(key) = key {
-                add(8.0 * over((x - key.side).abs() - key.margin));
-                add(0.15 * (x - key.side));
-                add(8.0 * (z - key.height));
-                add(8.0 * over(key.edge - y) + 3.0 * over(y - 13.5));
-                add(if self.any_black { 0.0 } else { 2.0 * over(y - 4.6) });
-            } else {
-                // Clear of the keys, of the black ones too where they are.
-                let clear = if y > 5.0 { 1.9 } else { 0.7 };
-                add(3.0 * over(clear - z) + 0.1 * (z - 1.6));
-            }
-            add(3.0 * over(1.6 - finger[1][2]));
-            // The last bone is too short to hold its joint as high as the others over a key that is down.
-            add(3.0 * over(key.map_or(1.6, |k| k.height + 1.2) - finger[2][2]));
+        self.miss_with_fingers(&crate::pose::joints(v, self.scale), &mut result);
+        for (angle, value) in v[3..].iter().enumerate() {
+            crate::pose::miss_with_angle(angle, *value, &mut result);
         }
-        for pair in hand[1..].windows(2) {
-            add(2.5 * over(1.2 - (pair[1][3][0] - pair[0][3][0])));
-        }
-        for (angle, &value) in v[3..].iter().enumerate() {
-            let strain = crate::pose::strain(angle, value);
-            let [low, _, high] = crate::pose::limits(angle);
-            add(0.5 * strain);
-            add(2.0 * strain.powi(4));
-            add(30.0 * over(low - value) + 30.0 * over(value - high));
-        }
-        add(0.35 * (v[0] - self.side));
-        add(0.05 * (v[1] + 10.0));
-        add(0.05 * (v[2] - 6.5));
-        add(0.5 * over(3.0 - v[2]));
+        self.miss_with_wrist(v, &mut result);
         result
+    }
+
+    fn miss_with_fingers(&self, hand: &[Finger; 5], result: &mut Misses) {
+        for (finger, joints) in hand.iter().enumerate() {
+            self.miss_with_finger(finger, joints, result);
+        }
+        for pair in 0..3 {
+            result[PAIRS + pair] = crate::pose::miss_between(&hand[pair + 1], &hand[pair + 2]);
+        }
+    }
+
+    fn miss_with_finger(&self, finger: usize, joints: &Finger, result: &mut Misses) {
+        let result = &mut result[finger * OF_FINGER..][..OF_FINGER];
+        let [x, y, z] = joints[3];
+        let key = self.keys[finger];
+        if let Some(key) = key {
+            result[0] = 8.0 * over((x - key.side).abs() - key.margin);
+            result[1] = 0.15 * (x - key.side);
+            result[2] = 8.0 * (z - key.height);
+            result[3] = 8.0 * over(key.edge - y) + 3.0 * over(y - 13.5);
+            result[4] = if self.any_black { 0.0 } else { 2.0 * over(y - 4.6) };
+        } else {
+            // Clear of the keys, of the black ones too where they are.
+            let clear = if y > 5.0 { 1.9 } else { 0.7 };
+            result[0] = 3.0 * over(clear - z) + 0.1 * (z - 1.6);
+        }
+        result[5] = 3.0 * over(1.6 - joints[1][2]);
+        // The last bone is too short to hold its joint as high as the others over a key that is down.
+        result[6] = 3.0 * over(key.map_or(1.6, |k| k.height + 1.2) - joints[2][2]);
+    }
+
+    fn miss_with_wrist(&self, v: &Variables, result: &mut Misses) {
+        result[WRIST..].copy_from_slice(&[
+            0.35 * (v[0] - self.side),
+            0.05 * (v[1] + 10.0),
+            0.05 * (v[2] - 6.5),
+            0.5 * over(3.0 - v[2]),
+        ]);
+    }
+
+    /// How the misses change with each variable. An angle of a finger changes nothing for the others, and the wrist does
+    /// not bend the fingers, which saves most of the work.
+    fn slopes(&self, v: &Variables, misses: &Misses) -> [Misses; VARIABLES] {
+        const NUDGE: f64 = 1e-5;
+        let wrist = Wrist::new(v);
+        let fingers: [Finger; 5] = std::array::from_fn(|finger| crate::pose::bent(v, self.scale, finger));
+        let hand = fingers.map(|finger| wrist.carries(&finger));
+        std::array::from_fn(|i| {
+            let mut nudged = *v;
+            nudged[i] += NUDGE;
+            let mut slope = *misses;
+            if let Some(finger) = i.checked_sub(3).and_then(crate::pose::finger_of) {
+                let mut hand = hand;
+                hand[finger] = wrist.carries(&crate::pose::bent(&nudged, self.scale, finger));
+                self.miss_with_finger(finger, &hand[finger], &mut slope);
+                for pair in finger.saturating_sub(2)..finger.min(3) {
+                    slope[PAIRS + pair] = crate::pose::miss_between(&hand[pair + 1], &hand[pair + 2]);
+                }
+            } else {
+                let wrist = Wrist::new(&nudged);
+                self.miss_with_fingers(&fingers.map(|finger| wrist.carries(&finger)), &mut slope);
+                self.miss_with_wrist(&nudged, &mut slope);
+            }
+            if let Some(angle) = i.checked_sub(3) {
+                crate::pose::miss_with_angle(angle, nudged[i], &mut slope);
+            }
+            slope.iter_mut().zip(misses).for_each(|(s, m)| *s = (*s - m) / NUDGE);
+            slope
+        })
     }
 
     /// Levenberg-Marquardt.
     fn solve(&self) -> Variables {
         const STEPS: usize = 45;
-        const NUDGE: f64 = 1e-5;
         let mut v = [0.0; VARIABLES];
         v[..3].copy_from_slice(&[self.side, if self.any_black { -7.0 } else { -10.0 }, 6.5]);
         for angle in 0..ANGLES {
             v[3 + angle] = crate::pose::limits(angle)[1];
         }
-        let squares = |misses: &[f64; MISSES]| misses.iter().map(|m| m * m).sum::<f64>();
+        let squares = |misses: &Misses| misses.iter().map(|m| m * m).sum::<f64>();
         let mut misses = self.misses(&v);
         let mut cost = squares(&misses);
         let mut damping = 1e-2;
         for _ in 0..STEPS {
-            let slopes: [[f64; MISSES]; VARIABLES] = std::array::from_fn(|i| {
-                let mut nudged = v;
-                nudged[i] += NUDGE;
-                let mut slope = self.misses(&nudged);
-                slope.iter_mut().zip(&misses).for_each(|(s, m)| *s = (*s - m) / NUDGE);
-                slope
-            });
-            let product = |a: &[f64; MISSES], b: &[f64; MISSES]| a.iter().zip(b).map(|(a, b)| a * b).sum::<f64>();
+            let slopes = self.slopes(&v, &misses);
+            // Without the places in which the slope of `i` is zero.
+            let product = |i: usize, other: &Misses| {
+                let own = |range: std::ops::Range<usize>| slopes[i][range.clone()].iter().zip(&other[range]);
+                let finger = i.checked_sub(3).and_then(crate::pose::finger_of);
+                let Some(finger) = finger else {
+                    return own(0..MISSES).map(|(a, b)| a * b).sum::<f64>();
+                };
+                let of_angle = STRAINS + (i - 3) * OF_ANGLE;
+                own(finger * OF_FINGER..(finger + 1) * OF_FINGER)
+                    .chain(own(PAIRS..STRAINS))
+                    .chain(own(of_angle..of_angle + OF_ANGLE))
+                    .map(|(a, b)| a * b)
+                    .sum()
+            };
             let mut matrix = [[0.0; VARIABLES]; VARIABLES];
-            for i in 0..VARIABLES {
-                for j in 0..=i {
-                    matrix[i][j] = product(&slopes[i], &slopes[j]);
+            for (i, row) in matrix.iter_mut().enumerate() {
+                for (j, slope) in slopes.iter().enumerate().take(i + 1) {
+                    row[j] = product(i, slope);
                 }
             }
-            let gradient: Variables = std::array::from_fn(|i| product(&slopes[i], &misses));
+            let gradient: Variables = std::array::from_fn(|i| product(i, &misses));
             // The slopes stay the same until a step is taken.
             let mut taken = None;
             while taken.is_none() && damping < 1e5 {
@@ -270,6 +356,20 @@ impl Target {
     }
 }
 
+fn miss_between(finger: &Finger, next: &Finger) -> f64 {
+    2.5 * over(1.2 - (next[3][0] - finger[3][0]))
+}
+
+fn miss_with_angle(angle: usize, value: f64, result: &mut Misses) {
+    let strain = crate::pose::strain(angle, value);
+    let [low, _, high] = crate::pose::limits(angle);
+    result[STRAINS + angle * OF_ANGLE..][..OF_ANGLE].copy_from_slice(&[
+        0.5 * strain,
+        2.0 * strain.powi(4),
+        30.0 * over(low - value) + 30.0 * over(value - high),
+    ]);
+}
+
 /// The solution of a system whose symmetric matrix is given by its lower half (Cholesky).
 fn solved(mut matrix: [[f64; VARIABLES]; VARIABLES], mut right: Variables) -> Variables {
     for i in 0..VARIABLES {
@@ -294,7 +394,7 @@ fn solved(mut matrix: [[f64; VARIABLES]; VARIABLES], mut right: Variables) -> Va
 }
 
 /// One pose for each of the `PLACES`.
-type Poses = [Pose; PLACES.len()];
+pub type Poses = [Pose; PLACES.len()];
 
 fn target(grip: &[Touch], place: f64, span: f64) -> Target {
     let mut keys = [None; 5];
@@ -322,7 +422,7 @@ fn target(grip: &[Touch], place: f64, span: f64) -> Target {
 
 /// The joints of each finger from the knuckle to the tip, and how far each angle is from rest to its limit. To look at:
 /// the search needs less.
-pub fn skeleton(grip: &[Touch], place: f64, span: f64) -> ([[Point; 4]; 5], [f64; ANGLES]) {
+pub fn skeleton(grip: &[Touch], place: f64, span: f64) -> ([Finger; 5], [f64; ANGLES]) {
     let target = crate::pose::target(grip, place, span);
     let v = target.solve();
     (
@@ -345,11 +445,7 @@ fn poses(grip: &[Touch], span: f64) -> Poses {
                 Some(side.max((z - key.height).abs() - 0.15).max(key.edge - y))
             })
             .fold(0.0, f64::max);
-        let needed = |angle: usize| match angle {
-            0..3 => true,
-            3..7 => target.keys[0].is_some(),
-            _ => target.keys[(angle - 4) / 3].is_some(),
-        };
+        let needed = |angle: usize| crate::pose::finger_of(angle).is_none_or(|f| target.keys[f].is_some());
         let strained = (0..ANGLES)
             .filter(|a| needed(*a))
             .map(|a| crate::pose::strain(a, v[3 + a]))
@@ -363,7 +459,7 @@ fn poses(grip: &[Touch], span: f64) -> Poses {
     })
 }
 
-type Grip = Vec<Touch>;
+pub type Grip = Vec<Touch>;
 /// By span in tenths of a millimetre. Songs share most of their grips.
 type Known = std::collections::HashMap<(i32, Grip), std::sync::Arc<Poses>>;
 static KNOWN: std::sync::LazyLock<std::sync::RwLock<Known>> = std::sync::LazyLock::new(std::sync::RwLock::default);
@@ -380,24 +476,26 @@ pub fn poses_of(grips: &[Grip], span: f64) -> Vec<std::sync::Arc<Poses>> {
         missing.into_iter().collect()
     };
     if !missing.is_empty() {
-        let next = std::sync::atomic::AtomicUsize::new(0);
-        let threads = std::thread::available_parallelism()
-            .map_or(1, usize::from)
-            .div_ceil(2)
-            .min(missing.len());
-        std::thread::scope(|scope| {
-            for _ in 0..threads {
-                scope.spawn(|| {
-                    while let Some(&grip) = missing.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
-                        let found = std::sync::Arc::new(crate::pose::poses(grip, span));
-                        KNOWN.write().unwrap().insert((size, grip.clone()), found);
-                    }
-                });
-            }
+        crate::threads::at_once(missing.len(), |i| {
+            let found = std::sync::Arc::new(crate::pose::poses(missing[i], span));
+            KNOWN.write().unwrap().insert((size, missing[i].clone()), found);
         });
     }
     let known = KNOWN.read().unwrap();
     grips.iter().map(|g| known[&(size, g.clone())].clone()).collect()
+}
+
+/// All that has been found, for a program that runs again and again.
+pub fn known() -> Vec<((i32, Grip), std::sync::Arc<Poses>)> {
+    let known = KNOWN.read().unwrap();
+    known
+        .iter()
+        .map(|(grip, poses)| (grip.clone(), poses.clone()))
+        .collect()
+}
+
+pub fn remember(known: impl Iterator<Item = ((i32, Grip), std::sync::Arc<Poses>)>) {
+    KNOWN.write().unwrap().extend(known);
 }
 
 #[cfg(test)]

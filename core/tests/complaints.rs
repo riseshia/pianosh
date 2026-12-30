@@ -5,6 +5,8 @@
 
 #[path = "../examples/judge/arranged.rs"]
 mod arranged;
+#[path = "../examples/judge/grips.rs"]
+mod grips;
 #[path = "../examples/judge/heard.rs"]
 mod heard;
 #[path = "../examples/judge/judged.rs"]
@@ -1587,6 +1589,33 @@ mod the_judge {
         assert_eq!(judge(&["--old", "--accept", "with a person"]), Ok(0));
         std::fs::remove_file(folder.join("a.piano.json")).unwrap();
         assert_eq!(judge(&["--old"]), Ok(1));
+    }
+
+    #[test]
+    fn grips_are_the_same_after_they_were_kept() {
+        let touch = |place, finger| scoregen_core::pose::Touch {
+            place,
+            black: false,
+            finger,
+        };
+        let grip = vec![touch(0, 0), touch(8, 4)];
+        scoregen_core::pose::poses_of(std::slice::from_ref(&grip), 20.0);
+        let path = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("grips.json");
+        super::grips::keep(&path).unwrap();
+        // For hands of which nothing is known yet, to see what comes back.
+        let text = std::fs::read_to_string(&path).unwrap().replace("[2000,", "[99,");
+        let poses = |span: i32| {
+            let known = scoregen_core::pose::known().into_iter();
+            let mut own = known.filter(|((s, g), _)| *s == span && *g == grip);
+            own.next().map(|(_, poses)| format!("{poses:?}"))
+        };
+        std::fs::write(&path, text.replacen('"', "\"another model ", 1)).unwrap();
+        super::grips::recall(&path);
+        assert_eq!(poses(99), None);
+        std::fs::write(&path, text).unwrap();
+        super::grips::recall(&path);
+        assert!(poses(99).is_some());
+        assert_eq!(poses(99), poses(2000));
     }
 
     #[test]

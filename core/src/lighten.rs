@@ -73,8 +73,18 @@ pub fn bass_hits(
     lowest
 }
 
+/// Of the twelve, one bit for each.
+#[derive(Clone, Copy, Default)]
+pub struct Tones(u16);
+
+impl Tones {
+    pub fn contains(self, tone: &i32) -> bool {
+        self.0 >> tone & 1 == 1
+    }
+}
+
 pub struct Original {
-    sounding: std::collections::BTreeMap<i32, std::collections::BTreeSet<i32>>,
+    sounding: std::collections::BTreeMap<i32, Tones>,
     pub hits: std::collections::BTreeMap<i32, crate::note::Note>,
 }
 
@@ -92,23 +102,17 @@ impl Original {
         for n in right.iter().chain(left) {
             for cell in n.start.div_euclid(SIXTEENTH)..=(n.start + n.duration.max(SIXTEENTH) - 1).div_euclid(SIXTEENTH)
             {
-                original
-                    .sounding
-                    .entry(cell)
-                    .or_default()
-                    .insert(n.pitch.rem_euclid(12));
+                original.sounding.entry(cell).or_default().0 |= 1 << n.pitch.rem_euclid(12);
             }
         }
         original
     }
 
-    pub fn allowed(&self, start: i32, duration: i32) -> std::collections::BTreeSet<i32> {
+    pub fn allowed(&self, start: i32, duration: i32) -> Tones {
         // A beat is as long as the ear waits for the rest of a broken chord.
         let first = start.div_euclid(SIXTEENTH);
-        self.sounding
-            .range(first - 1..first + (duration.min(crate::note::TICKS) / SIXTEENTH).max(2))
-            .flat_map(|(_, tones)| tones.iter().copied())
-            .collect()
+        let near = first - 1..first + (duration.min(crate::note::TICKS) / SIXTEENTH).max(2);
+        Tones(self.sounding.range(near).fold(0, |all, (_, tones)| all | tones.0))
     }
 
     pub fn corrected(
@@ -125,15 +129,18 @@ impl Original {
                 continue;
             }
             let allowed = self.allowed(s, g[0].duration);
-            let mut used = std::collections::BTreeSet::new();
+            let mut group: Vec<crate::note::Note> = vec![];
             for n in g {
                 if let Some(pitch) = (n.pitch - 2..=n.pitch + 2)
                     .filter(|p| allowed.contains(&p.rem_euclid(12)) && (low..=high).contains(p))
                     .min_by_key(|p| (p - n.pitch).abs())
-                    .filter(|p| used.insert(*p))
+                    .filter(|p| group.iter().all(|other| other.pitch != *p))
                 {
-                    groups.entry(s).or_default().push(crate::note::Note { pitch, ..n });
+                    group.push(crate::note::Note { pitch, ..n });
                 }
+            }
+            if !group.is_empty() {
+                groups.insert(s, group);
             }
         }
         for (&s, &bass) in &self.hits {
