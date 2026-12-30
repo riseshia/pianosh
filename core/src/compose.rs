@@ -467,6 +467,18 @@ fn balance<T: crate::lead::Loudness>(
     }
 }
 
+/// Where a recording has died away, in ticks. Its last chord rings on until then.
+fn ending(loudness: &[impl crate::lead::Loudness]) -> i32 {
+    /// A tenth of the usual level, which is 20 decibels.
+    const FAINT: f64 = 0.1;
+    let levels: Vec<f64> = loudness.iter().map(|l| (*l).into()).collect();
+    let usual = crate::quantize::median(levels.clone());
+    levels
+        .iter()
+        .rposition(|l| *l >= FAINT * usual)
+        .map_or(i32::MAX, |last| (last as i32 + 1) * TICKS)
+}
+
 /// Adds the bass that comes after each stop. Where no chord is known, it is that of a stop with the same after it, or
 /// else the lowest note there.
 fn with_basses(stops: &[(i32, i32)], spans: &[Span<'_>], fills: &[crate::note::Note]) -> Vec<(i32, i32, Option<i32>)> {
@@ -500,7 +512,8 @@ fn with_stops(
     let end = bar.start + bar.beats * TICKS;
     for &(from, to, bass) in stops {
         notes.retain(|n| is_tune(n) || !(from..to).contains(&n.start));
-        for n in notes.iter_mut().filter(|n| n.start < from && !is_tune(n)) {
+        // Even the end of a sung note is only a guess, and the silence is not.
+        for n in notes.iter_mut().filter(|n| n.start < from) {
             n.duration = n.duration.min(from - n.start);
         }
         // At the start of a bar the accompaniment begins with its bass anyway.
@@ -547,12 +560,24 @@ pub fn compose<T: crate::lead::Loudness>(lead: &crate::lead::Lead<T>) -> Option<
         .map(|c| (rounded(c.start, &beats, HALF), rounded(c.end, &beats, HALF), c))
         .collect();
     let between = as_heard_best(&fills(lead, &beats, &line), &bars, &line);
+    let faint = ending(&lead.loudness);
+    // The last chord may be struck in the beat that dies away.
+    let last = lead.stops.iter().map(|s| after(s.0, &beats));
+    let ending = last
+        .filter(|from| (faint..=faint + TICKS).contains(from))
+        .min()
+        .unwrap_or(faint);
     let stops: Vec<_> = lead
         .stops
         .iter()
-        // A sound dies away after it is let go, so a silence that begins right after a stroke leaves the stroke alone.
-        .map(|&(a, b)| (after(a, &beats), rounded(b, &beats, HALF)))
-        .filter(|(a, b)| b - a >= HALF)
+        .map(|&(a, b)| {
+            // A sound dies away after it is let go, so a silence that begins right after a stroke leaves the stroke alone.
+            let (from, to) = (after(a, &beats), rounded(b, &beats, HALF));
+            // The eighth in the middle of a short silence is all there is of it.
+            let is_inside = f64::from(from + HALF / 4) < crate::quantize::ticks(b, &beats);
+            (from, if is_inside { to.max(from + HALF) } else { to })
+        })
+        .filter(|(a, b)| b - a >= HALF && *b < ending)
         .collect();
     let stops = with_basses(&stops, &spans, &between);
     let onsets: Vec<_> = lead
@@ -638,7 +663,11 @@ pub fn compose<T: crate::lead::Loudness>(lead: &crate::lead::Lead<T>) -> Option<
             step,
         };
         let played = accompany(bar, inside, &filled, sounding_until, &here, &style);
-        for n in with_stops(played, bar, inside, &stops) {
+        let is_over = |n: &crate::note::Note| n.start >= ending && !inside.iter().any(|m| m.start == n.start);
+        for n in with_stops(played, bar, inside, &stops)
+            .into_iter()
+            .filter(|n| !is_over(n))
+        {
             notes.entry((n.start, n.pitch)).or_insert(n);
         }
     }
@@ -714,6 +743,12 @@ mod tests {
         assert_eq!(played(1), [0, 24, 48, 72]);
         // The groove of the bass, and the beats that it leaves out.
         assert_eq!(played(2), [0, 12, 24, 48, 72]);
+    }
+
+    #[test]
+    fn a_recording_ends_where_it_does_not_come_back() {
+        assert_eq!(super::ending(&[0.3, 0.3, 0.001, 0.3, 0.2, 0.01, 0.0]), 5 * super::TICKS);
+        assert_eq!(super::ending(&[0.3, 0.3]), 2 * super::TICKS);
     }
 
     #[test]

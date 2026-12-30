@@ -79,10 +79,26 @@ impl Score<'_> {
         found
     }
 
+    /// The beat after which the recording stays 20 decibels below its usual level.
+    fn end(&self) -> f64 {
+        let mut levels = self.lead.loudness.clone();
+        levels.sort_by(f32::total_cmp);
+        let usual = levels[levels.len() / 2];
+        self.lead
+            .loudness
+            .iter()
+            .rposition(|l| *l > 0.1 * usual)
+            .map_or(0.0, |i| i as f64 + 1.0)
+    }
+
     fn bad_stops(&self) -> Vec<String> {
         let mut found = vec![];
+        let end_of_sound = self.end();
         for &(from, to) in &self.lead.stops {
             let (from, to) = (beat(from, &self.lead.beats), beat(to, &self.lead.beats));
+            if to > end_of_sound {
+                continue;
+            }
             let start = |n: &scoregen_core::note::Note| f64::from(n.start) / TICKS;
             let end = |n: &scoregen_core::note::Note| f64::from(n.start + n.duration) / TICKS;
             let struck = self.accompaniment().any(|n| (from + 0.2..to - 0.2).contains(&start(n)));
@@ -99,6 +115,12 @@ impl Score<'_> {
                     found.push(format!("{} {what}", self.bar(from.max(0.0))));
                 }
             }
+        }
+        let after = self
+            .accompaniment()
+            .filter(|n| f64::from(n.start) / TICKS > end_of_sound + 0.5);
+        if let Some(n) = after.min_by_key(|n| n.start) {
+            found.push(format!("{} plays after the end", self.bar(f64::from(n.start) / TICKS)));
         }
         found
     }
