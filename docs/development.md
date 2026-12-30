@@ -47,4 +47,6 @@ Only Windows has been tested. The app compiles for macOS but has not been seen t
 
 To get the files without a release, start the Release workflow by hand. They are attached to the run as artifacts.
 
+The Windows app is a folder in a zip file and has no installer. It stores its data in `%APPDATA%\dev.pianosh.app`, and WebView2 stores its own in `%LOCALAPPDATA%\dev.pianosh.app`.
+
 The apps are not signed with a paid certificate. The macOS app has an ad-hoc signature, without which it would not start on Apple silicon.

@@ -17,23 +17,41 @@ To see how much space the models take, or to delete them, click **Settings** on 
 
 Audio is processed on your computer and is not uploaded.
 
-## Install the app
+## Get the app
 
 Download the app from [Releases](https://github.com/riseshia/pianosh/releases).
 
 | System | File |
 |---|---|
-| Windows | `…-windows-x86_64.exe` |
+| Windows | `…-windows-x86_64.zip` |
 | Mac with Apple silicon | `…-macos-aarch64.zip` |
 | Mac with an Intel processor | `…-macos-x86_64.zip` |
 
-**Windows:** Open the file and follow the installer. If Windows shows a warning because it does not know the app, click **More info** > **Run anyway**.
+**Windows:** The app needs no installation. It runs from its folder.
+
+1. Right-click the zip file and click **Extract All**. Started from inside the zip file, the app cannot analyse songs.
+2. Move the extracted **pianosh** folder to where you want to keep it, such as **Documents**.
+3. Open the folder and double-click **pianosh** (`pianosh.exe`). Leave the other files next to it.
+4. Windows may show the message "Windows protected your PC", because the app is not signed. Click **More info** > **Run anyway**.
+
+If no window appears, your Windows may lack a part that the app needs, the WebView2 Runtime: [download it from Microsoft](https://go.microsoft.com/fwlink/p/?LinkId=2124703), open the file, and start pianosh again.
 
 **macOS 14 or later:** The app for macOS has not been tested yet. Open the zip file and move the app to **Applications**. macOS blocks the first start, because the app is not registered with Apple:
 
 1. Open the app and close the message.
 2. Open **System Settings** > **Privacy & Security** and click **Open Anyway** next to the name of the app.
 3. Confirm that you want to open it.
+
+### Update or remove the app on Windows
+
+To update, close the app, delete the **pianosh** folder and put the one from the new zip file in its place. Your songs and settings are kept.
+
+To remove the app, close it and delete the **pianosh** folder. Your songs, settings and the models stay on the computer. To delete them too, press Windows+R, enter the location, and delete the folder **dev.pianosh.app** there. Do this for both locations:
+
+| Location | What the folder contains |
+|---|---|
+| `%APPDATA%` | Songs, hand span and models |
+| `%LOCALAPPDATA%` | The chosen language and data of the app's window |
 
 ## Set your hand span
 
