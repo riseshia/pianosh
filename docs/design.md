@@ -54,7 +54,7 @@ The accompaniment follows the balance of the recording. The app measures how lou
 
 **Analysis results are cached.** Inference takes minutes and arranging takes about a second. The results are stored with the song, so it can be arranged again without repeating the inference.
 
-Inference uses the GPU (DirectML on Windows, Core ML on macOS, CUDA on Linux) and falls back to the CPU.
+Inference uses the GPU (DirectML on Windows, CUDA on Linux) and falls back to the CPU. On macOS it uses the CPU.
 
 ### Models
 

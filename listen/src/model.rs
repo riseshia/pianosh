@@ -87,7 +87,8 @@ impl Models {
         Ok(Self {
             environment,
             weights: weights.to_str().ok_or_else(|| words(weights.display()))?.to_string(),
-            graphics,
+            // Core ML cannot load most of the networks, and what it makes of the others is not a number.
+            graphics: graphics && !cfg!(target_os = "macos"),
             task: std::sync::Arc::default(),
         })
     }
@@ -172,9 +173,7 @@ impl Models {
         let provider = ort::ep::DirectML::default()
             .with_performance_preference(ort::ep::directml::PerformancePreference::HighPerformance)
             .build();
-        #[cfg(target_os = "macos")]
-        let provider = ort::ep::CoreML::default().build();
-        #[cfg(not(any(windows, target_os = "macos")))]
+        #[cfg(not(windows))]
         let provider = ort::ep::CUDA::default().build();
         // DirectML works only without these two.
         let builder = self.builder()?.with_memory_pattern(false).map_err(words)?;

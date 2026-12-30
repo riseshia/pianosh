@@ -6,7 +6,7 @@ edition.workspace = true
 
 [dependencies]
 half = "2"
-ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "half", "load-dynamic", "api-22", "directml", "cuda", "coreml"] }
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "half", "load-dynamic", "api-22", "directml", "cuda"] }
 realfft = "3.5"
 scoregen-core = { path = "../core" }
 symphonia = { version = "0.6", default-features = false, features = ["mp3", "wav", "pcm", "flac", "ogg", "vorbis", "aac", "isomp4"] }
