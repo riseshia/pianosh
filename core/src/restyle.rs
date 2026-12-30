@@ -331,7 +331,17 @@ pub fn tune_line(
         }
         // Fast notes between sung phrases are decoration and go to eighths.
         if 2 * notes.iter().filter(|n| sung.contains(&crate::arrange::key(n))).count() < notes.len() {
-            notes = on_eighths(&notes, bar);
+            let (own, mut others): (Vec<_>, Vec<_>) =
+                notes.iter().partition(|n| sung.contains(&crate::arrange::key(n)));
+            others = on_eighths(&others, bar);
+            // What is sung stays where it is, and the decoration makes way for it.
+            others.retain(|n| own.iter().all(|m| m.start != n.start));
+            for n in &mut others {
+                let next = own.iter().map(|m| m.start).filter(|s| *s > n.start).min();
+                n.duration = n.duration.min(next.map_or(n.duration, |s| s - n.start));
+            }
+            notes = [own, others].concat();
+            notes.sort_by_key(|n| (n.start, n.pitch));
         }
         for (start, g) in crate::note::group_by_start(&notes) {
             let top = g.iter().min_by_key(|n| -n.pitch).unwrap();

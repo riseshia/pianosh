@@ -251,3 +251,60 @@ fn a_push_can_stand_alone_but_a_plain_offbeat_cannot() {
         );
     }
 }
+
+#[test]
+fn a_proposal_leaves_what_is_sung() {
+    let note = |start, duration, pitch| scoregen_core::note::Note {
+        start,
+        duration,
+        pitch,
+        velocity: 80,
+        onset: 0.0,
+    };
+    let bass = [note(0, 48, 40), note(48, 48, 43)];
+    let rest = [note(48, 12, 74), note(60, 12, 76), note(72, 12, 77), note(84, 12, 76)];
+    let cases = [
+        ("off the eighths", vec![note(6, 6, 72)], vec![]),
+        ("two in one eighth", vec![note(0, 6, 72), note(6, 6, 74)], vec![]),
+        ("in the left hand", vec![note(0, 12, 84)], vec![note(12, 12, 48)]),
+        ("in both hands", vec![note(0, 24, 72)], vec![note(0, 24, 64)]),
+    ];
+    for (what, above, below) in cases {
+        let right = [&above[..], &rest].concat();
+        let mut left = [&below[..], &bass].concat();
+        left.sort_by_key(|n| (n.start, n.pitch));
+        let sung = [above, below].concat();
+        let passage = scoregen_core::propose::Passage {
+            melody: right.clone(),
+            right,
+            left,
+            bars: vec![scoregen_core::note::Bar { start: 0, beats: 4 }],
+            first_number: 1,
+            signatures: vec![0],
+            sung,
+        };
+        for kind in [
+            "as_written",
+            "tune",
+            "tune_with_harmony",
+            "octaves",
+            "thirds_and_sixths",
+        ] {
+            let spec = serde_json::json!({
+                "left": [[{"at": 0, "length": 4, "tones": [0]}, {"at": 4, "length": 12, "tones": [1, 2]}]],
+                "color": "plain", "right": kind, "fills": [],
+            });
+            let (right, left) = scoregen_core::propose::realize(&serde_json::from_value(spec).unwrap(), &passage);
+            // The hands are separated once more when the sections are joined.
+            let joined = scoregen_core::arrange::separate_hands(right, left);
+            let all = [joined.0, joined.1].concat();
+            for n in &passage.sung {
+                assert_eq!(all.iter().filter(|m| *m == n).count(), 1, "{what}, {kind}: {all:?}");
+                let near = all
+                    .iter()
+                    .filter(|m| m.pitch == n.pitch && (m.start - n.start).abs() < 12);
+                assert_eq!(near.count(), 1, "{what}, {kind}: {all:?}");
+            }
+        }
+    }
+}

@@ -143,6 +143,8 @@ cargo run --release -p scoregen-core --example hand
 
 In every arrangement, bars that are the same in the original have the same accompaniment (`changed_alike` in `core/src/session.rs`). What surrounds a bar would otherwise decide which of its notes stay.
 
+No arrangement and no proposal moves, doubles or leaves out a sung note. The proposals put the sung notes back where they were written (`with_sung` in `core/src/propose.rs`), whatever their figure does. Only the notes of instruments between sung phrases are moved to eighths.
+
 Accompaniment that has to be softer than the tune is hard to play, most of all within one hand. Before anything else, `core/src/voicing.rs` therefore leaves out notes that are struck together with the tune, so that the accompaniment is softer by itself. **A little easier** loses only right-hand tones that sound in another octave as well. **Easy** also loses the other right-hand tones, unless the chord would lose its third or the note of the tune is long, and the doubled octaves and spare fifths of the left hand. What remains may then be struck closer to the force of the tune, and the balance stays that of the recording.
 
 Of the changes that help enough, it takes the one that is heard least:

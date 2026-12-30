@@ -1061,7 +1061,38 @@ impl Known {
         let (left, kept) = self.accompaniment(pattern, spec.color, &right);
         let mut left = self.bass_line(left, &kept, spec.bass.unwrap_or(Bass::Plain));
         crate::note::rest(&mut left, &crate::note::silences(&p.right, &p.left));
-        crate::arrange::separate_hands(right, self.original.corrected(&left, &kept, LOW, HIGH))
+        self.with_sung(crate::arrange::separate_hands(
+            right,
+            self.original.corrected(&left, &kept, LOW, HIGH),
+        ))
+    }
+
+    /// Each sung note where it was written, in the hand that had it, whatever became of it in the proposal.
+    fn with_sung(&self, (mut right, mut left): crate::arrange::HandPair) -> crate::arrange::HandPair {
+        let p = &self.passage;
+        if p.sung.is_empty() {
+            return (right, left);
+        }
+        let sung: std::collections::BTreeSet<_> = p.sung.iter().map(|n| (n.start, n.pitch)).collect();
+        let is_sung = |n: &crate::note::Note| sung.contains(&(n.start, n.pitch));
+        let own = |hand: &[crate::note::Note]| -> Vec<_> { p.inside(hand).into_iter().filter(is_sung).collect() };
+        let (above, mut below) = (own(&p.right), own(&p.left));
+        below.retain(|n| above.iter().all(|m| (m.start, m.pitch) != (n.start, n.pitch)));
+        // Below a sung note of the left hand, the right hand would push it into another octave.
+        right.retain(|n| {
+            let mut crossed = below.iter().filter(|m| m.start == n.start);
+            !is_sung(n) && crossed.all(|m| m.pitch < n.pitch)
+        });
+        left.retain(|n| {
+            let mut crossed = above.iter().filter(|m| m.start == n.start);
+            !is_sung(n) && crossed.all(|m| m.pitch > n.pitch)
+        });
+        right.extend(above);
+        left.extend(below);
+        for hand in [&mut right, &mut left] {
+            hand.sort_by_key(|n| (n.start, n.pitch));
+        }
+        (right, left)
     }
 
     fn connecting_notes(&self, tune: &[crate::note::Note]) -> Vec<Fill> {
