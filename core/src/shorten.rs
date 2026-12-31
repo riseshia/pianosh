@@ -87,7 +87,7 @@ pub struct Short {
 }
 
 /// `compose` gives this strength to the singer, and to an instrument that has the tune.
-fn is_tune(n: &crate::note::Note) -> bool {
+pub(crate) fn is_tune(n: &crate::note::Note) -> bool {
     n.velocity == 96
 }
 

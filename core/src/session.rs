@@ -283,11 +283,17 @@ fn rounded(value: f64) -> f64 {
     (format!("{value:.1}")).parse().unwrap_or(value)
 }
 
-/// The top of what a hand plays above the middle.
-fn high_line(hand: &[crate::note::Note]) -> Vec<crate::note::Note> {
+/// What a left hand plays of the tune, and the top of what it plays above the middle.
+fn line(hand: &[crate::note::Note]) -> Vec<crate::note::Note> {
     let groups = crate::note::group_by_start(hand).into_iter();
-    let tops = groups.filter_map(|(_, group)| group.last().copied());
-    tops.filter(|n| n.pitch >= crate::compose::MIDDLE).collect()
+    let line = groups.flat_map(|(_, group)| {
+        let top = group.len() - 1;
+        let is_line = move |(i, n): &(usize, crate::note::Note)| {
+            crate::shorten::is_tune(n) || *i == top && n.pitch >= crate::compose::MIDDLE
+        };
+        group.into_iter().enumerate().filter(is_line).map(|(_, n)| n)
+    });
+    line.collect()
 }
 
 /// Position and pitch. How long a note of the tune is held, and how loud, depends on the arrangement.
@@ -418,11 +424,7 @@ impl Session {
                 place,
             };
             // The left hand of a band stays below the middle, so what is above came from a line of the instruments.
-            let helped = if song.easier.is_some() {
-                high_line(&hands.1)
-            } else {
-                vec![]
-            };
+            let helped = if song.easier.is_some() { line(&hands.1) } else { vec![] };
             let tune = [&tune[..], &helped].concat();
             crate::ease::ease(&player, &hands.0, &hands.1, &song.bars, &tune, &song.harmony)
         };
@@ -1195,7 +1197,39 @@ mod tests {
             onset: 0.0,
         };
         let hand = [note(0, 47), note(24, 54), note(48, 54), note(48, 63), note(48, 66)];
-        assert_eq!(super::high_line(&hand), [note(48, 66)]);
+        assert_eq!(super::line(&hand), [note(48, 66)]);
+    }
+
+    #[test]
+    fn a_line_below_the_middle_is_kept_in_the_left_hand() {
+        let note = |start, pitch, velocity| crate::note::Note {
+            start,
+            duration: 24,
+            pitch,
+            velocity,
+            onset: 0.0,
+        };
+        // Wide enough for the hand to get a nearer place.
+        let left: Vec<_> = (0..4)
+            .flat_map(|i| [(0, 36, 60), (48, 41, 60), (48, 53, 96)].map(|(at, p, v)| note(i * 96 + at, p, v)))
+            .collect();
+        let player = crate::ease::Player {
+            size: crate::hand::Size::default(),
+            seconds_per_beat: 0.5,
+            aim: 1.0,
+            place: crate::ease::Place::Bar,
+        };
+        let bars: Vec<_> = (0..4)
+            .map(|i| crate::note::Bar {
+                start: i * 96,
+                beats: 4,
+            })
+            .collect();
+        let kept = |tune: &[crate::note::Note]| {
+            let now = crate::ease::ease(&player, &[], &left, &bars, tune, &[]).1;
+            now.iter().filter(|n| n.pitch == 53).count()
+        };
+        assert_eq!((kept(&[]), kept(&super::line(&left))), (0, 4));
     }
 
     #[test]
