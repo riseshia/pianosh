@@ -10,8 +10,15 @@
   <p class="small"><label><input type="checkbox" id="vocal" checked> <span data-text="home.vocal"></span></label> <span class="soft" data-text="home.vocal-about"></span></p>
   <p class="small soft" id="download" hidden></p>
   <p class="bad" id="error" role="alert" hidden></p>
-  <div class="head"><h2 data-text="home.songs"></h2></div>
-  <div class="card list" id="songs" aria-live="polite"></div>
+  <div class="head" id="top"><h2 data-text="home.songs"></h2><button id="choose" data-text="list.choose" hidden></button></div>
+  <p class="small soft queue" id="queue" role="status"></p>
+  <div class="card bar" id="bar" role="group" hidden>
+    <label><input type="checkbox" id="whole"> <span data-text="list.whole-page"></span></label>
+    <span class="soft small" id="count" role="status"></span>
+    <button id="remove" data-text="song.remove"></button><button id="again" data-text="song.again"></button><button id="leave" data-text="common.cancel"></button>
+  </div>
+  <div class="card list" id="songs"></div>
+  <nav class="buttons pages" id="pages" hidden><button id="previous" data-text="list.previous"></button><span class="buttons" id="numbers"></span><button id="next" data-text="list.next"></button></nav>
 </div>
 <dialog id="agreement" aria-labelledby="agreement-title">
   <h2 id="agreement-title" data-text="agreement.title"></h2>
@@ -24,7 +31,14 @@
   </table>
   <p><b id="size"></b></p>
   <p><b data-text="agreement.terms"></b> <a class="small" href="https://creativecommons.org/licenses/by-nc/4.0/" data-text="agreement.licence"></a></p>
-  <form method="dialog"><button value="" data-text="common.cancel"></button><button class="main" value="agreed" data-text="agreement.agree"></button></form>
+  <form class="buttons" method="dialog"><button value="" data-text="common.cancel"></button><button class="main" value="agreed" data-text="agreement.agree"></button></form>
+</dialog>
+<dialog id="sure" aria-labelledby="sure-title" aria-describedby="sure-about">
+  <form method="dialog">
+    <h2 id="sure-title"></h2>
+    <p id="sure-about"></p>
+    <div class="buttons"><button type="button" data-text="common.cancel"></button><button class="main" value="yes" id="sure-yes"></button></div>
+  </form>
 </dialog>
 <script type="module" src="home.js"></script>
 </html>

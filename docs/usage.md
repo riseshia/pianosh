@@ -91,6 +91,18 @@ To create an accompaniment without the vocal melody, clear **Include the vocal m
 > [!WARNING]
 > Changing the type, **Convert again**, **Leave out vocals** and **Add vocals** delete all versions of the song that you have saved.
 
+### Manage a long list
+
+The list shows 20 songs on a page, the newest first. While songs are being converted, a line above the list says how many are left.
+
+To delete several songs, or to convert them again:
+
+1. Click **Select** above the list.
+2. Click the songs, or tick **Select all on this page**. Songs stay selected when you go to another page.
+3. Click **Delete** or **Convert again** and confirm.
+
+**Convert again** passes over piano recordings and songs without a finished score.
+
 ## Choose an arrangement
 
 1. Select an arrangement in the right panel. The score shows a preview, with changed notes in orange.
