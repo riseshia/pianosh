@@ -11,6 +11,8 @@ const OVERLAP: f64 = 200.0;
 const LOOKAHEAD: f64 = 100.0;
 const FRAMES: usize = WINDOW as usize * RATE as usize / HOP;
 const MOST_TOKENS: usize = 5120;
+/// More than are written about one moment. With less room, the model ends its answer wherever the song is.
+const MOMENT: usize = 32;
 /// As many as the model was cut into.
 pub const ENCODER_PARTS: usize = 6;
 /// The memory of one token: keys and values of six layers with eight heads.
@@ -45,8 +47,8 @@ struct Placed {
     ends: Vec<f64>,
 }
 
-fn windows(duration: f64) -> Vec<Window> {
-    let (mut start, mut accepted) = (0.0, 0.0);
+/// From a window that begins at `start` on, with what goes before `accepted` written down.
+fn windows(mut start: f64, mut accepted: f64, duration: f64) -> Vec<Window> {
     let mut found = vec![];
     loop {
         let last = start + WINDOW >= duration - 1e-6;
@@ -267,6 +269,18 @@ fn place(moments: &[crate::tokens::Moment], window: &Window, base: u32, duration
     placed.filter(|p| counts.contains(&p.time)).collect()
 }
 
+/// Where a window begins that goes on from here. What it is told leaves room for at least as much again.
+fn before(song: &[Placed], accepted: f64) -> f64 {
+    let mut room = MOST_TOKENS / 2;
+    let told = song.iter().rev().take_while(|p| {
+        let size = p.moment.tokens.len() + 1;
+        let fits = p.time >= accepted - (OVERLAP - LOOKAHEAD) && size <= room;
+        room = room.saturating_sub(size);
+        fits
+    });
+    told.last().map_or(accepted, |p| p.time)
+}
+
 /// What a later window is told of the song so far, and the step at which that begins.
 fn told(song: &[Placed], window: &Window) -> Option<(Vec<u32>, u32)> {
     let told = window.start - CLOSE..window.accept.start - CLOSE;
@@ -463,22 +477,48 @@ fn write_down(
     report: &mut dyn FnMut(f64),
 ) -> Result<Vec<Placed>, scoregen_core::message::Message> {
     let duration = sound.seconds();
-    let plan = windows(duration);
-    let memories = encode(models, sound, &plan, on_card)?;
-    let mut song: Vec<Placed> = vec![];
-    for (window, memory) in plan.iter().zip(memories) {
-        let (prefix, base) = told(&song, window).unwrap_or((crate::tokens::QUESTION.to_vec(), 0));
+    let hear = |plan: &[Window]| encode(models, sound, plan, on_card);
+    let write = |window: &Window, memory, prefix: &[u32]| {
         let mut decoder = if on_card {
             Decoder::on_card(models, &memory)?
         } else {
             Decoder::on_processor(models, memory)?
         };
-        let written = answer(&mut decoder, &prefix, window.stop, &mut |time| {
+        answer(&mut decoder, prefix, window.stop, &mut |time| {
             report(((window.start + time) / duration).min(1.0));
-        })?;
+        })
+    };
+    join(duration, hear, write)
+}
+
+/// The whole song from what is written about its windows.
+fn join<M>(
+    duration: f64,
+    mut hear: impl FnMut(&[Window]) -> Result<Vec<M>, scoregen_core::message::Message>,
+    mut write: impl FnMut(&Window, M, &[u32]) -> Result<Vec<u32>, scoregen_core::message::Message>,
+) -> Result<Vec<Placed>, scoregen_core::message::Message> {
+    let mut plan = std::collections::VecDeque::from(windows(0.0, 0.0, duration));
+    let mut memories = hear(plan.make_contiguous())?.into_iter();
+    let mut song: Vec<Placed> = vec![];
+    while let (Some(mut window), Some(memory)) = (plan.pop_front(), memories.next()) {
+        let (prefix, base) = told(&song, &window).unwrap_or((crate::tokens::QUESTION.to_vec(), 0));
+        let written = write(&window, memory, &prefix)?;
         let moments = crate::tokens::read(&written[crate::tokens::QUESTION.len()..]);
-        song.extend(place(&moments, window, base, duration));
+        // Where much is played, there may be no room left before the end of the window. Another one goes on then, from
+        // the last moment, which may not be whole.
+        let reached = moments.iter().rev().find_map(crate::tokens::Moment::time);
+        let reached = reached.map(|time| window.start + time);
+        let reached = reached.filter(|time| (window.accept.start + CLOSE..window.accept.end - CLOSE).contains(time));
+        let goes_on = reached.filter(|_| written.len() + MOMENT > MOST_TOKENS);
+        window.accept.end = goes_on.unwrap_or(window.accept.end);
+        song.extend(place(&moments, &window, base, duration));
         song.sort_by(|a, b| a.time.total_cmp(&b.time).then(a.moment.step.cmp(&b.moment.step)));
+        if let Some(reached) = goes_on {
+            // The next window may hear the same moment a little earlier.
+            let accepted = song.last().map_or(reached, |p| (p.time + reached) / 2.0);
+            plan = windows(before(&song, accepted), accepted, duration).into();
+            memories = hear(plan.make_contiguous())?.into_iter();
+        }
     }
     Ok(song)
 }
@@ -490,7 +530,7 @@ mod tests {
     #[test]
     fn windows_cover_the_song_once() {
         for duration in [100.0, 300.0, 301.0, 498.0, 1000.0] {
-            let found = windows(duration);
+            let found = windows(0.0, 0.0, duration);
             assert_eq!(found[0].accept.start, 0.0);
             assert_eq!(found[found.len() - 1].accept.end, duration);
             for w in found.windows(2) {
@@ -538,5 +578,57 @@ mod tests {
         let start = &crate::tokens::read(&tokens[crate::tokens::QUESTION.len()..])[0];
         assert_eq!(start.time(), Some(10.0));
         assert_eq!(start.tokens[1..], [meter, 30711, chord]);
+    }
+
+    /// What is written about a song with a note on every step and a beat on every third one, as long as there is room.
+    /// The song model ends a little before that, with a whole moment.
+    fn written(window: &Window, step: f64, duration: f64, prefix: &[u32], room: usize) -> Vec<u32> {
+        let told = crate::tokens::read(&prefix[crate::tokens::QUESTION.len()..]);
+        let last = told.iter().rev().find_map(|m| Some((m.step, m.time()?)));
+        let place = |time: f64| ((window.start + time) / step).round() as u32;
+        // The song model does not say which step of the song its first one is.
+        let first = last.map_or(0, |(at, time)| place(time) - at);
+        let mut found = prefix.to_vec();
+        for i in told.last().map_or(0, |m| first + m.step + 1).. {
+            let time = f64::from(i) * step;
+            if time >= duration {
+                break;
+            }
+            // Four beats of two eighths each.
+            let (meter, eighth) = (30517 + 3 * 6 + 2, 30709 + 2 * (i / 3 % 4));
+            let beat = [crate::tokens::time_token(time - window.start), meter, eighth];
+            if room < MOST_TOKENS && found.len() + 6 > room {
+                break;
+            }
+            found.push(if i == 0 { 260 } else { 261 });
+            found.extend(beat.iter().filter(|_| i % 3 == 0));
+            found.extend([31398 + 128 + 60 + i % 12, 31654]);
+            if i % 3 == 0 && time - window.start >= window.stop {
+                break;
+            }
+        }
+        found.truncate(MOST_TOKENS);
+        found
+    }
+
+    #[test]
+    fn a_song_is_written_to_its_end_however_much_there_is_to_write() {
+        for duration in [120.0, 290.0, 301.0, 355.0, 660.0] {
+            for (step, room) in [0.4, 0.2, 0.155, 0.103]
+                .into_iter()
+                .flat_map(|s| [(s, MOST_TOKENS), (s, MOST_TOKENS - 3)])
+            {
+                let hear = |plan: &[Window]| Ok(vec![(); plan.len()]);
+                let write = |window: &Window, (), prefix: &[u32]| Ok(written(window, step, duration, prefix, room));
+                let found = sheet(&join(duration, hear, write).unwrap(), duration);
+                let count = (duration / step - 1e-6).ceil() as usize;
+                assert_eq!(found.beats.len(), count.div_ceil(3), "{duration} s, {step}");
+                assert_eq!(found.instrumental.len(), count, "{duration} s, {step}");
+                for (i, note) in found.instrumental.iter().enumerate() {
+                    assert!((note.0 - i as f64 * step).abs() < 0.03, "{} is not note {i}", note.0);
+                    assert_eq!(note.2, 60 + i as i32 % 12);
+                }
+            }
+        }
     }
 }
