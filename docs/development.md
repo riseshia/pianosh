@@ -58,7 +58,7 @@ cargo build --release -p pianosh
 
 To analyse audio, the app also needs the ONNX Runtime library (on Windows also `DirectML.dll`, on macOS also `libonnxruntime_providers_webgpu.dylib`) in a `models` folder next to the executable, or in `Contents/Resources` of a macOS app. It is not in this repository. `release/package.sh` shows where it comes from. The app downloads the weights of the models itself, see [Design](design.md#models).
 
-Only Windows has been tested as a whole. On a Mac, the analysis and the inner functions were tried, but not the window. The paths for Linux are untested.
+The app has been tried on Windows 11 and on a Mac with an M1 and macOS 26. The paths for Linux are untested.
 
 ## Release
 

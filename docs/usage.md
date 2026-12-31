@@ -8,7 +8,7 @@ This guide covers adding a recording, choosing an arrangement, and exporting the
 
 | | |
 |---|---|
-| System | Windows 10 or 11 (64-bit), or a Mac with Apple silicon and macOS 14 or later. On Windows, the app has only been tried on Windows 11 |
+| System | Windows 10 or 11 (64-bit), or a Mac with Apple silicon and macOS 14 or later. It has been tried on Windows 11 and on a Mac with an M1 and macOS 26 |
 | Audio formats | mp3, wav, flac, m4a, ogg |
 | Model download | 3 GB, once, before the first analysis |
 | Graphics card | recommended, with 4 GB or more of VRAM, the memory of the card itself. On Windows it must support DirectX 12. A Mac with Apple silicon has what is needed |
@@ -44,7 +44,7 @@ On some computers, Windows 11 has **Smart App Control** turned on. It may block 
 
 If no window appears, your Windows may lack a part that the app needs, the WebView2 Runtime: [download it from Microsoft](https://go.microsoft.com/fwlink/p/?LinkId=2124703), open the file, and start pianosh again.
 
-**macOS 14 or later:** On a Mac, the analysis was tried, but not the window of the app, so something in it may look or work wrong. Please [report it](https://github.com/riseshia/pianosh/issues) if so. Open the zip file and move the app to **Applications**. macOS blocks the first start, because the app is not registered with Apple:
+**macOS 14 or later:** Open the zip file and move the app to **Applications**. macOS blocks the first start, because the app is not registered with Apple:
 
 1. Open the app and close the message.
 2. Open **System Settings** > **Privacy & Security** and click **Open Anyway** next to the name of the app.
