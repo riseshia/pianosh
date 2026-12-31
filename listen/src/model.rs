@@ -184,7 +184,14 @@ impl Models {
     }
 
     fn on_processor(&self, graph: &[u8]) -> Result<ort::session::Session, scoregen_core::message::Message> {
-        self.builder()?.commit_from_memory(graph).map_err(words)
+        // Otherwise ONNX Runtime keeps all the memory it ever took for as long as one result is left, and from the second
+        // run on sets aside another block for all results at once. That is twice what the largest networks need.
+        let provider = ort::ep::CPU::default().with_arena_allocator(false).build();
+        let builder = self.builder()?.with_memory_pattern(false).map_err(words)?;
+        let mut builder = builder
+            .with_execution_providers([provider.error_on_failure()])
+            .map_err(words)?;
+        builder.commit_from_memory(graph).map_err(words)
     }
 
     fn on_graphics_card(
