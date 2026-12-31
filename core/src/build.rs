@@ -207,10 +207,6 @@ pub fn short_version(
     {
         first.0 = 0;
     }
-    let slowing = cut.passages.iter().flat_map(|p| {
-        let inside = full.slowing.iter().filter(|s| (p.start..p.end).contains(&s.0));
-        inside.map(|(position, share)| (position + p.shift, *share))
-    });
     let harmony = cut.passages.iter().flat_map(|p| {
         let inside = full.harmony.iter().filter(|c| c.start < p.end && p.start < c.end);
         inside.map(|c| crate::restyle::Change {
@@ -243,7 +239,7 @@ pub fn short_version(
         bars: cut.bars,
         tune,
         sections,
-        slowing: slowing.collect(),
+        slowing: vec![],
         paces,
         harmony: harmony.collect(),
         swing: full.swing,

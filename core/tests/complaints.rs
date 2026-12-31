@@ -1092,45 +1092,75 @@ fn a_run_over_the_last_chord_broadens_and_the_band_does_not_go_on() {
         0.16, 0.15, 0.15, 0.14, 0.15, 0.16, 0.15, 0.17, 0.19, 0.21, 0.24, 0.28, 0.35, 0.6,
     ];
     let (lead, run) = with_free_ending(repeating_song(), &waits);
-    let (lead, full) = converted(lead);
+    let (_, song) = converted(lead);
     let closes = 84 * 96;
-    let short = scoregen_core::build::short_version(&full, &lead).expect("a short version");
-    let last = |song: &Song| song.bars[song.bars.len() - 1].start;
-    for song in [&full, &short] {
-        let closes = closes + last(song) - last(&full);
-        let versions = [&song.notes].into_iter().chain(song.easier.iter().flatten());
-        for notes in versions {
-            let after: Vec<_> = notes.iter().filter(|n| n.start > closes).collect();
-            let pitches: Vec<i32> = after.iter().map(|n| n.pitch).collect();
-            assert_eq!(pitches, run);
-            assert!(after.windows(2).all(|w| w[1].start - w[0].start == 6));
-            // The run comes to rest on a bar, and the chord rings until the end.
-            assert_eq!(after[after.len() - 1].start % 96, 0);
-            let end = after[after.len() - 1].start + after[after.len() - 1].duration;
-            let held = notes.iter().filter(|n| n.start == closes && n.pitch < 58);
-            assert!(held.clone().count() > 0 && held.clone().all(|n| n.start + n.duration >= end));
-        }
-        let session = arranged::session(song);
-        for (name, stage) in arranged::VERSIONS {
-            let hands = arranged::version(&session, stage);
-            let later = hands.1.iter().filter(|n| n.start > closes).count();
-            assert_eq!(later, 0, "the left hand of {name}");
-            // This one leaves out fast notes of any tune.
-            let played = hands.0.iter().filter(|n| n.start > closes).count();
-            assert!(played == run.len() || name == "very easy", "{name}: {played}");
-        }
-        // It takes as long as in the recording, and gets slower and slower.
-        let clock = scoregen_core::sound::Clock::new(&song.slowing, song.seconds_per_beat, song.swing);
-        let times: Vec<f64> = song
-            .notes
-            .iter()
-            .filter(|n| n.start > closes)
-            .map(|n| clock.seconds_at(n.start))
-            .collect();
-        assert!((times[times.len() - 1] - times[0] - waits.iter().sum::<f64>()).abs() < 0.05);
-        assert!(times.windows(3).all(|w| w[2] - w[1] > w[1] - w[0] - 0.02));
-        assert!(times[times.len() - 1] - times[times.len() - 2] > 0.3);
+    let versions = [&song.notes].into_iter().chain(song.easier.iter().flatten());
+    for notes in versions {
+        let after: Vec<_> = notes.iter().filter(|n| n.start > closes).collect();
+        let pitches: Vec<i32> = after.iter().map(|n| n.pitch).collect();
+        assert_eq!(pitches, run);
+        assert!(after.windows(2).all(|w| w[1].start - w[0].start == 6));
+        // The run comes to rest on a bar, and the chord rings until the end.
+        assert_eq!(after[after.len() - 1].start % 96, 0);
+        let end = after[after.len() - 1].start + after[after.len() - 1].duration;
+        let held = notes.iter().filter(|n| n.start == closes && n.pitch < 58);
+        assert!(held.clone().count() > 0 && held.clone().all(|n| n.start + n.duration >= end));
     }
+    let session = arranged::session(&song);
+    for (name, stage) in arranged::VERSIONS {
+        let hands = arranged::version(&session, stage);
+        let later = hands.1.iter().filter(|n| n.start > closes).count();
+        assert_eq!(later, 0, "the left hand of {name}");
+        // This one leaves out fast notes of any tune.
+        let played = hands.0.iter().filter(|n| n.start > closes).count();
+        assert!(played == run.len() || name == "very easy", "{name}: {played}");
+    }
+    // It takes as long as in the recording, and gets slower and slower.
+    let clock = scoregen_core::sound::Clock::new(&song.slowing, song.seconds_per_beat, song.swing);
+    let times: Vec<f64> = song
+        .notes
+        .iter()
+        .filter(|n| n.start > closes)
+        .map(|n| clock.seconds_at(n.start))
+        .collect();
+    assert!((times[times.len() - 1] - times[0] - waits.iter().sum::<f64>()).abs() < 0.05);
+    assert!(times.windows(3).all(|w| w[2] - w[1] > w[1] - w[0] - 0.02));
+    assert!(times[times.len() - 1] - times[times.len() - 2] > 0.3);
+}
+
+#[test]
+fn a_short_version_closes_with_the_last_chord_and_without_the_run_over_it() {
+    let waits = [
+        0.16, 0.15, 0.15, 0.14, 0.15, 0.16, 0.15, 0.17, 0.19, 0.21, 0.24, 0.28, 0.35, 0.6,
+    ];
+    let (mut lead, _) = with_free_ending(repeating_song(), &waits);
+    // The tune comes to its last note with the last chord.
+    let closes = 84.0 * 4.0 * BEAT;
+    lead.instrumental.push((closes, closes + 2.0 * BEAT, 72));
+    let (lead, full) = converted(lead);
+    let short = scoregen_core::build::short_version(&full, &lead).expect("a short version");
+    let last = short.bars[short.bars.len() - 1];
+    let end = last.start + 96;
+    for notes in [&short.notes].into_iter().chain(short.easier.iter().flatten()) {
+        let chord: Vec<_> = notes.iter().filter(|n| n.start >= last.start).collect();
+        assert!(
+            chord
+                .iter()
+                .all(|n| n.start == last.start && n.start + n.duration == end)
+        );
+        assert!(chord.iter().any(|n| n.pitch < 58));
+        assert!(chord.iter().any(|n| (n.pitch, n.velocity) == (72, 96)));
+    }
+    // What goes before is that of the song.
+    let from = 83 * 96;
+    let before = |song: &Song, from: i32| -> Vec<_> {
+        let own = song.notes.iter().filter(|n| (from..from + 96).contains(&n.start));
+        own.map(|n| (n.start - from, n.duration, n.pitch, n.velocity)).collect()
+    };
+    assert_eq!(before(&short, last.start - 96), before(&full, from));
+    assert_eq!(short.slowing, []);
+    let found = short::Short::new(&lead, &full).expect("a short version").faults();
+    assert!(found.iter().all(|f| f.what == "the same phrase again"), "{found:?}");
 }
 
 #[test]

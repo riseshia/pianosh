@@ -117,7 +117,7 @@ The left-hand patterns are made of the chords that were heard in the recording, 
 
 `core/src/shorten.rs` chooses the bars that are played, by the names of the sections and by the notes:
 
-- It has a short introduction and the first verse. Where the first chorus would begin, it goes on into the last choruses, and the recording plays from there to its own end. Nothing is added to that.
+- It has a short introduction and the first verse. Where the first chorus would begin, it goes on into the last choruses, and the recording plays from there to its own end. Nothing is added to that. Only a run over a last chord in free time is left out, and that chord is held for its bar.
 - The chorus after the verse has the chords or the tune of the first one, at the same bars. One in another key has neither, so an earlier one is taken. Nothing is transposed. If the song changes its key after that, so does the short version.
 - Where a tune of the verse follows itself, only the second one stays, because that one leads on. This stops at 70 seconds. The last choruses are played whole, but if they last longer than the first one, only from the section on that leaves about as many bars as that has. More than 120 seconds are too long, and then the song goes on from another chorus.
 - If no chorus fits, the first one closes the song. If its last chord is not one to rest on, the next chord of the band follows. The same goes for a recording that fades out within a phrase, after its last whole phrase.

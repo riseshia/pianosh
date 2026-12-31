@@ -63,11 +63,15 @@ impl Passage {
             .filter(is_inside)
             .map(|&n| {
                 let room = if is_tune(&n) { self.held } else { self.end } - n.start;
-                let is_last = !is_tune(&n) && n.start == closing && self.strokes < self.end;
+                let is_last = n.start + 1 == if is_tune(&n) { self.tune.1 } else { self.strokes };
                 crate::note::Note {
                     start: n.start + self.shift,
                     duration: if is_last { room } else { n.duration.min(room) },
-                    velocity: if is_last { n.velocity.min(loudest) } else { n.velocity },
+                    velocity: if is_last && !is_tune(&n) {
+                        n.velocity.min(loudest)
+                    } else {
+                        n.velocity
+                    },
                     ..n
                 }
             })
@@ -263,7 +267,9 @@ fn verse_and_choruses(sections: &[(usize, &str)]) -> Option<(usize, Vec<Vec<usiz
 
 pub fn shorten(full: &crate::session::Song, heard: &Heard<'_>) -> Option<Short> {
     let last_sound = full.notes.iter().map(|n| n.start).max()?;
-    let bars = &full.bars[..];
+    // The run over a last chord in free time would be long for so short a piece.
+    let closes = full.slowing.first().map_or(i32::MAX, |s| s.0);
+    let bars = &full.bars[..full.bars.partition_point(|b| b.start <= closes)];
     let interval = crate::quantize::interval(heard.beats);
     if interval <= 0.0 || !interval.is_finite() || heard.chords.iter().any(|c| c.tones.len() < 2) {
         return None;
@@ -297,7 +303,7 @@ pub fn shorten(full: &crate::session::Song, heard: &Heard<'_>) -> Option<Short> 
     }
     // Where the recording fades out in a phrase, the one before is the last.
     let is_whole = |&i: &usize| song.is_phrase(i) && song.rings(song.upbeat(bars[i].start)) <= bars[i].start;
-    let own_end = if song.rests(bars.partition_point(|b| b.start <= last_sound) - 1) {
+    let own_end = if closes < i32::MAX || song.rests(bars.partition_point(|b| b.start <= last_sound) - 1) {
         bars.len()
     } else {
         (last + 1..bars.len()).rfind(is_whole).unwrap_or(bars.len())
@@ -415,6 +421,9 @@ pub fn shorten(full: &crate::session::Song, heard: &Heard<'_>) -> Option<Short> 
         if is_struck(closing) {
             passage.strokes = closing + 1;
         }
+    } else if let Some(passage) = passages.last_mut().filter(|p| closes < p.end) {
+        passage.tune.1 = closes + 1;
+        passage.strokes = closes + 1;
     }
     if kept.len() >= full.bars.len() {
         return None;
