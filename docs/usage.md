@@ -84,12 +84,12 @@ The app detects the type of music, which determines the result:
 | Instrumental | A piano arrangement |
 | Song with vocals | A piano arrangement with the vocal melody in the right hand |
 
-To correct the type, select another one from the list next to the song.
+To correct the type, click **Convert again** next to the song and select another one.
 
-To create an accompaniment without the vocal melody, clear **Include the vocal melody in the score** before adding the song. For a song already in the list, click **Leave out vocals**.
+To create an accompaniment without the vocal melody, clear **Include the vocal melody in the score** before adding the song. For a song already in the list, click **Convert again** and clear it there.
 
 > [!WARNING]
-> Changing the type, **Convert again**, **Leave out vocals** and **Add vocals** delete all versions of the song that you have saved.
+> **Convert again** deletes all versions of the song that you have saved.
 
 ### Manage a long list
 
@@ -101,7 +101,7 @@ To delete several songs, or to convert them again:
 2. Click the songs, or tick **Select all on this page**. Songs stay selected when you go to another page.
 3. Click **Delete** or **Convert again** and confirm.
 
-**Convert again** passes over piano recordings and songs without a finished score.
+Each song keeps its type and its vocals. **Convert again** passes over songs without a finished score.
 
 ## Choose an arrangement
 

@@ -1040,6 +1040,31 @@ mod tests {
     }
 
     #[test]
+    fn a_piano_recording_is_converted_again_from_what_was_heard() {
+        let (folder, _held) = begin("piano");
+        let library = open(&folder);
+        let id = ready(&library, &folder);
+        let song = folder.join("songs").join(&id);
+        let beats = |every: usize| -> Vec<f64> { (0..1000).map(|i| if i % every == 0 { 5.0 } else { -5.0 }).collect() };
+        let notes = (0..40).map(|i| f64::from(i) / 2.0);
+        let notes = notes.map(|at| serde_json::json!({ "onset": at, "offset": at + 0.4, "pitch": 60, "velocity": 80 }));
+        let heard = serde_json::json!({
+            "notes": notes.collect::<Vec<_>>(), "beat_logits": beats(25), "downbeat_logits": beats(100),
+        });
+        std::fs::write(song.join("heard-piano.json"), heard.to_string()).unwrap();
+        library.change(&id, super::Version::Full, |_| Ok(())).unwrap();
+        assert!(song.join(super::Version::Full.file()).exists());
+
+        // The models cannot be used here, so hearing it anew would not come to an end.
+        library.analyse_as(&id, "piano", true).unwrap();
+        wait(&library, &id, |status| matches!(status, Some(Status::Ready)));
+        assert!(!song.join(super::Version::Full.file()).exists());
+        let count = |session: &mut scoregen_core::session::Session| Ok(session.song().notes.len());
+        assert_eq!(library.with(&id, super::Version::Full, count).unwrap(), 40);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
     fn a_change_to_the_old_score_is_not_kept_for_the_new() {
         let (folder, _held) = begin("stale");
         let library = open(&folder);

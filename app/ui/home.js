@@ -4,7 +4,6 @@ const { invoke } = window.__TAURI__.core
 const $ = id => document.getElementById(id)
 const element = (tag, props = {}, ...children) => { const e = Object.assign(document.createElement(tag), props); e.append(...children); return e }
 const complain = e => { $('error').textContent = e ? told(e) : ''; $('error').hidden = !e; if (e) $('error').scrollIntoView({ block: 'nearest' }) }
-const warn = text => window.__TAURI__.dialog.ask(text, { title: 'pianosh', kind: 'warning' })
 /** Shows a dialog and waits for the value of the button that closes it, which is empty if it is left. */
 function ask(id) {
   const dialog = $(id)
@@ -12,7 +11,7 @@ function ask(id) {
   dialog.showModal()
   return new Promise(r => dialog.addEventListener('close', () => r(dialog.returnValue), { once: true }))
 }
-$('sure').querySelector('[type=button]').onclick = () => $('sure').close()
+for (const id of ['sure', 'convert']) $(id).querySelector('[type=button]').onclick = () => $(id).close()
 
 // Asked once for what the user has just done. Whoever declines finds a button beside the song.
 const mayAsk = () => localStorage.setItem('ask', 'yes')
@@ -60,7 +59,6 @@ async function refresh() {
   if (songs.some(isUnderWay)) timer = setTimeout(() => refresh().catch(complain), 1000)
 }
 const isUnderWay = s => s.state === 'waiting' || s.state === 'working'
-const canConvert = s => s.state === 'ready' && s.kind !== 'piano'
 const say = (id, text) => { if ($(id).textContent !== text) $(id).textContent = text }
 
 let chosen = new Set(), choosing = false
@@ -77,7 +75,7 @@ function show() {
   $('previous').disabled = page === 1
   $('next').disabled = page === pages
   const now = JSON.stringify([choosing, page, pages, onPage().map(s => ({ ...s, minutes: minutes(s) }))])
-  // Redrawing an unchanged list would close a menu that is open.
+  // A button that is drawn anew between press and release does not hear the click.
   if (now !== drawn) { drawn = now; number(pages); draw(onPage()) }
   count()
 }
@@ -148,7 +146,7 @@ $('remove').onclick = async () => {
   if (await isSure(t('list.ask-remove', { n: list.length }), t('list.remove-about'), t('song.remove'))) await withEach(list, s => invoke('remove_song', { id: s.id }))
 }
 $('again').onclick = async () => {
-  const list = songs.filter(s => chosen.has(s.id) && canConvert(s)), others = chosen.size - list.length
+  const list = songs.filter(s => chosen.has(s.id) && s.state === 'ready'), others = chosen.size - list.length
   if (!list.length) return complain(t('list.none-to-convert'))
   const about = [t('list.arrangements-lost'), ...others ? [t('list.passed-over', { n: others })] : []].join('\n')
   if (!await isSure(t('list.ask-again', { n: list.length }), about, t('song.again'))) return
@@ -159,7 +157,27 @@ $('again').onclick = async () => {
 const minutes = s => s.since ? Math.floor((Date.now() / 1000 - s.since) / 60) : 0
 const kinds = { piano: 'kind.piano', instrumental: 'kind.instrumental', band: 'kind.band' }
 const act = (command, args) => invoke(command, args).then(refresh).catch(complain)
-const controls = row => [...row?.querySelectorAll('a, button, select, input') ?? []]
+const controls = row => [...row?.querySelectorAll('a, button, input') ?? []]
+// The list may have been drawn anew behind the dialog. `place` is counted from the end of the row.
+const backTo = (s, place) => controls([...$('songs').children].find(row => row.dataset.id === s.id)).at(place)?.focus()
+async function remove(s) {
+  const answer = await isSure(t('song.ask-remove', s), t('song.remove-about'), t('song.remove'))
+  backTo(s, -1)
+  if (answer) await act('remove_song', { id: s.id })
+}
+const showVocal = () => { $('sung').hidden = $('kind').value !== 'band' }
+$('kind').onchange = showVocal
+async function convert(s) {
+  $('convert-song').textContent = s.title
+  $('kind').value = s.kind
+  $('with-vocal').checked = s.vocal
+  showVocal()
+  const answer = await ask('convert')
+  backTo(s, -2)
+  if (!answer) return
+  mayAsk()
+  await act('analyse_as', { id: s.id, kind: $('kind').value, vocal: $('with-vocal').checked })
+}
 function draw(songs) {
   const held = document.activeElement.closest('.song'), place = [...$('songs').children].indexOf(held), control = controls(held).indexOf(document.activeElement)
   const rows = songs.map(s => {
@@ -174,22 +192,13 @@ function draw(songs) {
     if (s.state === 'ready') {
       const last = s.short && localStorage.getItem(`version:${s.id}`) || 'full'
       row.append(element('a', { className: 'button main', href: `editor.html?id=${s.id}&version=${last}`, textContent: t('song.open') }))
-      const again = async (kind, vocal, question) => {
-        const sure = await warn(`${question}\n${t('song.arrangements-lost')}`)
-        if (sure) { mayAsk(); await act('analyse_as', { id: s.id, kind, vocal }) }
-        return sure
-      }
-      const select = element('select', { ariaLabel: t('song.kind-of', s), title: t('song.kind-about'), onchange: async () => { if (!await again(select.value, s.vocal, t('song.ask-kind', { kind: t(kinds[select.value]) }))) select.value = s.kind } })
-      Object.entries(kinds).forEach(([kind, name]) => select.append(element('option', { value: kind, textContent: t(name), selected: kind === s.kind })))
-      row.querySelector('.what span').append(` · ${t('song.kind')} `, select)
-      if (canConvert(s)) row.append(element('button', { textContent: t('song.again'), title: t('song.again-about'), onclick: () => again(s.kind, s.vocal, t('song.ask-again')) }))
-      if (s.kind === 'band') row.append(element('button', { textContent: t(s.vocal ? 'song.drop-vocal' : 'song.add-vocal'), onclick: () => again(s.kind, !s.vocal, t(s.vocal ? 'song.ask-drop-vocal' : 'song.ask-add-vocal')) }))
+      row.append(element('button', { textContent: t('song.again'), title: t('song.again-about'), onclick: () => convert(s) }))
     }
     if (s.state === 'unagreed') row.append(element('button', { className: 'main', textContent: t('song.get-model'), onclick: () => agreement().catch(complain) }))
     if (s.state === 'failed') row.append(element('button', { textContent: t('song.retry'), onclick: () => act('retry', { id: s.id }) }))
     if (s.state === 'cancelled') row.append(element('button', { className: 'main', textContent: t('song.start'), onclick: () => { mayAsk(); act('retry', { id: s.id }) } }))
     if (isUnderWay(s)) row.append(element('button', { textContent: t('common.cancel'), ariaLabel: t('song.cancel-named', s), disabled: s.task?.stopping ?? false, onclick: () => act('cancel', { id: s.id }) }))
-    row.append(element('button', { textContent: t('song.remove'), ariaLabel: t('song.remove-named', s), onclick: async () => await warn(`${t('song.ask-remove', s)}\n${t('song.remove-about')}`) && act('remove_song', { id: s.id }) }))
+    row.append(element('button', { textContent: t('song.remove'), ariaLabel: t('song.remove-named', s), onclick: () => remove(s) }))
     return row
   })
   rows.forEach((row, i) => { row.dataset.id = songs[i].id })

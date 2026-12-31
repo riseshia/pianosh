@@ -29,4 +29,4 @@
   .bar { display:flex; align-items:center; gap:10px; flex-wrap:wrap; padding:10px 16px; margin-bottom:10px; position:sticky; top:0; z-index:1 } #count { flex:1 1 80px }
   label.song { cursor:pointer } label.song:hover { background:var(--bg) } label.song:has(:checked) { background:var(--pick) } label.song .what { flex-basis:200px }
   .pages { justify-content:center; margin-top:16px } #numbers { justify-content:center } [aria-current] { background:var(--ink); color:#fff; border-color:var(--ink) }
-  [inert] { opacity:.6 } #sure-about { white-space:pre-line }
+  [inert] { opacity:.6 } #sure-about { white-space:pre-line } #sure h2, #convert-song { overflow-wrap:anywhere }

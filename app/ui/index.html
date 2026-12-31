@@ -40,5 +40,15 @@
     <div class="buttons"><button type="button" data-text="common.cancel"></button><button class="main" value="yes" id="sure-yes"></button></div>
   </form>
 </dialog>
+<dialog id="convert" aria-labelledby="convert-title convert-song" aria-describedby="convert-about">
+  <form method="dialog">
+    <h2 id="convert-title" data-text="song.again"></h2>
+    <p><b id="convert-song"></b></p>
+    <p><label><span data-text="song.kind"></span> <select id="kind"><option value="band" data-text="kind.band"></option><option value="instrumental" data-text="kind.instrumental"></option><option value="piano" data-text="kind.piano"></option></select></label><br><span class="soft small" data-text="song.kind-about"></span></p>
+    <p id="sung"><label><input type="checkbox" id="with-vocal"> <span data-text="home.vocal"></span></label></p>
+    <p id="convert-about" data-text="song.arrangements-lost"></p>
+    <div class="buttons"><button type="button" data-text="common.cancel"></button><button class="main" value="yes" data-text="song.again"></button></div>
+  </form>
+</dialog>
 <script type="module" src="home.js"></script>
 </html>
