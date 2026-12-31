@@ -54,7 +54,8 @@ pianoshがブロックされた場合は、「Windows セキュリティ」→�
 
 ウィンドウが開かない場合は、アプリに必要なWebView2ランタイムがWindowsに入っていない可能性があるので、[Microsoftのサイトからダウンロード](https://go.microsoft.com/fwlink/p/?LinkId=2124703)して開き、終わったらpianoshをもう一度起動します。
 
-**macOS 14以降:** macOS用のアプリは、まだ動作を確認していません。
+**macOS 14以降:** Macでは、解析の動作は確認しましたが、アプリの画面はまだ確認していません。
+表示や操作におかしな点があれば、[お知らせください](https://github.com/riseshia/pianosh/issues)。
 zipファイルを開き、中のアプリを「アプリケーション」フォルダーに移動します。
 Appleに登録されていないアプリなので、最初の起動はmacOSにブロックされます。
 
