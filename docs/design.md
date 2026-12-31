@@ -36,6 +36,8 @@ flowchart LR
 
 **Songs are reduced to what two hands can play.** A note-by-note transcription of a band contains far more. The app keeps the melody and chooses from the rest what matters most (`core/src/compose.rs`). The score made this way follows the recording as closely as a very good amateur can play it. Making it simpler is left to the arrangements.
 
+In a piano recording, a bar of another length needs clear evidence, because music for one piano often seems to begin anew in the middle of a bar. Several bars in a row have to say so if all beats of the odd bar are heard. If one of them is only a guess, the bar was probably counted wrong, and its time is divided into full bars (`core/src/beats.rs`).
+
 The song model hears at most 300 seconds at once, and its answer has room for 5120 tokens. So a longer song is heard in windows, and each later one is told what is already written about its beginning. Where much is played, the room is used up before the window ends, also in a song that fits into one. The model then ends its answer as if the song were over. The app takes this from the length of the answer and goes on with another window (`join` in `listen/src/song.rs`).
 
 The song model writes a melody note by note and always takes what is likeliest next. Where it goes on without a note although one sung note had a probability of a quarter or more and was likelier than any played one, the app writes it (`listen/src/tokens.rs`). This happens at calls and slides, and rarely: three notes in nine songs. Notes are not searched for in the isolated voice, because that finds mostly the ends of written notes and speech.
