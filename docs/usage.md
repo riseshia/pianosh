@@ -46,7 +46,7 @@ If no window appears, your Windows may lack a part that the app needs, the WebVi
 
 **macOS 14 or later:** Open the zip file and move the app to **Applications**. macOS blocks the first start, because the app is not registered with Apple:
 
-1. Open the app and close the message.
+1. Open the app. macOS says that it could not verify the app. Click **Done**, not **Move to Trash**, which would delete it.
 2. Open **System Settings** > **Privacy & Security** and click **Open Anyway** next to the name of the app.
 3. Confirm that you want to open it.
 
