@@ -433,6 +433,8 @@ struct Song<'a> {
     silent: &'a [(i32, i32)],
     /// As in `Style`. The hand needs this long to get ready for the next note of the tune.
     step: i32,
+    /// Seconds from beat to beat.
+    tempo: f64,
 }
 
 impl Song<'_> {
@@ -512,8 +514,8 @@ fn reached(song: &Song<'_>, held: &crate::note::Note, until: i32, range: std::op
 
 /// A piano cannot swell on a held note as a singer does, so the right hand goes on below it.
 fn move_under_held_notes(notes: &mut Notes, line: &[crate::note::Note], song: &Song<'_>) {
-    /// From a note of the tune to the next.
-    const LONG: i32 = TICKS + HALF;
+    /// Seconds from a note of the tune to the next. A string sounds as long in a fast song as in a slow one.
+    const LONG: f64 = 1.2;
     const LONGEST: i32 = 4 * TICKS;
     /// While the little finger holds the note, an octave would keep the hand stretched.
     const REACH: i32 = 9;
@@ -545,7 +547,7 @@ fn move_under_held_notes(notes: &mut Notes, line: &[crate::note::Note], song: &S
             notes.extend(heard);
             continue;
         }
-        if next - held.start < LONG {
+        if f64::from(next - held.start) / f64::from(TICKS) * song.tempo < LONG {
             continue;
         }
         let first = (held.start + HALF + HALF - 1).div_euclid(HALF) * HALF;
@@ -915,6 +917,7 @@ pub fn compose<T: crate::lead::Loudness>(lead: &crate::lead::Lead<T>) -> Option<
         fills: &between,
         silent: &silent,
         step,
+        tempo,
     };
     move_under_held_notes(&mut notes, &line, &song);
     // It may be heard again in each bar.
@@ -1125,6 +1128,7 @@ mod tests {
             fills,
             silent: &[(72, 84)],
             step: super::HALF,
+            tempo: 0.5,
         };
         let mut notes = notes.iter().map(|n| ((n.start, n.pitch), *n)).collect();
         super::move_under_held_notes(&mut notes, line, &song);
@@ -1222,6 +1226,41 @@ mod tests {
     }
 
     #[test]
+    fn a_held_note_rings_alone_in_a_fast_song() {
+        let bars = [BAR];
+        let chord = crate::lead::ChordSpan {
+            start: 0.0,
+            end: 2.0,
+            tones: vec![0, 4, 7],
+            bass: 0,
+        };
+        let line = [
+            crate::note::Note {
+                duration: 72,
+                ..sung(0)
+            },
+            sung(72),
+        ];
+        let added = |tempo: f64| {
+            let song = super::Song {
+                bars: &bars,
+                energies: &[2],
+                spans: &[(0, 96, &chord)],
+                fills: &[],
+                heard: &[],
+                silent: &[],
+                step: super::HALF,
+                tempo,
+            };
+            let mut notes = line.iter().map(|n| ((n.start, n.pitch), *n)).collect();
+            super::move_under_held_notes(&mut notes, &line, &song);
+            notes.keys().filter(|k| (1..72).contains(&k.0)).count()
+        };
+        assert_eq!(added(0.33), 0);
+        assert!(added(0.5) > 0);
+    }
+
+    #[test]
     fn what_the_band_plays_below_a_held_note_replaces_the_rule() {
         let held = crate::note::Note {
             duration: 72,
@@ -1237,6 +1276,7 @@ mod tests {
             heard: &heard,
             silent: &[],
             step: super::HALF,
+            tempo: 0.5,
         };
         let mut notes: super::Notes = [((0, 72), held)].into();
         super::move_under_held_notes(&mut notes, &[held], &song);
