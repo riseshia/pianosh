@@ -184,12 +184,14 @@ No arrangement and no proposal moves, doubles or leaves out a sung note. The pro
 
 Accompaniment that has to be softer than the tune is hard to play, most of all within one hand. Before anything else, `core/src/voicing.rs` therefore leaves out notes that are struck together with the tune, so that the accompaniment is softer by itself. **A little easier** loses only right-hand tones that sound in another octave as well. **Easy** also loses the other right-hand tones, unless the chord would lose its third or the note of the tune is long, and the doubled octaves and spare fifths of the left hand. What remains may then be struck closer to the force of the tune, and the balance stays that of the recording.
 
-Of the changes that help enough, it takes the one that is heard least:
+The model finds slow leaps easy, because there is time for them. But a player who wants something easy has to look for the keys after each of them. So the left hand of **Easy** first gets one place for each bar, from a key to its octave, and that of **A little easier** one for each chord, without a way back within the bar. Of all places it takes the one where the least is lost: the bass keeps its name and rarely goes up an octave, the other notes come down to it and stay above it, and a third that would be muddy down there loses one of its notes. Bars that stay in one place already are not touched.
+
+Of the changes that then help enough, it takes the one that is heard least:
 
 1. Play an octave as a single note.
 2. Play the outer tones of a repeated chord on the beat and an inner tone after it. The rhythm and the harmony stay, and each finger gets twice the time.
 3. Split a repeated chord into its lower and upper tones.
-4. Move tones or a whole figure by an octave.
+4. Move tones by an octave.
 5. Let the last chord ring instead of striking it again.
 
 What is too fast in the tune itself is left alone. Only a slower tempo helps there.

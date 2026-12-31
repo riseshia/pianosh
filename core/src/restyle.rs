@@ -203,7 +203,7 @@ pub fn harmony(right: &[crate::note::Note], left: &[crate::note::Note], bar: cra
 }
 
 /// The chords of the recording in a bar, by beats, without those that are silent. None where not all of them are known.
-fn heard_harmony(chords: &[Change], silences: &[(i32, i32)], bar: crate::note::Bar) -> Option<Harmony> {
+pub(crate) fn heard_harmony(chords: &[Change], silences: &[(i32, i32)], bar: crate::note::Bar) -> Option<Harmony> {
     let mut found = Harmony::new();
     for start in (bar.start..bar_end(bar)).step_by(crate::note::TICKS as usize) {
         let end = start + crate::note::TICKS;

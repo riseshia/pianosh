@@ -410,11 +410,12 @@ impl Session {
         };
         let full = (right.clone(), left.clone());
         let tune = [&sung[..], &melody].concat();
-        let eased = |hands: &crate::arrange::HandPair, aim: f64| {
+        let eased = |hands: &crate::arrange::HandPair, aim: f64, place| {
             let player = crate::ease::Player {
                 size,
                 seconds_per_beat: song.seconds_per_beat,
                 aim,
+                place,
             };
             // The left hand of a band stays below the middle, so what is above came from a line of the instruments.
             let helped = if song.easier.is_some() {
@@ -423,7 +424,7 @@ impl Session {
                 vec![]
             };
             let tune = [&tune[..], &helped].concat();
-            crate::ease::ease(&player, &hands.0, &hands.1, &song.bars, &tune)
+            crate::ease::ease(&player, &hands.0, &hands.1, &song.bars, &tune, &song.harmony)
         };
         let easier = |i: usize| match &song.easier {
             Some(versions) => crate::restyle::full_hands(&versions[i], song.tune.as_ref()),
@@ -436,6 +437,7 @@ impl Session {
         let little = eased(
             &thinner(0, crate::voicing::Thinner::Doubled),
             crate::ease::a_little_below(effort(&full)),
+            crate::ease::Place::Chord,
         );
         let stages = crate::threads::at_once(STAGES, |stage| match stage {
             former if crate::restyle::FORMER.contains(&former) => (vec![], vec![]),
@@ -443,11 +445,12 @@ impl Session {
             crate::restyle::EASY => {
                 let enough = effort(&little) - crate::ease::STEP;
                 let hands = thinner(1, crate::voicing::Thinner::Spare);
+                let eased = |aim| eased(&hands, aim, crate::ease::Place::Bar);
                 crate::ease::CLEARLY_BELOW
                     .into_iter()
-                    .map(|aim| eased(&hands, aim))
+                    .map(eased)
                     .find(|hands| effort(hands) <= enough)
-                    .unwrap_or_else(|| eased(&hands, crate::ease::CLEARLY_BELOW[0]))
+                    .unwrap_or_else(|| eased(crate::ease::CLEARLY_BELOW[0]))
             }
             _ => crate::restyle::restyle(
                 (&right, &left),

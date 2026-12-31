@@ -24,6 +24,16 @@ pub struct Player {
     pub seconds_per_beat: f64,
     /// The effort to stay below where that is possible, as in `playing::Effort`.
     pub aim: f64,
+    pub place: Place,
+}
+
+/// How long the left hand stays in one place. The effort does not ask for this, because a way that there is time for
+/// costs little. But whoever looks for something easy has to look for the keys each time.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Place {
+    /// As long as a chord. The hand does not come back within the bar.
+    Chord,
+    Bar,
 }
 
 /// The effort to stay below for a version that is a little easier than a song that takes this effort.
@@ -144,6 +154,7 @@ pub fn within_reach(
         // A chord by itself takes no time.
         seconds_per_beat: 1.0,
         aim: crate::pose::REACHED,
+        place: Place::Chord,
     };
     let groups = crate::note::group_by_start(notes).into_iter();
     groups
@@ -485,69 +496,176 @@ fn lighten_leaps(player: &Player, groups: &mut [Group], left: &[crate::note::Not
     }
 }
 
-/// Put whole figures of the left hand an octave higher or lower where that spares a leap.
-fn move_figures(
-    player: &Player,
-    groups: &mut [Group],
+fn spread(notes: &[crate::note::Note]) -> i32 {
+    let pitches = notes.iter().map(|n| n.pitch);
+    pitches.clone().max().unwrap_or(0) - pitches.min().unwrap_or(0)
+}
+
+/// The left hand from one key to its octave, for chords that follow each other, and how much is lost by that. The bass
+/// of each chord keeps its name, and the other notes stay above it where there is room.
+fn between(
+    low: i32,
+    chords: &[&[Group]],
     right: &[crate::note::Note],
-    changes: &[i32],
     sung: &crate::arrange::NoteKeys,
-) {
-    let hand = crate::note::Hand::Left;
-    let units = units(groups, changes);
-    let flagged: std::collections::BTreeSet<usize> = player.hard(groups, hand).into_iter().collect();
-    let mut same = std::collections::BTreeMap::<Vec<(i32, Vec<i32>)>, Vec<&Unit>>::new();
-    for u in &units {
-        let content = groups[u.first..u.stop]
-            .iter()
-            .map(|(s, g)| (s - u.start, g.iter().map(|n| n.pitch).collect()))
-            .collect();
-        same.entry(content).or_default().push(u);
-    }
-    let fits = |u: &Unit, shift: i32, groups: &[Group]| {
-        groups[u.first..u.stop].iter().enumerate().all(|(i, (s, g))| {
-            let end = g.iter().map(|n| n.start + n.duration).max().unwrap_or(*s);
+) -> Option<(f64, Vec<Group>)> {
+    /// What it counts to move the bass by an octave. For the other notes it is 1, shared by those struck together.
+    const BASS: f64 = 2.0;
+    /// It would no longer be the bass.
+    const UNDER_BASS: f64 = 2.0;
+    /// Thirds and seconds are muddy below this.
+    const CLEAR: i32 = 48;
+    const LEFT_OUT: f64 = 1.0;
+    /// A note above the right hand.
+    const CROSSED: f64 = 4.0;
+    let mut lost = 0.0;
+    let mut moved: Vec<Group> = vec![];
+    for groups in chords {
+        let is_free = |n: &crate::note::Note| !sung.contains(&crate::arrange::key(n));
+        let free = groups.iter().flat_map(|(_, g)| g).filter(|n| is_free(n));
+        let bass = free.map(|n| n.pitch).min();
+        let bottom = low + bass.map_or(0, |bass| (bass - low).rem_euclid(OCTAVE));
+        if bass.is_some() && !(LOWEST..=HIGHEST_BASS).contains(&bottom) {
+            return None;
+        }
+        for (start, before) in *groups {
             let above = right
                 .iter()
-                .filter(|n| n.start < end && n.start + n.duration > *s)
-                .map(|n| n.pitch)
-                .min()
-                .unwrap_or(128);
-            g.iter().all(|n| !sung.contains(&crate::arrange::key(n)))
-                && g[0].pitch + shift >= LOWEST
-                && g[g.len() - 1].pitch + shift < above
-                && (i > 0 || shift < 0 || g[0].pitch + shift <= HIGHEST_BASS)
-        })
-    };
-    for all in same.into_values() {
-        // The leap to a figure may as well be spared by moving the one before it.
-        if !all.iter().any(|u| flagged.range(u.first..=u.stop).next().is_some()) {
-            continue;
-        }
-        let mut best: Option<(f64, i32)> = None;
-        for shift in [OCTAVE, -OCTAVE] {
-            if !all.iter().all(|u| fits(u, shift, groups)) {
-                continue;
-            }
-            let (mut before, mut after) = (Load::default(), Load::default());
-            for u in all.iter().step_by(all.len().div_ceil(TRIED)) {
-                let (from, to) = (u.first.saturating_sub(2), (u.stop + 2).min(groups.len()));
-                let mut around = groups[from..to].to_vec();
-                before += player.load(&around, hand);
-                for (_, g) in &mut around[u.first - from..u.stop - from] {
-                    g.iter_mut().for_each(|n| n.pitch += shift);
+                .filter(|n| n.start <= *start && *start < n.start + n.duration);
+            let above = above.map(|n| n.pitch).min().unwrap_or(128);
+            let mut group = before.clone();
+            let share = 1.0 / group.len() as f64;
+            for n in &mut group {
+                if !is_free(n) {
+                    lost += f64::from(u8::from(!(low..=low + OCTAVE).contains(&n.pitch)));
+                    continue;
                 }
-                after += player.load(&around, hand);
+                let octaves = |pitch: i32| f64::from((pitch - n.pitch).abs() / OCTAVE);
+                let pitch = if Some(n.pitch) == bass {
+                    lost += BASS * octaves(bottom);
+                    bottom
+                } else {
+                    let same = (low..=low + OCTAVE).filter(|p| (p - n.pitch) % OCTAVE == 0);
+                    let nearest = same.min_by_key(|p| (*p <= bottom, (p - n.pitch).abs()))?;
+                    lost += share * octaves(nearest) + if nearest < bottom { UNDER_BASS } else { 0.0 };
+                    nearest
+                };
+                lost += if pitch >= above { CROSSED } else { 0.0 };
+                n.pitch = pitch;
             }
-            if after.is_worth(before) && best.is_none_or(|(least, _)| after.over < least) {
-                best = Some((after.over, shift));
+            group.sort_by_key(|n| n.pitch);
+            group.dedup_by_key(|n| n.pitch);
+            // The third says more about the chord than the fifth or the octave.
+            let is_third = |n: &crate::note::Note| ![0, 7].contains(&(n.pitch - bottom).rem_euclid(OCTAVE));
+            while let Some(i) =
+                (1..group.len()).find(|&i| group[i - 1].pitch < CLEAR && group[i].pitch - group[i - 1].pitch < 5)
+                && let Some(gone) = [i, i - 1]
+                    .into_iter()
+                    .filter(|&i| is_free(&group[i]) && group[i].pitch != bottom)
+                    .min_by_key(|&i| is_third(&group[i]))
+            {
+                group.remove(gone);
+                lost += LEFT_OUT;
+            }
+            // A note of the tune in the left hand stays, and the rest must be in reach of it. The lowest note that opens a
+            // chord is its bass, also where a lower one follows.
+            let is_same = |a: &crate::note::Note, b: &crate::note::Note| (a.pitch - b.pitch) % OCTAVE == 0;
+            if spread(&group) > spread(before).max(OCTAVE) || *start == groups[0].0 && !is_same(&group[0], &before[0]) {
+                return None;
+            }
+            moved.push((*start, group));
+        }
+    }
+    Some((lost, moved))
+}
+
+/// Keeps the left hand in one place, in bars that are the same alike.
+fn stay(
+    place: Place,
+    groups: &mut [Group],
+    right: &[crate::note::Note],
+    // The first of all chords of a bar begins with it.
+    chords: &[Vec<i32>],
+    sung: &crate::arrange::NoteKeys,
+) {
+    let range = |part: &[Group]| -> Option<(i32, i32)> {
+        let pitches = || part.iter().flat_map(|(_, g)| g).map(|n| n.pitch);
+        Some((pitches().min()?, pitches().max()?))
+    };
+    let is_wide = |part: &[Group]| range(part).is_some_and(|(low, high)| high - low > OCTAVE);
+    let starts: Vec<i32> = chords.iter().map(|c| c[0]).collect();
+    let mut same = std::collections::BTreeMap::<_, Vec<(Unit, &Vec<i32>)>>::new();
+    for bar in units(groups, &starts) {
+        let own = &chords[starts.partition_point(|s| *s <= bar.start) - 1];
+        let from_bar = |tick: i32| tick - bar.start;
+        let content: Vec<(i32, Vec<i32>)> = groups[bar.first..bar.stop]
+            .iter()
+            .map(|(s, g)| (from_bar(*s), g.iter().map(|n| n.pitch).collect()))
+            .collect();
+        let changes: Vec<i32> = own.iter().copied().map(from_bar).collect();
+        same.entry((content, changes)).or_default().push((bar, own));
+    }
+    for bars in same.into_values() {
+        // The attacks of each chord.
+        let parts: Vec<Vec<std::ops::Range<usize>>> = bars
+            .iter()
+            .map(|(bar, own)| {
+                let place = |start: &i32| bar.first + groups[bar.first..bar.stop].partition_point(|(s, _)| s < start);
+                let ends = own.iter().skip(1).map(place).chain([bar.stop]);
+                own.iter()
+                    .map(place)
+                    .zip(ends)
+                    .map(|(a, b)| a..b)
+                    .filter(|r| !r.is_empty())
+                    .collect()
+            })
+            .collect();
+        // The chords from one to another, moved as in the place where the least is lost.
+        let nearer = |groups: &[Group], part: std::ops::Range<usize>| -> Option<Vec<Vec<Group>>> {
+            (LOWEST - OCTAVE..=HIGHEST_BASS)
+                .filter_map(|low| {
+                    let mut sum = 0.0;
+                    let mut all = vec![];
+                    for parts in &parts {
+                        let own: Vec<&[Group]> = parts[part.clone()].iter().map(|r| &groups[r.clone()]).collect();
+                        let (lost, moved) = between(low, &own, right, sung)?;
+                        sum += lost;
+                        all.push(moved);
+                    }
+                    Some((sum, all))
+                })
+                .min_by(|a, b| a.0.total_cmp(&b.0))
+                .map(|(_, all)| all)
+        };
+        let put = |groups: &mut [Group], part: std::ops::Range<usize>, moved: Vec<Vec<Group>>| {
+            for (parts, moved) in parts.iter().zip(moved) {
+                let first = parts[part.start].start;
+                groups[first..first + moved.len()].clone_from_slice(&moved);
+            }
+        };
+        let count = parts[0].len();
+        if place == Place::Chord {
+            for i in 0..count {
+                if is_wide(&groups[parts[0][i].clone()])
+                    && let Some(moved) = nearer(groups, i..i + 1)
+                {
+                    put(groups, i..i + 1, moved);
+                }
             }
         }
-        let Some((_, shift)) = best else { continue };
-        for u in all {
-            for (_, g) in &mut groups[u.first..u.stop] {
-                g.iter_mut().for_each(|n| n.pitch += shift);
-            }
+        // Which way the hand has to go from one chord to the next.
+        let places: Vec<(i32, i32)> = parts[0].iter().filter_map(|r| range(&groups[r.clone()])).collect();
+        let ways: std::collections::BTreeSet<i32> = places
+            .windows(2)
+            .filter(|w| w[0].1.max(w[1].1) - w[0].0.min(w[1].0) > OCTAVE)
+            .map(|w| (w[1].0 + w[1].1 - w[0].0 - w[0].1).signum())
+            .collect();
+        let bar = parts[0][0].start..parts[0][count - 1].end;
+        if is_wide(&groups[bar])
+            && (place == Place::Bar || ways.len() > 1)
+            && let Some(moved) = nearer(groups, 0..count)
+        {
+            put(groups, 0..count, moved);
         }
     }
 }
@@ -559,6 +677,8 @@ pub fn ease(
     bars: &[crate::note::Bar],
     // What is sung, and what the hands play where nobody sings.
     tune: &[crate::note::Note],
+    // As in `Song::harmony`.
+    harmony: &[crate::restyle::Change],
 ) -> crate::arrange::HandPair {
     let sung = &tune.iter().map(crate::arrange::key).collect();
     let flat = |groups: Vec<Group>| groups.into_iter().flat_map(|(_, g)| g).collect::<Vec<_>>();
@@ -572,17 +692,17 @@ pub fn ease(
     lighten_leaps(player, &mut above, left, sung);
     let right = flat(above);
     let mut below = narrow(left, crate::note::Hand::Left);
-    change_figures(player, &mut below, bars, sung);
-    let mut changes: Vec<i32> = bars
+    let chords: Vec<Vec<i32>> = bars
         .iter()
-        .flat_map(|&bar| {
-            let found = crate::restyle::harmony(&right, left, bar);
-            std::iter::once(bar.start).chain(found.into_iter().map(|c| c.start))
+        .map(|&bar| {
+            let heard = crate::restyle::heard_harmony(harmony, &[], bar);
+            let found = heard.unwrap_or_else(|| crate::restyle::harmony(&right, left, bar));
+            let changes = found.into_iter().map(|c| c.start).filter(|s| *s > bar.start);
+            std::iter::once(bar.start).chain(changes).collect()
         })
         .collect();
-    changes.sort_unstable();
-    changes.dedup();
-    move_figures(player, &mut below, &right, &changes, sung);
+    stay(player.place, &mut below, &right, &chords, sung);
+    change_figures(player, &mut below, bars, sung);
     crate::arrange::separate_hands(right, flat(below))
 }
 

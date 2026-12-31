@@ -19,9 +19,10 @@ fn eased(song: &Song, span: f64, aim: f64) -> scoregen_core::arrange::HandPair {
         size: scoregen_core::hand::Size { span },
         seconds_per_beat: 0.5,
         aim,
+        place: scoregen_core::ease::Place::Chord,
     };
     let sung = song.tune.as_ref().map_or(&[][..], |t| &t.notes);
-    scoregen_core::ease::ease(&player, &song.hands.0, &song.hands.1, &song.bars, sung)
+    scoregen_core::ease::ease(&player, &song.hands.0, &song.hands.1, &song.bars, sung, &[])
 }
 
 /// Starts and pitches of what is sung.
@@ -124,6 +125,7 @@ fn player(seconds_per_beat: f64) -> scoregen_core::ease::Player {
         size: scoregen_core::hand::Size { span: 20.0 },
         seconds_per_beat,
         aim: AIMS[1],
+        place: scoregen_core::ease::Place::Chord,
     }
 }
 
@@ -135,7 +137,7 @@ fn what_is_comfortable_stays_whole() {
     let left: Vec<_> = (0..16)
         .flat_map(|i| [48, 52, 55].map(|p| note(i * 24, 24, p)))
         .collect();
-    let now = scoregen_core::ease::ease(&player(0.6), &right, &left, &four_bars(), &[]);
+    let now = scoregen_core::ease::ease(&player(0.6), &right, &left, &four_bars(), &[], &[]);
     assert_eq!(now, (right, left));
 }
 
@@ -145,7 +147,7 @@ fn hurried_chords_keep_their_rhythm_and_harmony() {
     let left: Vec<_> = (0..32)
         .flat_map(|i| [48, 52, 55].map(|p| note(i * 12, 12, p)))
         .collect();
-    let now = scoregen_core::ease::ease(&player(0.3), &[], &left, &four_bars(), &[]).1;
+    let now = scoregen_core::ease::ease(&player(0.3), &[], &left, &four_bars(), &[], &[]).1;
     let groups = scoregen_core::note::group_by_start(&now);
     assert_eq!(groups.len(), 32);
     assert!(now.len() < left.len());
@@ -153,4 +155,59 @@ fn hurried_chords_keep_their_rhythm_and_harmony() {
         let tones: std::collections::BTreeSet<_> = beat.iter().flat_map(|(_, g)| g).map(|n| n.pitch).collect();
         assert_eq!(tones, [48, 52, 55].into());
     }
+}
+
+/// A slow way costs little effort, but it is still a way.
+#[test]
+fn the_left_hand_stays_in_one_place() {
+    let bar = [(0, 36), (24, 52), (24, 55), (48, 43), (72, 57), (72, 60)];
+    let left: Vec<_> = (0..4)
+        .flat_map(|i| bar.map(|(start, pitch)| note(i * 96 + start, 24, pitch)))
+        .collect();
+    let player = scoregen_core::ease::Player {
+        place: scoregen_core::ease::Place::Bar,
+        ..player(1.0)
+    };
+    let now = scoregen_core::ease::ease(&player, &[], &left, &four_bars(), &[], &[]).1;
+    let struck = |notes: &[scoregen_core::note::Note]| -> Vec<i32> {
+        scoregen_core::note::group_by_start(notes)
+            .into_iter()
+            .map(|(start, _)| start)
+            .collect()
+    };
+    assert_eq!(struck(&now), struck(&left));
+    for bar in four_bars() {
+        let pitches = now
+            .iter()
+            .filter(|n| (bar.start..bar.start + 96).contains(&n.start))
+            .map(|n| n.pitch);
+        let (low, high) = (pitches.clone().min().unwrap(), pitches.max().unwrap());
+        assert!(low % 12 == 0 && high - low <= 12, "{low} to {high}");
+    }
+}
+
+#[test]
+fn the_left_hand_moves_with_the_chord_or_with_the_bar() {
+    let left: Vec<_> = (0..4)
+        .flat_map(|i| [(0, 36), (24, 43), (48, 53), (72, 57)].map(|(start, pitch)| note(i * 96 + start, 24, pitch)))
+        .collect();
+    let harmony: Vec<_> = (0..8)
+        .map(|i| scoregen_core::restyle::Change {
+            start: i * 48,
+            end: (i + 1) * 48,
+            bass: [0, 5][i as usize % 2],
+            chord: [vec![0, 4, 7], vec![0, 5, 9]][i as usize % 2].clone(),
+        })
+        .collect();
+    let eased = |place| {
+        let player = scoregen_core::ease::Player { place, ..player(1.0) };
+        scoregen_core::ease::ease(&player, &[], &left, &four_bars(), &[], &harmony).1
+    };
+    assert_eq!(eased(scoregen_core::ease::Place::Chord), left);
+    let pitches: Vec<i32> = eased(scoregen_core::ease::Place::Bar)
+        .iter()
+        .take(4)
+        .map(|n| n.pitch)
+        .collect();
+    assert_eq!(pitches, [36, 43, 41, 45]);
 }

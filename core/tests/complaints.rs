@@ -1434,8 +1434,9 @@ fn a_hard_figure_gets_easier_in_the_same_way_each_time() {
                 size: scoregen_core::hand::Size { span: 20.0 },
                 seconds_per_beat,
                 aim: 0.6,
+                place: scoregen_core::ease::Place::Chord,
             };
-            let (_, eased) = scoregen_core::ease::ease(&player, &right, &left, &bars, &right);
+            let (_, eased) = scoregen_core::ease::ease(&player, &right, &left, &bars, &right, &[]);
             let rhythm = |bar: &scoregen_core::note::Bar| -> Vec<_> {
                 let own = scoregen_core::note::group_by_start(&scoregen_core::restyle::in_bar(&eased, *bar));
                 own.iter()
