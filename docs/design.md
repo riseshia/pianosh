@@ -162,7 +162,7 @@ The app estimates difficulty by simulating both hands. The number of notes is no
 1. `core/src/pose.rs` finds how a hand of the player's span can hold a set of keys, and how close that brings its joints to their limits.
 2. `core/src/fingering.rs` scores how usual a choice of fingers is among pianists. Its weights were fitted to printed fingerings.
 3. `core/src/playing.rs` combines both. For each hand, dynamic programming finds the usual fingers that do not strain it. The effort of a chord or note is the largest share of a limit that it takes: opening the hand, moving in time, or striking again in time.
-4. `core/src/hand.rs` takes the hardest moment of each two-second window. The difficulty is the mean of the hardest 10% of the windows, scaled to at most 20. The limits in the model are those of amateurs, and 20 stands for 1.36 times these, which one professional tremolo reached. On top comes a small cost each time that a hand goes to keys that it cannot reach from where it is, also when there is time: the player has to look for them and may miss them. It grows with the logarithm of the way, as in Fitts's law. Nobody has measured how large it is at the piano. The amount was chosen by comparing the numbers of about 250 classical pieces with their published grades: with it they follow the grades better, among hard pieces above all, and among easy ones it changes little.
+4. `core/src/hand.rs` takes the hardest moment of each two-second window. The difficulty is the mean of the hardest 10% of the windows, scaled to at most 20. The limits in the model are those of amateurs, and 20 stands for 1.72 times these, the median of classical pieces with the highest published grade. This only sets the scale of the number that is shown. The easier arrangements aim at shares of the limits (see below). On top comes a small cost each time that a hand goes to keys that it cannot reach from where it is, also when there is time: the player has to look for them and may miss them. It grows with the logarithm of the way, as in Fitts's law. Nobody has measured how large it is at the piano. The amount was chosen by comparing the numbers of about 250 classical pieces with their published grades: with it they follow the grades better, among hard pieces above all, and among easy ones it changes little.
 
 To see the hands play in 3D, run the following command and open the page that it writes. The page loads three.js from the internet.
 
@@ -205,7 +205,7 @@ What is too fast in the tune itself is left alone. Only a slower tempo helps the
 ### Limitations
 
 - The limits for moving the hand, the resting position of the joints and the strike rate of the thumb are estimates.
-- On 19 pieces with published grades, the rank correlation was 0.66. The widest chord alone did as well, so do not compare different pieces by this number. It is meant for versions of the same song.
+- On about 250 classical pieces with published grades, the rank correlation was 0.76. Counting the strokes helped about as much as the cost of far keys. The number is a rough estimate, so do not compare different pieces by it. It is meant for versions of the same song.
 - Coordination between the hands, fatigue and keys that are held down are not modelled.
 
 ## User interface

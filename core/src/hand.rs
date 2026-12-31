@@ -50,10 +50,11 @@ pub fn difficulty(
     duration: f64,
     size: Size,
 ) -> f64 {
-    /// The limits of the model are those of amateurs. A professional tremolo came to this much of them.
-    const PROFESSIONAL: f64 = 1.36;
+    /// The limits of the model are those of amateurs. The median of classical pieces with the highest published grade
+    /// came to this much of them. A rough estimate, good enough to compare versions of the same song.
+    const HIGHEST_GRADE: f64 = 1.72;
     const MOST: f64 = 20.0;
-    (MOST * hardest_tenth(hands, seconds_per_beat, duration, size, looks) / PROFESSIONAL).min(MOST)
+    (MOST * hardest_tenth(hands, seconds_per_beat, duration, size, looks) / HIGHEST_GRADE).min(MOST)
 }
 
 /// What it takes to find the keys of each attack that the hand cannot reach from the one before.
