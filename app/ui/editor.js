@@ -137,13 +137,19 @@ $('credits').onclose = async () => {
   } catch (e) { fail(e) }
 }
 const hitAt = bar => document.querySelector(`.hit[data-bar="${bar}"]`)
-/** The chosen bar if it can be seen, or else the first that can. */
+/** The bar that stayed in its place when the score was last drawn, and how far that was scrolled then. */
+let held = null
+addEventListener('resize', () => { held = null })
+/** The bar that sounds or else the chosen one if it can be seen, or else the first that can. */
 function anchor() {
   const view = $('score').getBoundingClientRect(), seen = bar => { const r = hitAt(bar)?.getBoundingClientRect(); return r && r.bottom > view.top && r.top < view.bottom ? r.top : null }
-  const bars = picked == null ? [] : [picked]
-  for (const bar of [...bars, ...Array(state.bars).keys()]) {
+  const sounding = paper.sounding && state.barBeats.findLastIndex(b => b <= paper.sounding.beat + 0.01)
+  // The first bar of a line is an earlier one in every other version, so the score would creep back with each change.
+  const same = held?.scroll === $('score').scrollTop ? held : null
+  for (const bar of [...[sounding, picked, same?.bar].filter(b => b != null), ...Array(state.bars).keys()]) {
     const top = seen(bar)
-    if (top != null) return { bar, top }
+    // Near an end it may not have reached its place, which it does in the next version.
+    if (top != null) return bar === same?.bar ? same : { bar, top }
   }
 }
 let asked = 0
@@ -164,7 +170,10 @@ async function drawScore() {
   for (const line of paper.lines) for (const { left, right } of line.bars) line.box.append(area(bar++, line, left, right))
   mark()
   // Versions do not break their lines at the same bars.
-  if (kept) $('score').scrollTop += hitAt(kept.bar).getBoundingClientRect().top - kept.top
+  if (kept) {
+    $('score').scrollTop += hitAt(kept.bar).getBoundingClientRect().top - kept.top
+    held = { ...kept, scroll: $('score').scrollTop }
+  }
 }
 // Clickable areas lie over the engraving because staves have no fill to click on.
 function area(bar, line, left, right) {
@@ -345,7 +354,7 @@ function drawMap() {
     const on = section == null ? picked == null : picked != null && concerned().includes(section)
     const b = element('button', { title, className: [on && 'on', section == null && 'whole', section != null && changed.includes(section) && 'changed'].filter(Boolean).join(' '), onclick: () => {
       pick(section == null ? null : state.sections[section].first, section != null)
-      if (section != null) hitAt(state.sections[section].first)?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+      if (section != null) hitAt(state.sections[section].first)?.scrollIntoView({ block: 'center' })
     } }, element('b', { textContent: name }), element('span', { textContent: about }))
     b.dataset.section = section ?? 'all'
     b.ariaPressed = on
@@ -393,9 +402,9 @@ function drawSide() {
   box.scrollTop = at
 }
 function drawFooter() {
-  $('compare').classList.toggle('idle', trial == null)
-  $('old').ariaPressed = !showNew
-  $('new').ariaPressed = showNew
+  $('old').disabled = $('new').disabled = trial == null
+  $('old').ariaPressed = trial != null && !showNew
+  $('new').ariaPressed = trial != null && showNew
   $('apply').disabled = trial == null
   $('apply').textContent = trial == null ? t('editor.choose') : t('editor.apply', { place: target() })
   $('undo').disabled = !state.arrangements.undoable
@@ -438,11 +447,12 @@ async function change(command, args, text) {
   if (busy) return listArrangements()
   busy = true
   try {
-    const old = levels(), opened = state.arrangements.open
+    const old = levels(), opened = state.arrangements.open, wanted = trial
     state = await call(command, args)
-    trial = null
+    // Another one may have been chosen while the notes were changed.
+    if (!text || trial === wanted || trial === currentStage()) trial = null
     showNew = true
-    before = text ? old : null
+    before = text && trial == null ? old : null
     listArrangements()
     const isNew = text && opened == null && state.arrangements.open != null
     if (text) toast(isNew ? `${text} · ${t('version.saved', { name: current() })}` : text, command !== 'undo' && command !== 'redo')
@@ -476,7 +486,7 @@ async function openVersion(version, index) {
   const before = open.version
   stop()
   // The full and the short version do not have the same bars.
-  if (version !== before) picked = null
+  if (version !== before) picked = held = null
   trial = null
   open.version = version
   try {
