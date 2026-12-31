@@ -38,3 +38,18 @@ $('delete').onclick = async () => {
   await show()
 }
 show().catch(complain)
+
+let newer
+invoke('app_version').then(({ number, looks }) => { $('version').textContent = t('update.in-use', { version: number }); $('looks').checked = looks }).catch(complain)
+$('looks').onchange = () => { say('found', ''); invoke('set_update_looks', { on: $('looks').checked }).catch(e => say('found', told(e))) }
+$('look').onclick = async () => {
+  $('look').disabled = true
+  say('found', t('update.looking'))
+  try {
+    newer = await invoke('look_for_update')
+    say('found', newer ? t('update.news', { version: newer }) : t('update.none'))
+  } catch (e) { newer = null; say('found', told(e)) }
+  $('open-update').hidden = !newer
+  $('look').disabled = false
+}
+$('open-update').onclick = () => invoke('open_update_page', { number: newer }).catch(e => say('found', told(e)))

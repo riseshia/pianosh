@@ -5,9 +5,11 @@ mod awake;
 mod library;
 mod pdf;
 mod sound;
+mod update;
 mod weights;
 
 type Library<'a> = tauri::State<'a, std::sync::Arc<crate::library::Library>>;
+type Updates<'a> = tauri::State<'a, std::sync::Arc<crate::update::Updates>>;
 type Changed = Result<crate::library::Opened, scoregen_core::message::Message>;
 
 /// Which score a command is about.
@@ -92,6 +94,47 @@ fn open_model_folder(library: Library) -> Result<(), scoregen_core::message::Mes
 #[tauri::command(async)]
 fn delete_model(library: Library) -> Result<(), scoregen_core::message::Message> {
     library.delete_model()
+}
+
+/// The version in use, and whether the app looks for a newer one by itself.
+#[derive(serde::Serialize)]
+struct InUse {
+    number: crate::update::Number,
+    looks: bool,
+}
+
+#[tauri::command]
+fn app_version(updates: Updates) -> InUse {
+    InUse {
+        number: updates.current(),
+        looks: updates.is_on(),
+    }
+}
+
+#[tauri::command(async)]
+fn set_update_looks(updates: Updates, on: bool) -> Result<(), scoregen_core::message::Message> {
+    updates.turn(on)
+}
+
+#[tauri::command]
+fn update_news(updates: Updates) -> Option<crate::update::Number> {
+    updates.news()
+}
+
+#[tauri::command(async)]
+fn close_update_news(updates: Updates, number: crate::update::Number) -> Result<(), scoregen_core::message::Message> {
+    updates.close(number)
+}
+
+#[tauri::command(async)]
+fn look_for_update(updates: Updates) -> Result<Option<crate::update::Number>, scoregen_core::message::Message> {
+    updates.look(crate::library::now(), crate::update::ask)
+}
+
+#[tauri::command(async)]
+fn open_update_page(number: crate::update::Number) -> Result<(), scoregen_core::message::Message> {
+    tauri_plugin_opener::open_url(number.page(), None::<&str>)
+        .map_err(|e| scoregen_core::message::Message::with("error.open-page", e))
 }
 
 #[tauri::command(async)]
@@ -306,6 +349,15 @@ fn main() {
             let shipped = app.path().resource_dir()?.join("models");
             let listener = crate::analysis::Listener::new(shipped, folder.join("models"));
             app.manage(crate::library::Library::open(folder.join("songs"), listener)?);
+            let current = env!("CARGO_PKG_VERSION").parse()?;
+            let updates = std::sync::Arc::new(crate::update::Updates::open(folder.join("update.json"), current));
+            app.manage(updates.clone());
+            let handle = app.handle().clone();
+            std::thread::spawn(move || {
+                updates.look_daily(crate::library::now(), crate::update::ask);
+                // The song list may have been shown before the answer came.
+                let _ = tauri::Emitter::emit(&handle, "update-news", ());
+            });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -319,6 +371,12 @@ fn main() {
             set_finger_numbers,
             open_model_folder,
             delete_model,
+            app_version,
+            set_update_looks,
+            update_news,
+            close_update_news,
+            look_for_update,
+            open_update_page,
             add_song,
             analyse_as,
             set_title,

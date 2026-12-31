@@ -19,7 +19,7 @@ The app gets the models from the addresses where their authors publish them. Two
 
 To see how much space the models take, or to delete them, click **Settings** on the song list. The settings also show whether songs are analysed on the graphics card or on the slower CPU.
 
-Audio is processed on your computer and is not uploaded.
+Audio is processed on your computer and is not uploaded. The app goes online to download the models, and at most once a day to ask GitHub whether there is a new version.
 
 ## Get the app
 
@@ -46,6 +46,12 @@ If no window appears, your Windows may lack a part that the app needs, the WebVi
 1. Open the app and close the message.
 2. Open **System Settings** > **Privacy & Security** and click **Open Anyway** next to the name of the app.
 3. Confirm that you want to open it.
+
+### Hear of new versions
+
+When a new version is out, the song list says so. Click **Open download page** to get it, or **Dismiss** to hide the line until the next version. The app does not update itself.
+
+To look at any time, click **Settings** on the song list, then **Check for updates**. If the app should not look by itself, clear **Check for a new version when the app starts** there. The app only asks GitHub which version is the latest, and sends nothing about your songs.
 
 ### Update or remove the app on Windows
 

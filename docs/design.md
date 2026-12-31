@@ -216,6 +216,10 @@ The interface in `app/ui` uses plain JavaScript modules without a build step. Ve
 
 Texts are stored in `app/ui/locales/<language>.json`. Rust code returns message keys such as `error.save`, never display text. `core/tests/texts.rs` fails if a key is missing or unused, if placeholders differ between languages, or if the source contains Korean or Japanese text.
 
+### New versions
+
+At the start, at most once a day, the app asks GitHub's API for the latest release (`app/src/update.rs`). The API is documented to leave out drafts and pre-releases, while the page `releases/latest` is only documented as a link. If there is no answer or an odd one, nothing is said. GitHub allows 60 such requests an hour for one address, so in a large network the app may learn of a version a day later. The app never downloads or replaces itself, since the files are not signed. It opens the page of the release, whose address it makes from the version number.
+
 ## Data storage
 
 Songs and settings are stored in the app data folder (`%APPDATA%\dev.pianosh.app` on Windows).
@@ -229,6 +233,7 @@ Songs and settings are stored in the app data folder (`%APPDATA%\dev.pianosh.app
 | `songs/<id>/full.json`, `short.json` | Saved arrangements of the full and the shortened song, and the changes that are not saved yet |
 | `songs/hand.json` | Hand span |
 | `songs/finger-numbers.json` | Whether scores have finger numbers |
+| `update.json` | When the app last looked for a new version, and what it found |
 | `models/` | Downloaded weights of the models |
 
 ## Tests

@@ -211,3 +211,19 @@ function draw(songs) {
   ;(all[same ? Math.min(control, all.length - 1) : all.length - 1] ?? $('drop')).focus({ preventScroll: true })
 }
 refresh().catch(complain)
+
+let newer
+async function tell() {
+  newer = await invoke('update_news')
+  $('news').hidden = !newer
+  if (newer) say('news-text', t('update.news', { version: newer }))
+}
+$('news-open').onclick = () => { complain(); invoke('open_update_page', { number: newer }).catch(complain) }
+$('news-close').onclick = async () => {
+  complain()
+  await invoke('close_update_news', { number: newer }).catch(complain)
+  await tell()
+  $('drop').focus({ preventScroll: true })
+}
+window.__TAURI__.event.listen('update-news', () => tell().catch(complain))
+tell().catch(complain)
