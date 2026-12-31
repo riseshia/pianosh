@@ -105,6 +105,8 @@ The rules follow these constraints:
 | `voicing` | Fewer notes under the tune in the easier arrangements |
 | `propose` | Other styles |
 
+The left-hand patterns are made of the chords that were heard in the recording, on whole beats. Piano recordings and songs that an earlier version stored have none, so there the chords are guessed from the notes of the score. A guess takes long notes of the tune for chord tones, and plays them before the song does.
+
 ## The short version
 
 `core/src/shorten.rs` chooses the bars that are played, by the names of the sections and by the notes:

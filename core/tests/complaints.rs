@@ -990,13 +990,13 @@ fn a_tune_in_the_left_hand_is_kept() {
     for (name, stage) in &arranged::VERSIONS[arranged::FAITHFUL..] {
         let (right, left) = &original;
         let hands = scoregen_core::restyle::restyle(
-            right,
-            left,
+            (right, left),
             &song.bars,
             *stage,
             &tune.notes,
             &tune.notes,
             Some(&[(0, BARS)]),
+            &song.harmony,
         );
         let score = score::Score::new(name, &lead, &song, &hands);
         let lost = arranged::lost_tune(&score, &original);
@@ -1188,6 +1188,20 @@ fn chords_that_change_within_a_bar_are_followed() {
             assert_eq!(lowest.map(|p| p % 12), Some(7), "{name} in bar {bar}");
         }
     }
+}
+
+#[test]
+fn a_figure_has_the_chords_of_the_recording_and_not_those_of_the_tune() {
+    let mut lead = song();
+    // Over the first of four chords, the tune goes to a note beside it and stays there.
+    for bar in (1..=BARS).step_by(4) {
+        let at = |beat: f64| (4.0 * (bar - 1) as f64 + beat) * BEAT;
+        lead.vocal.retain(|n| !(at(0.0)..at(4.0)).contains(&n.0));
+        lead.vocal
+            .extend([(0.0, 1.0, 67), (1.0, 4.0, 71)].map(|(a, b, p)| (at(a), at(b) - 0.02, p)));
+    }
+    lead.vocal.sort_by(|a, b| a.0.total_cmp(&b.0));
+    assert_none(&judge(lead), &["tones that the song does not have"]);
 }
 
 #[test]

@@ -27,9 +27,9 @@ pub struct Song {
     /// Where the whole band is silent for a moment, from one position to another, and after its end.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub stops: Vec<(i32, i32)>,
-    /// Where each chord begins. Empty in piano recordings and in songs that an earlier version made.
-    #[serde(default)]
-    pub chords: Vec<i32>,
+    /// The chords that were heard. Empty in piano recordings and in songs that an earlier version made.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub harmony: crate::restyle::Harmony,
     /// Share of an eighth after which its second sixteenth is played.
     #[serde(default = "straight")]
     pub swing: f64,
@@ -397,13 +397,6 @@ impl Session {
             song.sections = (0..count).step_by(8).map(eight).collect();
         }
         let (right, left) = crate::restyle::full_hands(&song.notes, song.tune.as_ref());
-        if song.chords.is_empty() {
-            let heard = song
-                .bars
-                .iter()
-                .flat_map(|bar| crate::restyle::harmony(&right, &left, *bar));
-            song.chords = heard.map(|c| c.start).collect();
-        }
         let sung = song.tune.as_ref().map(|t| t.notes.clone()).unwrap_or_default();
         let melody = crate::arrange::melody_of(&right, song.tune.as_ref());
         let ranges: Vec<(usize, usize)> = song.sections.iter().map(|s| (s.first, s.stop)).collect();
@@ -450,7 +443,15 @@ impl Session {
                     .find(|hands| effort(hands) <= enough)
                     .unwrap_or_else(|| eased(&hands, crate::ease::CLEARLY_BELOW[0]))
             }
-            _ => crate::restyle::restyle(&right, &left, &song.bars, stage, &melody, &sung, Some(&ranges)),
+            _ => crate::restyle::restyle(
+                (&right, &left),
+                &song.bars,
+                stage,
+                &melody,
+                &sung,
+                Some(&ranges),
+                &song.harmony,
+            ),
         });
         let places = sung.iter().map(place).collect();
         let stages = stages
@@ -486,6 +487,12 @@ impl Session {
         let pools = crate::threads::at_once(passages.len(), |s| {
             crate::propose::Pool::new(&passages[s], song.seconds_per_beat)
         });
+        if song.harmony.is_empty() {
+            let guessed = song.bars.iter();
+            song.harmony = guessed
+                .flat_map(|bar| crate::restyle::harmony(&right, &left, *bar))
+                .collect();
+        }
         let sections = song.sections.len();
         let mut session = Self {
             phrases: crate::phrases::same_phrases(&song.sections, &song.bars, line),
@@ -1080,7 +1087,7 @@ impl Session {
                 .into_iter()
                 .map(|(p, share)| (p - start, share))
                 .collect(),
-            pedal: crate::pedal::pedal_changes(&right, &left, &self.song.bars, &self.song.chords)
+            pedal: crate::pedal::pedal_changes(&right, &left, &self.song.bars, &self.song.harmony)
                 .into_iter()
                 .filter(|p| inside(*p))
                 .map(|p| p - start)
@@ -1119,7 +1126,7 @@ impl Session {
             shown,
             slowing: &self.song.slowing,
             paces: &self.song.paces,
-            pedal: &crate::pedal::pedal_changes(&right, &left, bars, &self.song.chords),
+            pedal: &crate::pedal::pedal_changes(&right, &left, bars, &self.song.harmony),
             // Easier hands may have no sixteenths left to swing.
             against: against.as_ref(),
             fingers_for: with_fingers.then_some(self.size),

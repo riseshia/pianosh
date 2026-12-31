@@ -354,7 +354,9 @@ fn a_bar_is_not_held_into_its_stop_because_another_is_longer() {
 #[test]
 fn what_an_earlier_version_stored_can_be_opened() {
     let mut song = serde_json::to_value(&recordings()[0].song).unwrap();
-    song.as_object_mut().unwrap().remove("chords");
+    song.as_object_mut().unwrap().remove("harmony");
+    // Only where they begin, as it was kept for a while.
+    song["chords"] = serde_json::json!([0, 96]);
     song["slowing"] = serde_json::json!([[12, 0.9], [24, 0.7]]);
     let open = |saved| {
         let song = serde_json::from_value(song.clone()).unwrap();

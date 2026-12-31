@@ -1,16 +1,19 @@
 //! Decide where to change the sustain pedal.
 
 /// Positions where the pedal is renewed: every bar and every chord, if anything is struck below the tune until the next.
-/// `chords` has where they begin.
 pub fn pedal_changes(
     right: &[crate::note::Note],
     left: &[crate::note::Note],
     bars: &[crate::note::Bar],
-    chords: &[i32],
+    chords: &[crate::restyle::Change],
 ) -> Vec<i32> {
     let low = if left.is_empty() { right } else { left };
     let struck: std::collections::BTreeSet<i32> = low.iter().map(|n| n.start).collect();
-    let begun: std::collections::BTreeSet<i32> = bars.iter().map(|b| b.start).chain(chords.iter().copied()).collect();
+    let begun: std::collections::BTreeSet<i32> = bars
+        .iter()
+        .map(|b| b.start)
+        .chain(chords.iter().map(|c| c.start))
+        .collect();
     let is_struck = |at: &i32| {
         let next = begun.range(at + 1..).next().copied().unwrap_or(i32::MAX);
         struck.range(at..&next).next().is_some()
@@ -38,8 +41,14 @@ mod tests {
     fn the_pedal_follows_the_chords_to_any_beat() {
         let bars = [0, 96, 192].map(|start| crate::note::Bar { start, beats: 4 });
         let left = [0, 24, 48, 72, 96, 144].map(|start| note(start, 48));
+        let chords = [0, 72, 144].map(|start| crate::restyle::Change {
+            start,
+            end: start + 72,
+            bass: 0,
+            chord: vec![0, 4, 7],
+        });
         // Nothing is struck in the last bar, so what sounds there rings on.
-        assert_eq!(super::pedal_changes(&[], &left, &bars, &[0, 72, 144]), [0, 72, 96, 144]);
+        assert_eq!(super::pedal_changes(&[], &left, &bars, &chords), [0, 72, 96, 144]);
     }
 
     #[test]

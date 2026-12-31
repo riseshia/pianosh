@@ -140,7 +140,7 @@ fn stretch(right: &[crate::note::Note], left: &[crate::note::Note], start: i32, 
     )
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
 pub struct Change {
     pub start: i32,
     pub end: i32,
@@ -202,6 +202,27 @@ pub fn harmony(right: &[crate::note::Note], left: &[crate::note::Note], bar: cra
     found
 }
 
+/// The chords of the recording in a bar, by beats, without those that are silent. None where not all of them are known.
+fn heard_harmony(chords: &[Change], silences: &[(i32, i32)], bar: crate::note::Bar) -> Option<Harmony> {
+    let mut found = Harmony::new();
+    for start in (bar.start..bar_end(bar)).step_by(crate::note::TICKS as usize) {
+        let end = start + crate::note::TICKS;
+        let now = chords.iter().find(|c| c.start <= start && start < c.end)?;
+        if silences.iter().any(|s| s.0 <= start && end <= s.1) {
+            continue;
+        }
+        match found.last_mut() {
+            Some(last) if last.end == start && (&last.chord, last.bass) == (&now.chord, now.bass) => last.end = end,
+            _ => found.push(Change {
+                start,
+                end,
+                ..now.clone()
+            }),
+        }
+    }
+    Some(found)
+}
+
 fn center(pitches: &[i32]) -> f64 {
     f64::from(pitches.iter().sum::<i32>()) / pitches.len() as f64
 }
@@ -242,6 +263,8 @@ fn write(
     left: &[crate::note::Note],
     bars: &[crate::note::Bar],
     sung: &crate::arrange::NoteKeys,
+    chords: &[Change],
+    silences: &[(i32, i32)],
 ) -> Vec<crate::note::Note> {
     let mut result = vec![];
     let mut near = f64::from(LOWEST_BASS + WIDEST_LEAP);
@@ -262,7 +285,7 @@ fn write(
             end,
             bass: root,
             chord,
-        } in harmony(right, left, bar)
+        } in heard_harmony(chords, silences, bar).unwrap_or_else(|| harmony(right, left, bar))
         {
             if end <= first {
                 continue;
@@ -411,14 +434,15 @@ fn with_tune(
     (right, left)
 }
 
+/// `chords` are those of the recording, if they are known.
 pub fn restyle(
-    right: &[crate::note::Note],
-    left: &[crate::note::Note],
+    (right, left): (&[crate::note::Note], &[crate::note::Note]),
     bars: &[crate::note::Bar],
     stage: usize,
     melody: &[crate::note::Note],
     sung: &[crate::note::Note],
     passages: Option<&[(usize, usize)]>,
+    chords: &[Change],
 ) -> crate::arrange::HandPair {
     if stage == 0 {
         return (right.to_vec(), left.to_vec());
@@ -433,14 +457,15 @@ pub fn restyle(
         return crate::arrange::separate_hands(thin(right, 2, HAND, true, &line), thin(left, 2, HAND, false, &keys));
     }
     if stage == BASS || CHORDS.contains(&stage) {
+        let silences = crate::note::silences(right, left);
         let (tune, mut written) = if stage == BASS {
             (right.to_vec(), crate::ease::bass_line(right, left, bars, &keys))
         } else {
-            let (tune, _) = restyle(right, left, bars, SPARSE, melody, sung, passages);
-            (tune, write(stage, right, left, bars, &keys))
+            let (tune, _) = restyle((right, left), bars, SPARSE, melody, sung, passages, chords);
+            (tune, write(stage, right, left, bars, &keys, chords, &silences))
         };
         // A figure would play on where the music stops for a moment.
-        crate::note::rest(&mut written, &crate::note::silences(right, left));
+        crate::note::rest(&mut written, &silences);
         let (a, b) = with_tune(
             tune,
             written,
@@ -509,13 +534,13 @@ pub fn arrange(
 ) -> crate::arrange::HandPair {
     let (right, left) = full_hands(notes, tune);
     restyle(
-        &right,
-        &left,
+        (&right, &left),
         bars,
         level.stage,
         &crate::arrange::melody_of(&right, tune),
         tune.map_or(&[], |t| &t.notes),
         passages,
+        &[],
     )
 }
 
@@ -549,6 +574,24 @@ mod tests {
     }
 
     #[test]
+    fn a_chord_that_begins_in_a_silence_is_struck_after_it() {
+        let right = [note(0, 48, 76), note(72, 24, 76)];
+        let left = [note(0, 48, 48), note(72, 24, 45)];
+        let chord = |start, tones: [i32; 3]| super::Change {
+            start,
+            end: start + 48,
+            bass: tones[0],
+            chord: tones.to_vec(),
+        };
+        let chords = [chord(0, [0, 4, 7]), chord(48, [9, 0, 4])];
+        for stage in super::CHORDS {
+            let (_, played) = super::restyle((&right, &left), &[BAR], stage, &[], &[], None, &chords);
+            let last = played.iter().find(|n| n.start >= 48).map(|n| (n.start, n.pitch));
+            assert_eq!(last, Some((72, 45)));
+        }
+    }
+
+    #[test]
     fn left_hand_with_the_tune_keeps_its_notes() {
         let left: Vec<_> = [48, 50, 52, 53, 55, 57, 59, 60]
             .into_iter()
@@ -556,7 +599,7 @@ mod tests {
             .map(|(i, p)| note(i as i32 * 12, 12, p))
             .collect();
         for stage in super::CHORDS {
-            let (_, played) = super::restyle(&[note(0, 96, 76)], &left, &[BAR], stage, &[], &left, None);
+            let (_, played) = super::restyle((&[note(0, 96, 76)], &left), &[BAR], stage, &[], &left, None, &[]);
             assert_eq!(played, left);
         }
     }

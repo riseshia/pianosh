@@ -11,7 +11,7 @@ fn song(name: &str, score: crate::quantize::Quantized) -> crate::session::Song {
         sections: vec![],
         slowing: vec![],
         paces: vec![],
-        chords: vec![],
+        harmony: vec![],
         swing: crate::swing::STRAIGHT,
     }
 }
@@ -105,13 +105,19 @@ pub fn from_lead(
     let sections = sections(lead, &score);
     let paces = paces(&score);
     let same = |a: &crate::lead::ChordSpan, b: &crate::lead::ChordSpan| (&a.tones, a.bass) == (&b.tones, b.bass);
+    let place = |time: f64| crate::compose::rounded(time, &score.beats, crate::note::TICKS / 2);
     let chords = lead.chords.chunk_by(same);
-    let chords = chords.map(|c| crate::compose::rounded(c[0].start, &score.beats, crate::note::TICKS / 2));
+    let harmony = chords.map(|c| crate::restyle::Change {
+        start: place(c[0].start),
+        end: place(c[c.len() - 1].end),
+        bass: c[0].bass,
+        chord: c[0].tones.clone(),
+    });
     Some(crate::session::Song {
         tune,
         sections,
         paces,
-        chords: chords.collect(),
+        harmony: harmony.collect(),
         swing: crate::swing::swing(&score.beats, &lead.bass_onsets),
         ..song(name, score)
     })
@@ -193,9 +199,13 @@ pub fn short_version(
     {
         first.0 = 0;
     }
-    let chords = cut.passages.iter().flat_map(|p| {
-        let inside = full.chords.iter().filter(|c| (p.start..p.end).contains(*c));
-        inside.map(|c| c + p.shift)
+    let harmony = cut.passages.iter().flat_map(|p| {
+        let inside = full.harmony.iter().filter(|c| c.start < p.end && p.start < c.end);
+        inside.map(|c| crate::restyle::Change {
+            start: c.start.max(p.start) + p.shift,
+            end: c.end.min(p.end) + p.shift,
+            ..c.clone()
+        })
     });
     let mut stops: Vec<(i32, i32)> = vec![];
     for p in &cut.passages {
@@ -223,7 +233,7 @@ pub fn short_version(
         sections,
         slowing: vec![],
         paces,
-        chords: chords.collect(),
+        harmony: harmony.collect(),
         swing: full.swing,
     })
 }

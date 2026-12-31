@@ -101,13 +101,13 @@ fn arrangements_are_the_same() {
         assert_eq!(melody, song.melody, "song {i}");
         for (stage, expected) in song.stages.iter().enumerate() {
             let found = scoregen_core::restyle::restyle(
-                &hands.0,
-                &hands.1,
+                (&hands.0, &hands.1),
                 &song.bars,
                 stage,
                 &melody,
                 tune.map_or(&[], |t| &t.notes),
                 song.passages.as_deref(),
+                &[],
             );
             assert_eq!(&found, expected, "song {i}, stage {stage}");
         }
