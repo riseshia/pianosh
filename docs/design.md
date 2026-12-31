@@ -55,7 +55,7 @@ The left hand (`core/src/left.rs`) plays what a pianist would play for the same 
 - Notes of the bass that come back in most bars are kept, and so is a walk to the first note of the next bar.
 - The easier arrangements begin with fewer strokes of the same rhythm: the bass at each chord, the strong beats, and the one place off the beat that makes the rhythm what it is. `ease` only removes what is too hard and would leave most of the accompaniment as it is.
 
-The right hand plays below the melody what the instruments play there, on the same beat and while a note is held.
+The right hand plays below the melody what the instruments play there, on the same beat and while a note is held. The held note is then written in a voice of its own, as long as it is held, and the chord struck with it belongs to the voice below.
 
 Where too little is heard, some rules fill the gap:
 

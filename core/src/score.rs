@@ -130,11 +130,28 @@ struct Printed {
 
 /// The upper and the lower voice of the right hand, and the left hand.
 fn voices(right: &[crate::note::Note], left: &[crate::note::Note], end: i32) -> [Vec<Piece>; 3] {
-    // Accompaniment that moves under a sustained melody note gets a voice of its own.
+    /// A note that is let go this much after the next one is struck is still being held.
+    const LATE: i32 = TICKS / 2;
+    // Accompaniment that moves under a sustained melody note gets a voice of its own. How long a performed note is held
+    // has to be guessed, because of the pedal.
     let melody: std::collections::BTreeSet<i32> = crate::arrange::melody_notes(right).iter().map(|n| n.start).collect();
-    let (upper, lower): (Vec<_>, Vec<_>) = crate::note::group_by_start(right)
+    let holds =
+        |n: &crate::note::Note, start: i32| n.onset == 0.0 && n.start < start && n.start + n.duration - start >= LATE;
+    let is_under = |start: i32, group: &[crate::note::Note]| {
+        let top = group[group.len() - 1].pitch;
+        right.iter().any(|n| n.pitch > top && holds(n, start))
+    };
+    let (mut upper, mut lower): (Vec<_>, Vec<_>) = crate::note::group_by_start(right)
         .into_iter()
-        .partition(|(start, _)| melody.contains(start));
+        .partition(|(start, group)| melody.contains(start) && !is_under(*start, group));
+    // The hand lets go of a chord to go on below, and holds only the note on top of it.
+    for (start, group) in &mut upper {
+        let top = group[group.len() - 1];
+        if group.len() > 1 && lower.iter().any(|(below, _)| holds(&top, *below)) {
+            lower.push((*start, group.drain(..group.len() - 1).collect()));
+        }
+    }
+    lower.sort_by_key(|(start, _)| *start);
     [
         pieces(&upper, end),
         pieces(&lower, end),

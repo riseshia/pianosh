@@ -146,6 +146,54 @@ fn accompaniment_under_a_long_note_has_its_own_voice() {
     );
 }
 
+/// What the upper voice shows of the first note that is struck.
+fn first_lasts(right: &[scoregen_core::note::Note]) -> usize {
+    let symbols = written(right, 1);
+    let upper = symbols.iter().filter(|s| s.contains("<voice>1</voice>"));
+    let value = |s: &String| s.split("<duration>").nth(1)?.split('<').next()?.parse::<usize>().ok();
+    let shown = upper.filter(|s| s.contains(&pitch(right[0].pitch)));
+    shown.filter_map(value).sum()
+}
+
+fn pitch(midi: i32) -> String {
+    let step = ["C", "", "D", "", "E", "F", "", "G", "", "A", "", "B"][midi.rem_euclid(12) as usize];
+    format!("<step>{step}</step><octave>{}</octave>", midi / 12 - 1)
+}
+
+#[test]
+fn a_held_note_is_written_as_long_as_it_is_held() {
+    // Close below it, and also when it has been held for long.
+    for low in [71, 67, 60] {
+        assert_eq!(first_lasts(&[note(0, 96, 72), note(24, 24, low)]), 96, "{low}");
+        assert_eq!(first_lasts(&[note(0, 96, 72), note(72, 24, low)]), 96, "{low}");
+    }
+}
+
+#[test]
+fn only_the_top_of_a_chord_is_held_while_the_hand_goes_on_below() {
+    let chord = [note(0, 96, 72), note(0, 96, 67), note(0, 96, 64)];
+    let symbols = written(&[&chord[..], &[note(48, 48, 67)]].concat(), 1);
+    let is_upper = |midi: i32| -> Vec<bool> {
+        let name = pitch(midi);
+        let shown = symbols.iter().filter(|s| s.contains(&name));
+        shown.map(|s| s.contains("<voice>1</voice>")).collect()
+    };
+    assert_eq!(is_upper(72), [true]);
+    assert_eq!(is_upper(67), [false, false]);
+    assert_eq!(count(&written(&chord, 1), "<voice>2</voice>"), 0);
+}
+
+#[test]
+fn a_tune_that_goes_down_stays_in_one_voice() {
+    let two_voices = |right: &[scoregen_core::note::Note]| count(&written(right, 1), "<voice>2</voice>") > 0;
+    assert!(!two_voices(&[note(0, 24, 72), note(24, 72, 67)]));
+    // The first note is let go a little late.
+    assert!(!two_voices(&[note(0, 30, 72), note(24, 72, 67)]));
+    // A performed note seems to last as long as the pedal is down.
+    let performed = |n: scoregen_core::note::Note| scoregen_core::note::Note { onset: 1.0, ..n };
+    assert!(!two_voices(&[performed(note(0, 96, 72)), performed(note(24, 72, 67))]));
+}
+
 #[test]
 fn bars_look_as_in_the_whole_score() {
     // What follows a note decides how it is spelled, also over the bar line.
