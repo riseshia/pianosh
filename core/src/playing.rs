@@ -76,7 +76,7 @@ pub fn touches(keys: &[(i32, usize)], hand: crate::note::Hand) -> (Vec<crate::po
 }
 
 /// In half white keys from the lowest C.
-fn place(pitch: i32) -> i32 {
+pub(crate) fn place(pitch: i32) -> i32 {
     const PLACES: [i32; 12] = [0, 1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12];
     14 * pitch.div_euclid(12) + PLACES[pitch.rem_euclid(12) as usize]
 }
