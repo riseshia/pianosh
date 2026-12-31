@@ -128,6 +128,12 @@ impl Listener {
         task: &std::sync::Arc<scoregen_listen::task::Task>,
         report: &impl Fn(scoregen_core::message::Message),
     ) -> Result<scoregen_listen::model::Models, Halt> {
+        // Before the download, which takes long as well. If the runtime cannot be loaded, the analysis fails soon.
+        if (self.agreed() || self.amounts().1 == 0)
+            && let Ok(models) = self.opened()
+        {
+            task.look_for_card(|| scoregen_listen::device::card(models).is_ok());
+        }
         crate::weights::fetch(&self.fetched, task, |done, all| {
             let gigabytes = |bytes: u64| bytes as f64 / 1e9;
             report(scoregen_core::message::Message::with(

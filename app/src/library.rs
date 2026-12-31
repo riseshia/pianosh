@@ -43,11 +43,11 @@ fn progress<S: serde::Serializer>(
     #[derive(serde::Serialize)]
     struct Progress {
         stopping: bool,
-        fell_back: bool,
+        on_processor: bool,
     }
     let progress = Progress {
         stopping: task.is_stopped(),
-        fell_back: task.fell_back(),
+        on_processor: task.is_on_processor(),
     };
     serde::Serialize::serialize(&progress, serializer)
 }

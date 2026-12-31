@@ -182,7 +182,7 @@ function draw(songs) {
   const held = document.activeElement.closest('.song'), place = [...$('songs').children].indexOf(held), control = controls(held).indexOf(document.activeElement)
   const rows = songs.map(s => {
     const about = s.kind ? `${t(kinds[s.kind])}${s.kind === 'band' && !s.vocal ? ` ${t('song.without-vocal')}` : ''} · ${t(s.kind === 'piano' ? 'song.transcribed' : 'song.arranged')}` : t('song.new')
-    const line = { ready: about, waiting: `${about} · ${t('song.waiting')}`, working: s.task?.stopping ? t('song.cancelling') : `${told(s.step)}…${minutes(s) ? ` ${t('song.minutes', { n: minutes(s) })}` : ''}${s.task?.fell_back ? ` · ${t('device.slow')}` : ''}`, cancelled: `${about} · ${t('song.cancelled')}`, unagreed: t('song.needs-model'), failed: t('song.failed', { detail: told(s.error) }) }[s.state]
+    const line = { ready: about, waiting: `${about} · ${t('song.waiting')}`, working: s.task?.stopping ? t('song.cancelling') : `${told(s.step)}…${minutes(s) ? ` ${t('song.minutes', { n: minutes(s) })}` : ''}${s.task?.on_processor ? ` · ${t('device.slow')}` : ''}`, cancelled: `${about} · ${t('song.cancelled')}`, unagreed: t('song.needs-model'), failed: t('song.failed', { detail: told(s.error) }) }[s.state]
     const what = element('div', { className: 'what' }, element('b', { textContent: s.title }), element('span', { className: s.state === 'failed' ? 'bad small' : 'soft small', textContent: line }))
     if (choosing) {
       const box = element('input', { type: 'checkbox', value: s.id, checked: chosen.has(s.id), onchange: () => { chosen[box.checked ? 'add' : 'delete'](s.id); count() } })

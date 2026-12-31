@@ -8,6 +8,8 @@ struct State {
     options: Option<std::sync::Arc<ort::session::RunOptions>>,
     loading: Option<ort::session::builder::LoadCanceler>,
     fell_back: bool,
+    /// Whether a graphics card can be used, once that was looked up.
+    card: Option<bool>,
 }
 
 impl State {
@@ -82,6 +84,22 @@ impl Task {
         self.state().fell_back
     }
 
+    /// Looks up before the first network whether there is a usable graphics card, so that nobody waits without knowing.
+    pub fn look_for_card(&self, is_there: impl FnOnce() -> bool) {
+        if self.state().card.is_some() {
+            return;
+        }
+        // Not under the lock, for this may take a moment, and the list of songs asks about the task.
+        let found = is_there();
+        self.state().card = Some(found);
+    }
+
+    /// Whether the processor does what is meant for a graphics card, because there is none or because it failed.
+    pub fn is_on_processor(&self) -> bool {
+        let state = self.state();
+        state.fell_back || state.card == Some(false)
+    }
+
     /// Does again on the processor what failed on the graphics card, but not what failed because it was stopped.
     pub(crate) fn or_on_processor<T>(
         &self,
@@ -121,6 +139,26 @@ mod tests {
         assert_eq!(task.or_on_processor(failed, || Ok(2)), Ok(2));
         assert_eq!(task.or_on_processor(Err(crate::model::NO_CARD.into()), || Ok(2)), Ok(2));
         assert!(task.fell_back());
+    }
+
+    #[test]
+    fn it_is_known_before_the_first_network_that_the_processor_does_the_work() {
+        let task = super::Task::default();
+        assert!(!task.is_on_processor(), "nothing was looked up yet");
+        task.look_for_card(|| false);
+        assert!(task.is_on_processor());
+        assert!(!task.fell_back(), "a machine without a card did not fail");
+        task.look_for_card(|| panic!("it is looked up once"));
+    }
+
+    #[test]
+    fn with_a_card_the_processor_only_does_the_work_after_a_failure() {
+        let task = super::Task::default();
+        task.look_for_card(|| true);
+        assert_eq!(task.or_on_processor(Ok(1), || Ok(2)), Ok(1));
+        assert!(!task.is_on_processor());
+        assert_eq!(task.or_on_processor(Err("error.use-model".into()), || Ok(2)), Ok(2));
+        assert!(task.is_on_processor());
     }
 
     #[test]
