@@ -46,7 +46,7 @@ section { display: grid; grid-template-columns: var(--margin) minmax(0, 1fr); pa
 section > h2 { font-size: 1.35rem; padding-right: 1.5rem }
 h3 { font-size: 1.08rem; margin: 1.8rem 0 .4rem }
 dt { font-weight: 600 } dd + dt { margin-top: 1rem } dd { max-width: 40rem }
-section ol { padding-left: 1.4rem; max-width: 40rem } li + li { margin-top: .8rem } li::marker { font-weight: 700 }
+section ol { padding-left: 1.4rem; max-width: 40rem } section ol + p { margin-top: .9rem } li + li { margin-top: .8rem } li::marker { font-weight: 700 }
 .shot { margin-top: 1.7rem } .shot img { border: 1px solid var(--line) } .shot figcaption { margin-top: .5rem; font-size: .92rem; color: var(--soft) }
 footer { border-top: 1px solid var(--line); padding: 1.6rem 0 3rem } footer ul { display: flex; flex-wrap: wrap; gap: .3rem 1.8rem; margin: 0; padding: 0; list-style: none } footer li + li { margin: 0 } footer a { display: inline-block; padding: .35rem 0 }
 
