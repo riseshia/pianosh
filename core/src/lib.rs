@@ -9,6 +9,7 @@ pub mod difficulty;
 pub mod ease;
 pub mod finger_numbers;
 pub mod fingering;
+pub mod free;
 pub mod hand;
 pub mod heard;
 pub mod key;

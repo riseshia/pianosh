@@ -9,7 +9,7 @@ fn song(name: &str, score: crate::quantize::Quantized) -> crate::session::Song {
         duration: score.beats[score.beats.len() - 1] - score.beats[0],
         tune: None,
         sections: vec![],
-        slowing: vec![],
+        slowing: score.slowing,
         paces: vec![],
         harmony: vec![],
         swing: crate::swing::STRAIGHT,
@@ -103,7 +103,15 @@ pub fn from_lead(
         None
     };
     let sections = sections(lead, &score);
-    let paces = paces(&score);
+    let mut paces = paces(&score);
+    if let Some(&(closes, _)) = score.slowing.first() {
+        paces.retain(|p| p.0 < closes);
+        // The ending is played at the tempo that it was measured from, whatever goes before.
+        let last = paces.last().map_or(1.0, |p| p.1);
+        for (_, share) in &mut score.slowing {
+            *share /= last;
+        }
+    }
     let same = |a: &crate::lead::ChordSpan, b: &crate::lead::ChordSpan| (&a.tones, a.bass) == (&b.tones, b.bass);
     let place = |time: f64| crate::compose::rounded(time, &score.beats, crate::note::TICKS / 2);
     let chords = lead.chords.chunk_by(same);
@@ -199,6 +207,10 @@ pub fn short_version(
     {
         first.0 = 0;
     }
+    let slowing = cut.passages.iter().flat_map(|p| {
+        let inside = full.slowing.iter().filter(|s| (p.start..p.end).contains(&s.0));
+        inside.map(|(position, share)| (position + p.shift, *share))
+    });
     let harmony = cut.passages.iter().flat_map(|p| {
         let inside = full.harmony.iter().filter(|c| c.start < p.end && p.start < c.end);
         inside.map(|c| crate::restyle::Change {
@@ -231,7 +243,7 @@ pub fn short_version(
         bars: cut.bars,
         tune,
         sections,
-        slowing: vec![],
+        slowing: slowing.collect(),
         paces,
         harmony: harmony.collect(),
         swing: full.swing,
@@ -260,6 +272,7 @@ mod tests {
             super::paces(&crate::quantize::Quantized {
                 notes: vec![],
                 easier: None,
+                slowing: vec![],
                 stops: vec![],
                 bars,
                 meter: 4,

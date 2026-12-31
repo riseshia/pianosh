@@ -289,8 +289,8 @@ pub fn rests(
         .windows(2)
         .filter(|w| (&w[0].2.tones, w[0].2.bass) != (&w[1].2.tones, w[1].2.bass));
     struck.extend(changes.map(|w| w[1].0).filter(|at| *at < over));
-    // The tune is heard by itself, and hardly ends on nothing.
-    struck.extend(line.last().map(|n| n.start));
+    // The tune is heard by itself, and hardly ends on nothing while the band plays.
+    struck.extend(line.last().map(|n| n.start).filter(|at| *at < over));
     let last = struck.last().copied().unwrap_or(heard);
     let struck: Vec<i32> = struck.into_iter().collect();
     let is_rest = |w: &&[i32]| {

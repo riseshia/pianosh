@@ -1039,6 +1039,170 @@ fn one_stroke_of_an_instrument_is_not_played_twice() {
     assert_eq!(starts(&[1.0, 1.5], &[(1.0, 76)], false), [24, 36]);
 }
 
+/// The band strikes its last chord four bars before the end. One instrument runs up over it with these waits, and rings on.
+fn with_free_ending(mut lead: score::Lead, waits: &[f64]) -> (score::Lead, Vec<i32>) {
+    let bar = lead.beats.len() / 4 - 3;
+    let closes = 4.0 * (bar - 1) as f64 * BEAT;
+    lead.instrumental.retain(|n| n.0 < closes);
+    lead.vocal.retain(|n| n.1 < closes);
+    lead.band.kicks = lead.beats.iter().copied().filter(|t| *t <= closes).collect();
+    lead.band.snares.clear();
+    lead.band.bass.retain(|n| n.onset < closes);
+    lead.band.others.retain(|n| n.onset <= closes);
+    lead.band.bass.push(scoregen_core::quantize::PerformedNote {
+        offset: closes + 12.0 * BEAT,
+        ..heard(bar, 0.0, 36)
+    });
+    for c in lead.chords.iter_mut().filter(|c| c.start >= closes) {
+        (c.tones, c.bass) = (vec![0, 4, 7], 0);
+    }
+    let scale = [0, 2, 4, 5, 7, 9, 11];
+    let mut onset = closes + 1.5;
+    let mut run = vec![];
+    for (i, wait) in waits.iter().chain([&1.5]).enumerate() {
+        let pitch = 60 + 12 * (i / 7) as i32 + scale[i % 7];
+        run.push(pitch);
+        lead.band.others.push(scoregen_core::quantize::PerformedNote {
+            onset,
+            offset: onset + 0.8 * wait,
+            pitch,
+            velocity: 80,
+        });
+        // The song model misses the beginning, and writes others twice.
+        if i >= 4 {
+            let at = (onset / BEAT * 4.0).round() / 4.0 * BEAT;
+            lead.instrumental.push((at, at + BEAT / 4.0, pitch));
+            lead.instrumental.push((at + BEAT / 4.0, at + BEAT / 2.0, pitch));
+        }
+        onset += wait;
+    }
+    // A last chord is never struck quite together. What the transcription leaves behind later is none.
+    for (beat, pitch) in [(0.05, 62), (4.1, 101), (5.2, 50), (6.3, 101), (7.0, 62)] {
+        lead.band.others.push(scoregen_core::quantize::PerformedNote {
+            offset: closes + beat * BEAT + 0.05,
+            ..heard(bar, beat, pitch)
+        });
+    }
+    (lead, run)
+}
+
+#[test]
+fn a_run_over_the_last_chord_broadens_and_the_band_does_not_go_on() {
+    let waits = [
+        0.16, 0.15, 0.15, 0.14, 0.15, 0.16, 0.15, 0.17, 0.19, 0.21, 0.24, 0.28, 0.35, 0.6,
+    ];
+    let (lead, run) = with_free_ending(repeating_song(), &waits);
+    let (lead, full) = converted(lead);
+    let closes = 84 * 96;
+    let short = scoregen_core::build::short_version(&full, &lead).expect("a short version");
+    let last = |song: &Song| song.bars[song.bars.len() - 1].start;
+    for song in [&full, &short] {
+        let closes = closes + last(song) - last(&full);
+        let versions = [&song.notes].into_iter().chain(song.easier.iter().flatten());
+        for notes in versions {
+            let after: Vec<_> = notes.iter().filter(|n| n.start > closes).collect();
+            let pitches: Vec<i32> = after.iter().map(|n| n.pitch).collect();
+            assert_eq!(pitches, run);
+            assert!(after.windows(2).all(|w| w[1].start - w[0].start == 6));
+            // The run comes to rest on a bar, and the chord rings until the end.
+            assert_eq!(after[after.len() - 1].start % 96, 0);
+            let end = after[after.len() - 1].start + after[after.len() - 1].duration;
+            let held = notes.iter().filter(|n| n.start == closes && n.pitch < 58);
+            assert!(held.clone().count() > 0 && held.clone().all(|n| n.start + n.duration >= end));
+        }
+        let session = arranged::session(song);
+        for (name, stage) in arranged::VERSIONS {
+            let hands = arranged::version(&session, stage);
+            let later = hands.1.iter().filter(|n| n.start > closes).count();
+            assert_eq!(later, 0, "the left hand of {name}");
+            // This one leaves out fast notes of any tune.
+            let played = hands.0.iter().filter(|n| n.start > closes).count();
+            assert!(played == run.len() || name == "very easy", "{name}: {played}");
+        }
+        // It takes as long as in the recording, and gets slower and slower.
+        let clock = scoregen_core::sound::Clock::new(&song.slowing, song.seconds_per_beat, song.swing);
+        let times: Vec<f64> = song
+            .notes
+            .iter()
+            .filter(|n| n.start > closes)
+            .map(|n| clock.seconds_at(n.start))
+            .collect();
+        assert!((times[times.len() - 1] - times[0] - waits.iter().sum::<f64>()).abs() < 0.05);
+        assert!(times.windows(3).all(|w| w[2] - w[1] > w[1] - w[0] - 0.02));
+        assert!(times[times.len() - 1] - times[times.len() - 2] > 0.3);
+    }
+}
+
+#[test]
+fn a_tune_that_goes_on_in_time_keeps_its_rhythm_over_the_last_chord() {
+    let (mut lead, _) = with_free_ending(song(), &[0.25; 11]);
+    let run = lead.instrumental.clone();
+    lead.instrumental = run.into_iter().step_by(2).map(|n| (n.0, n.0 + 0.25, n.2)).collect();
+    let (_, song) = converted(lead);
+    assert_eq!(song.slowing, []);
+    let low = |n: &&scoregen_core::note::Note| n.start > 80 * 24 && n.pitch < 58;
+    assert_eq!(song.notes.iter().filter(low).count(), 0);
+    let tune = song.notes.iter().filter(|n| n.start > 80 * 24 && n.velocity == 96);
+    assert_eq!(tune.count(), 8);
+}
+
+#[test]
+fn a_low_stroke_under_the_run_is_played_in_a_slow_song_too() {
+    const SLOWER: f64 = 1.5;
+    let waits = [
+        0.16, 0.15, 0.15, 0.14, 0.15, 0.16, 0.15, 0.17, 0.19, 0.21, 0.24, 0.28, 0.35, 0.6,
+    ];
+    let (mut lead, _) = with_free_ending(song(), &waits);
+    for time in [&mut lead.beats, &mut lead.downbeats, &mut lead.band.kicks] {
+        time.iter_mut().for_each(|t| *t *= SLOWER);
+    }
+    for n in &mut lead.instrumental {
+        (n.0, n.1) = (n.0 * SLOWER, n.1 * SLOWER);
+    }
+    for n in &mut lead.vocal {
+        (n.0, n.1) = (n.0 * SLOWER, n.1 * SLOWER);
+    }
+    for s in &mut lead.sections {
+        (s.0, s.1) = (s.0 * SLOWER, s.1 * SLOWER);
+    }
+    for c in &mut lead.chords {
+        (c.start, c.end) = (c.start * SLOWER, c.end * SLOWER);
+    }
+    for n in lead.band.others.iter_mut().chain(&mut lead.band.bass) {
+        (n.onset, n.offset) = (n.onset * SLOWER, n.offset * SLOWER);
+    }
+    // Shorter than an eighth, and not heard as the bass.
+    let onset = 86.0 * BEAT * SLOWER;
+    for (pitch, length) in [(48, 0.35), (36, 0.2)] {
+        lead.band.others.push(scoregen_core::quantize::PerformedNote {
+            onset,
+            offset: onset + length,
+            pitch,
+            velocity: 80,
+        });
+    }
+    let (_, song) = converted(lead);
+    for notes in [&song.notes].into_iter().chain(song.easier.iter().flatten()) {
+        assert!(notes.iter().any(|n| n.start == 86 * 24 && n.pitch < 58));
+    }
+}
+
+#[test]
+fn chords_after_the_last_bass_are_still_the_band() {
+    let (mut lead, _) = with_free_ending(song(), &[0.16; 14]);
+    for beat in [2.0, 4.0, 6.0, 8.0, 10.0] {
+        let chord = [48, 55, 64].map(|pitch| scoregen_core::quantize::PerformedNote {
+            offset: (80.0 + beat + 1.8) * BEAT,
+            ..heard(21, beat, pitch)
+        });
+        lead.band.others.extend(chord);
+    }
+    let (_, song) = converted(lead);
+    assert_eq!(song.slowing, []);
+    let low = |n: &&scoregen_core::note::Note| n.start > 80 * 24 && n.pitch < 58;
+    assert!(song.notes.iter().filter(low).count() >= 4);
+}
+
 #[test]
 fn a_note_that_was_written_too_early_does_not_play_into_a_silence() {
     let mut lead = song();
@@ -1402,6 +1566,31 @@ mod the_judge {
         assert!(joined(&[2.13]).iter().all(|f| !f.starts_with(lost)));
         let fast = found(|_, song| song.paces.push((8 * 96, 1.5)));
         assert_finds(&fast, "original: another speed in bar 9");
+    }
+
+    #[test]
+    fn finds_what_is_wrong_with_an_ending_in_free_time() {
+        let waits = [
+            0.16, 0.15, 0.15, 0.14, 0.15, 0.16, 0.15, 0.17, 0.19, 0.21, 0.24, 0.28, 0.35, 0.6,
+        ];
+        let found = |change: &dyn Fn(&mut super::Song)| {
+            let (lead, _) = super::with_free_ending(super::song(), &waits);
+            let (lead, mut song) = super::converted(lead);
+            change(&mut song);
+            let kinds = [&super::LOST[..], &["another speed"]].concat();
+            let judgement = super::judged::judge(&lead, &song, &super::judged::Witnesses::default());
+            super::faults(&judgement, &kinds)
+        };
+        assert_eq!(found(&|_| ()), [""; 0]);
+        let hurried = found(&|song| song.slowing.iter_mut().for_each(|s| s.1 *= 2.0));
+        assert_finds(&hurried, "original: another speed in bar 22");
+        let run = |n: &scoregen_core::note::Note| n.start > 80 * 24;
+        let gap = found(&|song| song.notes.retain(|n| !run(n) || n.pitch != 77));
+        assert_finds(&gap, "original: note of the tune lost in bar 22");
+        // Nobody has played these.
+        let invented = found(&|song| song.notes.iter_mut().filter(|n| run(n)).for_each(|n| n.pitch += 1));
+        assert_finds(&invented, "original: note of the tune lost");
+        assert_finds(&invented, "original: another speed");
     }
 
     #[test]

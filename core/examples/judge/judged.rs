@@ -43,7 +43,63 @@ fn beside_the_recording(score: &crate::score::Score<'_>, is_faithful: bool) -> V
     found
 }
 
+/// An ending in free time has no beats that could be heard. Where the notes of the score were really struck shows when
+/// its beats are. This puts what was heard on them, and gives the seconds of each beat. If one of the notes was not
+/// struck, the beats that were guessed stay, and show what is wrong.
+fn in_free_time(
+    lead: &crate::score::Lead,
+    song: &scoregen_core::session::Song,
+) -> Option<(crate::score::Lead, Vec<f64>)> {
+    let closes = song.slowing.first()?.0;
+    let alone = song.notes.iter().filter(|n| n.start > closes);
+    let first = f64::from(closes) / crate::score::TICKS;
+    let mut places = vec![(first, crate::score::time(first, &lead.beats))];
+    let mut others = lead.band.others.clone();
+    others.sort_by(|a, b| a.onset.total_cmp(&b.onset));
+    for n in alone {
+        let after = places[places.len() - 1].1;
+        let stroke = others.iter().find(|h| h.onset > after && h.pitch == n.pitch)?;
+        places.push((crate::score::start(n), stroke.onset));
+    }
+    // The last note is held until the sound has died away, and for a bar at least.
+    let (last, struck) = places[places.len() - 1];
+    let end = song
+        .bars
+        .last()
+        .map(|b| f64::from(b.start) / crate::score::TICKS + f64::from(b.beats))?;
+    let sounds = others.iter().chain(&lead.band.bass).map(|n| n.offset);
+    let bar = struck + (end - last) * song.seconds_per_beat;
+    places.push((end, sounds.fold(bar, f64::max)));
+    let recorded = |beat: f64| {
+        let next = places.partition_point(|p| p.0 < beat);
+        let (Some((from, a)), Some((to, b))) = (places.get(next.wrapping_sub(1)), places.get(next)) else {
+            return crate::score::time(beat, &lead.beats);
+        };
+        a + (beat - from) * (b - a) / (to - from)
+    };
+    let beats = (0..lead.beats.len().max(end as usize + 1)).map(|i| recorded(i as f64));
+    let on_beats = |time: &mut f64| {
+        let next = places.partition_point(|p| p.1 <= *time);
+        if let (Some((from, a)), Some((to, b))) = (places.get(next.wrapping_sub(1)), places.get(next)) {
+            *time = crate::score::time(from + (*time - a) * (to - from) / (b - a), &lead.beats);
+        }
+    };
+    let mut placed = lead.clone();
+    for n in &mut placed.instrumental {
+        on_beats(&mut n.0);
+        on_beats(&mut n.1);
+    }
+    let band = &mut placed.band;
+    for n in band.others.iter_mut().chain(&mut band.bass).chain(&mut placed.fills) {
+        on_beats(&mut n.onset);
+        on_beats(&mut n.offset);
+    }
+    Some((placed, beats.collect()))
+}
+
 pub fn judge(lead: &crate::score::Lead, song: &scoregen_core::session::Song, witnesses: &Witnesses) -> Judgement {
+    let free = in_free_time(lead, song);
+    let (lead, recorded) = free.as_ref().map_or((lead, &lead.beats), |(lead, beats)| (lead, beats));
     let session = crate::arranged::session(song);
     let original = crate::arranged::version(&session, 0);
     let mut judgement = Judgement::default();
@@ -89,7 +145,7 @@ pub fn judge(lead: &crate::score::Lead, song: &scoregen_core::session::Song, wit
         .insert("rhythm of the bass kept".to_string(), first.bass_rhythm());
     judgement.faults.extend(first.lost_tune());
     judgement.faults.extend(first.empty_bars());
-    judgement.faults.extend(first.wrong_pace(&played));
+    judgement.faults.extend(first.wrong_pace(&played, recorded));
     let credits = scoregen_core::score::Credits {
         title: String::new(),
         composer: String::new(),

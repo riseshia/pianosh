@@ -750,20 +750,40 @@ pub fn compose<T: crate::lead::Loudness>(lead: &crate::lead::Lead<T>) -> Option<
             beats: (w[1] - w[0]) as i32,
         })
         .collect();
-    let line = melody(lead, &beats);
+    let tempo = crate::quantize::interval(&beats);
+    let resolved = if tempo < FAST { HALF } else { SIXTEENTH };
+    let mut line = melody(lead, &beats);
     let spans: Vec<_> = lead
         .chords
         .iter()
         .map(|c| (rounded(c.start, &beats, HALF), rounded(c.end, &beats, HALF), c))
         .collect();
-    let between = as_heard_best(&fills(lead, &beats, &line), &bars, &line, &spans);
+    let mut between = as_heard_best(&fills(lead, &beats, &line), &bars, &line, &spans);
+    let mut band = lead.band.clone();
+    let mut closes = i32::MAX;
+    let mut slowing = vec![];
+    // The last chord rings on under what is played alone.
+    if let Some(free) = crate::free::ending(lead, &beats, &bars, resolved) {
+        band.others.retain(|n| n.onset <= free.struck);
+        closes = free.closes + 1;
+        if let Some(run) = free.run {
+            line.retain(|n| n.start < closes);
+            between.retain(|n| n.start < closes);
+            for n in &mut line {
+                n.duration = n.duration.min(run.notes[0].start - n.start);
+            }
+            line.extend(run.notes);
+            slowing = run.slowing;
+        }
+    }
     let faint = ending(&lead.loudness);
     // The last chord may be struck in the beat that dies away.
     let last = lead.stops.iter().map(|s| after(s.0, &beats));
     let ending = last
         .filter(|from| (faint..=faint + TICKS).contains(from))
         .min()
-        .unwrap_or(faint);
+        .unwrap_or(faint)
+        .min(closes);
     let stops: Vec<_> = lead
         .stops
         .iter()
@@ -793,7 +813,6 @@ pub fn compose<T: crate::lead::Loudness>(lead: &crate::lead::Lead<T>) -> Option<
     }
     let meter = bars.iter().min_by_key(|b| -counts[&b.beats])?.beats;
     let mut loud = std::collections::BTreeMap::new();
-    let tempo = crate::quantize::interval(&beats);
     for (s, group) in members {
         let levels: Vec<_> = group
             .iter()
@@ -821,8 +840,7 @@ pub fn compose<T: crate::lead::Loudness>(lead: &crate::lead::Lead<T>) -> Option<
     let (low, high) = (quantile(0.25), quantile(0.6));
     // In a fast song, eighths would make the quiet passages the busiest.
     let step = if tempo < FAST { TICKS } else { HALF };
-    let resolved = if tempo < FAST { HALF } else { SIXTEENTH };
-    let parts = crate::heard::parts(&lead.band, &beats, &bars, &line, &spans, resolved);
+    let parts = crate::heard::parts(&band, &beats, &bars, &line, &spans, resolved);
     let energies: Vec<usize> = sections
         .iter()
         .map(|s| {
@@ -906,7 +924,7 @@ pub fn compose<T: crate::lead::Loudness>(lead: &crate::lead::Lead<T>) -> Option<
             .is_some_and(|l| (&l.2.tones, l.2.bass) == (&s.2.tones, s.2.bass))
     };
     let last_chord = spans.iter().rev().take_while(is_last).last().map_or(0, |s| s.0);
-    let rests = crate::heard::rests(&lead.band, &beats, &bars, &line, &spans, &silent, (resolved, step));
+    let rests = crate::heard::rests(&band, &beats, &bars, &line, &spans, &silent, (resolved, step));
     let balanced = |mut notes: Notes| {
         rests.keep(&mut notes, &line, &right, (&bars, &silent));
         let mut notes: Vec<_> = notes.into_values().collect();
@@ -934,6 +952,7 @@ pub fn compose<T: crate::lead::Loudness>(lead: &crate::lead::Lead<T>) -> Option<
         notes: balanced(notes),
         easier: Some(easier),
         stops: silent,
+        slowing,
         bars,
         meter,
         beats,

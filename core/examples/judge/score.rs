@@ -329,13 +329,15 @@ impl<'a> Score<'a> {
     }
 
     /// Bars that are played much faster or slower than the recording, such as an introduction counted at double speed.
-    /// `played` has the seconds at which each beat of the score is.
-    pub fn wrong_pace(&self, played: &[f64]) -> Vec<Fault> {
+    /// `played` has the seconds at which each beat of the score is, and `recorded` those in the recording.
+    pub fn wrong_pace(&self, played: &[f64], recorded: &[f64]) -> Vec<Fault> {
         const CLEAR: f64 = 1.25;
-        let beats = &self.lead.beats;
         let bars = self.bars.iter().filter_map(|bar| {
             let (first, last) = ((bar.start / 24) as usize, (bar.start / 24 + bar.beats) as usize);
-            let (ours, theirs) = (played.get(last)? - played[first], beats.get(last)? - beats.get(first)?);
+            let (ours, theirs) = (
+                played.get(last)? - played[first],
+                recorded.get(last)? - recorded.get(first)?,
+            );
             let ratio = theirs / ours;
             let detail = format!("{ratio:.2} times as fast as recorded");
             let is_wrong = !(1.0 / CLEAR..CLEAR).contains(&ratio);

@@ -27,6 +27,9 @@ pub struct Quantized {
     /// As in `Song`.
     #[serde(skip)]
     pub stops: Vec<(i32, i32)>,
+    /// As in `Song`, but measured from the usual tempo.
+    #[serde(skip)]
+    pub slowing: Vec<(i32, f64)>,
     pub bars: Vec<crate::note::Bar>,
     pub meter: i32,
     pub beats: Vec<f64>,
@@ -276,6 +279,7 @@ pub fn quantize(input: &Transcription) -> Option<Quantized> {
     Some(Quantized {
         easier: None,
         stops: vec![],
+        slowing: vec![],
         notes: result.into_values().collect(),
         bars,
         meter: grid.meter,
