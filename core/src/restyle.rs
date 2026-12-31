@@ -434,7 +434,8 @@ fn with_tune(
     (right, left)
 }
 
-/// `chords` are those of the recording, if they are known.
+/// `chords` are those of the recording, if they are known. `melody` has what an instrument plays of the tune in either
+/// hand.
 pub fn restyle(
     (right, left): (&[crate::note::Note], &[crate::note::Note]),
     bars: &[crate::note::Bar],
@@ -457,6 +458,7 @@ pub fn restyle(
         return crate::arrange::separate_hands(thin(right, 2, HAND, true, &line), thin(left, 2, HAND, false, &keys));
     }
     if CHORDS.contains(&stage) {
+        let whole: crate::arrange::NoteKeys = melody.iter().chain(sung).map(crate::arrange::key).collect();
         let silences = crate::note::silences(right, left);
         let (tune, _) = restyle((right, left), bars, SPARSE, melody, sung, passages, chords);
         let mut written = write(stage, right, left, bars, &keys, chords, &silences);
@@ -466,7 +468,7 @@ pub fn restyle(
             tune,
             written,
             left.iter()
-                .filter(|n| keys.contains(&crate::arrange::key(n)))
+                .filter(|n| whole.contains(&crate::arrange::key(n)))
                 .copied()
                 .collect(),
         );

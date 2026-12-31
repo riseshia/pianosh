@@ -414,6 +414,13 @@ impl Session {
         let effort = |hands: &crate::arrange::HandPair| {
             crate::hand::effort((&hands.0, &hands.1), song.seconds_per_beat, song.duration, size)
         };
+        // An instrument may have the tune in the left hand.
+        let low: Vec<_> = if song.easier.is_some() {
+            left.iter().filter(|n| crate::shorten::is_tune(n)).copied().collect()
+        } else {
+            vec![]
+        };
+        let played = [&melody[..], &low].concat();
         let full = (right.clone(), left.clone());
         let tune = [&sung[..], &melody].concat();
         let eased = |hands: &crate::arrange::HandPair, aim: f64, place| {
@@ -458,13 +465,14 @@ impl Session {
                 (&right, &left),
                 &song.bars,
                 stage,
-                &melody,
+                &played,
                 &sung,
                 Some(&ranges),
                 &song.harmony,
             ),
         });
         let places = sung.iter().map(place).collect();
+        let whole = sung.iter().chain(&low).map(place).collect();
         let mut stages: Vec<_> = stages
             .iter()
             .enumerate()
@@ -478,7 +486,7 @@ impl Session {
                 }
                 // A stop belongs to its place and not to all bars alike.
                 let left = song.with_stops(left);
-                let left = within_reach(&left, crate::note::Hand::Left, size, &places);
+                let left = within_reach(&left, crate::note::Hand::Left, size, &whole);
                 (song.cut_at_stops(right), left)
             })
             .collect();
@@ -1198,6 +1206,75 @@ mod tests {
         };
         let hand = [note(0, 47), note(24, 54), note(48, 54), note(48, 63), note(48, 66)];
         assert_eq!(super::line(&hand), [note(48, 66)]);
+    }
+
+    #[test]
+    fn a_line_in_the_left_hand_is_kept_in_every_style() {
+        let note = |start, duration, pitch, velocity| crate::note::Note {
+            start,
+            duration,
+            pitch,
+            velocity,
+            onset: 0.0,
+        };
+        let bars: Vec<_> = (0..4)
+            .map(|i| crate::note::Bar {
+                start: i * 96,
+                beats: 4,
+            })
+            .collect();
+        // Beside the bass, above the chord and off the beat.
+        let line = [(36, 12, 53), (48, 24, 60), (72, 24, 55)];
+        let notes: Vec<_> = (0..4)
+            .flat_map(|i| {
+                let at = move |start: i32, duration, pitch, velocity| note(i * 96 + start, duration, pitch, velocity);
+                let own = [
+                    at(0, 96, 76, 96),
+                    at(0, 24, 36, 60),
+                    at(24, 12, 48, 60),
+                    at(48, 24, 48, 60),
+                ];
+                own.into_iter()
+                    .chain(line.map(move |(start, duration, pitch)| at(start, duration, pitch, 96)))
+            })
+            .collect();
+        let sung: Vec<_> = notes.iter().filter(|n| n.pitch == 76).copied().collect();
+        let song = super::Song {
+            name: String::new(),
+            notes: notes.clone(),
+            easier: Some([notes.clone(), notes]),
+            bars,
+            seconds_per_beat: 0.5,
+            duration: 8.0,
+            tune: Some(crate::arrange::Tune {
+                notes: sung,
+                spans: vec![(0, 384)],
+            }),
+            sections: vec![crate::phrases::Section { first: 0, stop: 4 }],
+            slowing: vec![],
+            paces: vec![],
+            stops: vec![],
+            harmony: vec![],
+            swing: super::straight(),
+        };
+        for span in [14.0, 20.0] {
+            let session = super::Session::with_stages(song.clone(), crate::hand::Size { span });
+            for stage in crate::restyle::CHORDS {
+                let hands = &session.stages[stage];
+                let is_played = |start, pitch| {
+                    let mut both = hands.0.iter().chain(&hands.1);
+                    both.any(|n| (n.start, n.pitch) == (start, pitch))
+                };
+                for bar in &session.song.bars {
+                    for (start, _, pitch) in line {
+                        assert!(
+                            is_played(bar.start + start, pitch),
+                            "style {stage}, {span} cm: {start} {pitch}"
+                        );
+                    }
+                }
+            }
+        }
     }
 
     #[test]
