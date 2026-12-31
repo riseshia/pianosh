@@ -61,7 +61,8 @@ pub fn difficulty(
 /// Who has to look at the keys cannot look at the score, and a far key is easier to miss, also when there is time. As
 /// in Fitts's law, the logarithm of the way counts, in widths of a key.
 fn looks(attacks: &[Attack], size: Size) -> Vec<f64> {
-    /// One player's report that slow, far travel is hard, but less so than haste. Nobody has measured it at the piano.
+    /// Nobody has measured it at the piano. With it, the numbers of classical pieces follow their published grades better,
+    /// above all those of hard ones, and slow, far travel stays easier than haste, as a player reported.
     const LOOK: f64 = 0.02;
     let look = |w: &[Attack]| {
         let pitches = || w.iter().flat_map(|a| &a.pitches).copied();
