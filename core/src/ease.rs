@@ -516,6 +516,7 @@ fn between(
     /// Thirds and seconds are muddy below this.
     const CLEAR: i32 = 48;
     const LEFT_OUT: f64 = 1.0;
+    const REPEATED: f64 = 1.0;
     /// A note above the right hand.
     const CROSSED: f64 = 4.0;
     let mut lost = 0.0;
@@ -528,7 +529,12 @@ fn between(
         if bass.is_some() && !(LOWEST..=HIGHEST_BASS).contains(&bottom) {
             return None;
         }
-        for (start, before) in *groups {
+        for (i, (start, before)) in groups.iter().enumerate() {
+            // Left out for an earlier place.
+            if before.is_empty() {
+                moved.push((*start, vec![]));
+                continue;
+            }
             let above = right
                 .iter()
                 .filter(|n| n.start <= *start && *start < n.start + n.duration);
@@ -570,13 +576,43 @@ fn between(
             // A note of the tune in the left hand stays, and the rest must be in reach of it. The lowest note that opens a
             // chord is its bass, also where a lower one follows.
             let is_same = |a: &crate::note::Note, b: &crate::note::Note| (a.pitch - b.pitch) % OCTAVE == 0;
-            if spread(&group) > spread(before).max(OCTAVE) || *start == groups[0].0 && !is_same(&group[0], &before[0]) {
+            if spread(&group) > spread(before).max(OCTAVE) || i == 0 && !is_same(&group[0], &before[0]) {
                 return None;
+            }
+            // Another octave of the same key would only be a quick repetition here.
+            let pitches = |g: &[crate::note::Note]| g.iter().map(|n| n.pitch).collect::<Vec<_>>();
+            if let Some((from, last)) = moved.iter_mut().rfind(|(_, g)| !g.is_empty())
+                && start - *from <= QUICK
+                && pitches(last) == pitches(&group)
+                && !groups[..i]
+                    .iter()
+                    .any(|(s, g)| s == from && pitches(g) == pitches(before))
+            {
+                lost += REPEATED;
+                if i > 0 && before.iter().all(|n| is_free(n) && Some(n.pitch) != bass) {
+                    let end = group.iter().map(|n| n.start + n.duration).max().unwrap_or(*start);
+                    last.iter_mut().for_each(|n| n.duration = n.duration.max(end - n.start));
+                    group.clear();
+                }
             }
             moved.push((*start, group));
         }
     }
     Some((lost, moved))
+}
+
+/// What it counts, as in `between`, that the hand has to leave its place: the more, the quicker and the farther.
+fn leaps(groups: &[&Group]) -> f64 {
+    const QUICK_LEAP: f64 = 3.0;
+    let costs = groups.windows(2).map(|w| {
+        let width = spread(&[&w[0].1[..], &w[1].1].concat());
+        let time = (w[1].0 - w[0].0).max(QUICK);
+        if width <= OCTAVE {
+            return 0.0;
+        }
+        QUICK_LEAP * f64::from(width) / f64::from(OCTAVE) * f64::from(QUICK) / f64::from(time)
+    });
+    crate::sum::sum(costs)
 }
 
 /// Keeps the left hand in one place, in bars that are the same alike.
@@ -620,26 +656,36 @@ fn stay(
                     .collect()
             })
             .collect();
-        // The chords from one to another, moved as in the place where the least is lost.
-        let nearer = |groups: &[Group], part: std::ops::Range<usize>| -> Option<Vec<Vec<Group>>> {
+        // The chords from one to another, moved as in the place where the least is lost, each with its first attack.
+        let nearer = |groups: &[Group], part: std::ops::Range<usize>| -> Option<Vec<(usize, Vec<Group>)>> {
+            let is_struck = |g: &&Group| !g.1.is_empty();
             (LOWEST - OCTAVE..=HIGHEST_BASS)
                 .filter_map(|low| {
                     let mut sum = 0.0;
-                    let mut all = vec![];
+                    let mut all: Vec<(usize, Vec<Group>)> = vec![];
                     for parts in &parts {
                         let own: Vec<&[Group]> = parts[part.clone()].iter().map(|r| &groups[r.clone()]).collect();
                         let (lost, moved) = between(low, &own, right, sung)?;
                         sum += lost;
-                        all.push(moved);
+                        all.push((parts[part.start].start, moved));
+                    }
+                    for (i, (first, moved)) in all.iter().enumerate() {
+                        let end = first + moved.len();
+                        // The next bar may be one of those that move with this one.
+                        let last = i.checked_sub(1).map(|i| &all[i]).filter(|(a, g)| a + g.len() == *first);
+                        let next = all.get(i + 1).filter(|(a, _)| *a == end);
+                        let last = last.map_or(&groups[..*first], |(_, g)| g).iter().rfind(is_struck);
+                        let next = next.map_or(&groups[end..], |(_, g)| g).iter().find(is_struck);
+                        let own = moved.iter().filter(is_struck);
+                        sum += leaps(&last.into_iter().chain(own).chain(next).collect::<Vec<_>>());
                     }
                     Some((sum, all))
                 })
                 .min_by(|a, b| a.0.total_cmp(&b.0))
                 .map(|(_, all)| all)
         };
-        let put = |groups: &mut [Group], part: std::ops::Range<usize>, moved: Vec<Vec<Group>>| {
-            for (parts, moved) in parts.iter().zip(moved) {
-                let first = parts[part.start].start;
+        let put = |groups: &mut [Group], moved: Vec<(usize, Vec<Group>)>| {
+            for (first, moved) in moved {
                 groups[first..first + moved.len()].clone_from_slice(&moved);
             }
         };
@@ -649,7 +695,7 @@ fn stay(
                 if is_wide(&groups[parts[0][i].clone()])
                     && let Some(moved) = nearer(groups, i..i + 1)
                 {
-                    put(groups, i..i + 1, moved);
+                    put(groups, moved);
                 }
             }
         }
@@ -665,7 +711,7 @@ fn stay(
             && (place == Place::Bar || ways.len() > 1)
             && let Some(moved) = nearer(groups, 0..count)
         {
-            put(groups, 0..count, moved);
+            put(groups, moved);
         }
     }
 }
@@ -702,6 +748,7 @@ pub fn ease(
         })
         .collect();
     stay(player.place, &mut below, &right, &chords, sung);
+    below.retain(|(_, g)| !g.is_empty());
     change_figures(player, &mut below, bars, sung);
     crate::arrange::separate_hands(right, flat(below))
 }

@@ -211,3 +211,44 @@ fn the_left_hand_moves_with_the_chord_or_with_the_bar() {
         .collect();
     assert_eq!(pitches, [36, 43, 41, 45]);
 }
+
+/// Octaves in turn would become the same key twice as fast.
+#[test]
+fn a_nearer_left_hand_does_not_repeat_keys() {
+    let left: Vec<_> = (0..4)
+        .flat_map(|i| {
+            [(0, 41), (12, 48), (24, 60), (36, 57), (48, 48)].map(|(start, pitch)| note(i * 96 + start, 12, pitch))
+        })
+        .collect();
+    let player = scoregen_core::ease::Player {
+        place: scoregen_core::ease::Place::Bar,
+        ..player(1.0)
+    };
+    let now = scoregen_core::ease::ease(&player, &[], &left, &four_bars(), &[], &[]).1;
+    assert!(now.windows(2).all(|w| w[0].pitch != w[1].pitch), "{now:?}");
+    assert_eq!(now[0].pitch, 41);
+}
+
+#[test]
+fn a_nearer_left_hand_does_not_leap_to_the_next_bar() {
+    let bars = [vec![(0, 40), (24, 56), (84, 52)], vec![(0, 37), (24, 56)]];
+    let left: Vec<_> = (0..4)
+        .flat_map(|i| {
+            bars[i as usize % 2]
+                .clone()
+                .into_iter()
+                .map(move |(start, pitch)| note(i * 96 + start, 12, pitch))
+        })
+        .collect();
+    let player = scoregen_core::ease::Player {
+        place: scoregen_core::ease::Place::Bar,
+        ..player(1.0)
+    };
+    let now = scoregen_core::ease::ease(&player, &[], &left, &four_bars(), &[], &[]).1;
+    let quick = now.windows(2).filter(|w| w[1].start - w[0].start <= 12);
+    assert!(quick.clone().count() > 0);
+    assert!(
+        quick.into_iter().all(|w| (w[1].pitch - w[0].pitch).abs() <= 12),
+        "{now:?}"
+    );
+}
