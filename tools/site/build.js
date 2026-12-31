@@ -142,8 +142,17 @@ function check() {
   if (problems.length) throw new Error(`the pages have problems\n${problems.join('\n')}`)
 }
 
+/** Lists the pages for search engines, each by the address that it gives as its own. */
+function sitemap() {
+  const files = fs.readdirSync(out, { recursive: true }).filter(f => f.endsWith('.html'))
+  const urls = files.map(f => fs.readFileSync(path.join(out, f), 'utf8').match(/<link rel="canonical" href="([^"]*)">/)[1])
+  const list = [...new Set(urls)].sort().map(url => `<url><loc>${url}</loc></url>`)
+  fs.writeFileSync(path.join(out, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${list.join('\n')}\n</urlset>\n`)
+}
+
 fs.rmSync(out, { recursive: true, force: true })
 fs.cpSync(path.join(repository, 'site'), out, { recursive: true })
 PAGES.forEach(render)
 check()
+sitemap()
 console.log(`${path.relative(process.cwd(), out)} is ready`)
