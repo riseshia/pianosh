@@ -10,10 +10,14 @@ This guide covers adding a recording, choosing an arrangement, and exporting the
 |---|---|
 | Audio formats | mp3, wav, flac, m4a, ogg |
 | Model download | 3 GB, once, before the first analysis |
+| Graphics card | recommended, with 4 GB or more of VRAM, the memory of the card itself. On Windows it must support DirectX 12. A Mac with Apple silicon has what is needed |
+| Memory (RAM) | 16 GB recommended |
+
+Converting a song usually takes a few minutes. Without a graphics card, the app uses the CPU, and a song can take more than 10 minutes. The analysis then uses the ordinary memory (RAM) in place of VRAM, about 6 GB at the peak. Graphics cards weaker than recommended have not been tested.
 
 The app gets the models from the addresses where their authors publish them. Two of them, SheetSage2 and MERT-v2-FullSong, are licensed under CC BY-NC 4.0 and may not be used commercially.
 
-To see how much space the models take, or to delete them, click **Settings** on the song list. The settings also show whether songs are analysed on the graphics card or on the slower processor.
+To see how much space the models take, or to delete them, click **Settings** on the song list. The settings also show whether songs are analysed on the graphics card or on the slower CPU.
 
 Audio is processed on your computer and is not uploaded.
 

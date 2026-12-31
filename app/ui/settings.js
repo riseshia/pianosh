@@ -17,7 +17,8 @@ $('fingers').onchange = () => { complain(); invoke('set_finger_numbers', { shown
 const shorten = text => text.replace(/\), '.*/s, ')').replace(/(^|[\s'"(])\/[^'",()]*\//g, '$1')
 
 invoke('device').then(({ card, reason, fell_back }) => {
-  $('device').textContent = reason ? t('device.processor') : card ? t('device.card', { name: card }) : t('device.unnamed-card')
+  $('device').textContent = reason ? t('device.cpu') : card ? t('device.card', { name: card }) : t('device.unnamed-card')
+  $('slow').hidden = !reason
   say('reason', reason ? shorten(told(reason)) : fell_back ? t('device.fell-back') : '')
 }).catch(complain)
 

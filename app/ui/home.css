@@ -15,6 +15,7 @@
   .song { display:flex; align-items:center; gap:10px; padding:13px 16px; border-bottom:1px solid var(--line); flex-wrap:wrap } .song:last-child { border-bottom:0 }
   .song .what { flex:1 1 300px; min-width:0 } .song b { display:block; font-weight:600; overflow-wrap:anywhere }
   .bad { color:var(--bad); overflow-wrap:anywhere }
+  .warning { margin:12px 0 0; padding:10px 14px; background:#fff3d6; border:1px solid #e0a92e; border-radius:7px } .warning + p { margin-top:10px; overflow-wrap:anywhere }
  .drop b { display:block; margin-bottom:4px }
   #error { margin:12px 0 0; white-space:pre-line } [hidden] { display:none !important }
   dialog { max-width:540px; padding:22px 24px; border:1px solid var(--line); border-radius:10px; color:inherit } dialog::backdrop { background:#22252b66 }
