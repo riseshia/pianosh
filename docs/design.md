@@ -234,6 +234,7 @@ Songs and settings are stored in the app data folder (`%APPDATA%\dev.pianosh.app
 | `songs/hand.json` | Hand span |
 | `songs/finger-numbers.json` | Whether scores have finger numbers |
 | `update.json` | When the app last looked for a new version, and what it found |
+| `window.json` | Position and size of the window, and whether it was maximized |
 | `models/` | Downloaded weights of the models |
 
 ## Tests
