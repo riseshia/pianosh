@@ -8,6 +8,7 @@ This guide covers adding a recording, choosing an arrangement, and exporting the
 
 | | |
 |---|---|
+| System | Windows 10 or 11 (64-bit), or a Mac with Apple silicon and macOS 14 or later. On Windows, the app has only been tried on Windows 11 |
 | Audio formats | mp3, wav, flac, m4a, ogg |
 | Model download | 3 GB, once, before the first analysis |
 | Graphics card | recommended, with 4 GB or more of VRAM, the memory of the card itself. On Windows it must support DirectX 12. A Mac with Apple silicon has what is needed |
@@ -23,7 +24,7 @@ Audio is processed on your computer and is not uploaded. The app goes online to 
 
 ## Get the app
 
-Download the app from [Releases](https://github.com/riseshia/pianosh/releases).
+Open the [latest release](https://github.com/riseshia/pianosh/releases/latest) on GitHub and download the file for your system. The files are under **Assets**, at the end of the page.
 
 | System | File |
 |---|---|
@@ -38,6 +39,8 @@ A Mac needs Apple silicon, that is, an M1 chip or a later one.
 2. Move the extracted **pianosh** folder to where you want to keep it, such as **Documents**.
 3. Open the folder and double-click **pianosh** (`pianosh.exe`). Leave the other files next to it.
 4. Windows may show the message "Windows protected your PC", because the app is not signed. Click **More info** > **Run anyway**.
+
+On some computers, Windows 11 has **Smart App Control** turned on. It may block apps that are not signed, without a way to allow a single one. If it blocks pianosh, the app only starts after you turn Smart App Control off for the whole computer, in **Windows Security** > **App & browser control**. That also takes its protection from everything else, so think about whether you want this.
 
 If no window appears, your Windows may lack a part that the app needs, the WebView2 Runtime: [download it from Microsoft](https://go.microsoft.com/fwlink/p/?LinkId=2124703), open the file, and start pianosh again.
 
@@ -61,7 +64,7 @@ To remove the app, close it and delete the **pianosh** folder. Your songs, setti
 
 | Location | What the folder contains |
 |---|---|
-| `%APPDATA%` | Songs, hand span and models |
+| `%APPDATA%` | Songs, models, and settings such as the hand span |
 | `%LOCALAPPDATA%` | The chosen language and data of the app's window |
 
 ## Set your hand span

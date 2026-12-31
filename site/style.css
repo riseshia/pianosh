@@ -33,7 +33,7 @@ header > a:last-child { padding: .6rem 0 }
 h1 { font-size: clamp(2rem, 1.35rem + 2.7vw, 3.2rem); letter-spacing: -.02em; max-width: 18ch } h1:lang(ja) { font-size: clamp(1.75rem, 1.25rem + 2vw, 2.6rem); letter-spacing: 0; max-width: none } h1 span { display: inline-block }
 .opening > p { margin-top: 1.1rem; font-size: 1.15em }
 .get { display: flex; flex-direction: column; align-items: start; gap: 1.2rem; margin-top: 1.1rem }
-.button { padding: .7rem 1.25rem; border-radius: 6px; background: var(--pick); color: var(--on-pick); font-weight: 600; text-decoration: none } .button:hover { text-decoration: underline }
+.button { padding: .7rem 1.25rem; border-radius: 6px; background: var(--pick); color: var(--on-pick); font-weight: 600; text-decoration: none } .button:hover { text-decoration: underline } .buttons { display: flex; flex-wrap: wrap; gap: .8rem } .second { background: none; color: var(--pick); box-shadow: inset 0 0 0 1px var(--pick) }
 
 /* One sheet: the names stand in the margin as the instruments do in a score, and the headings below keep that margin. */
 .sheet { background: var(--paper); border: 1px solid var(--line); padding: 1.6rem 1.8rem 1.3rem }

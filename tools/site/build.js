@@ -4,7 +4,7 @@ import path from 'node:path'
 import { Marked } from 'marked'
 
 const repository = path.resolve(import.meta.dirname, '../..'), out = path.join(repository, 'target/site')
-const SITE = 'https://riseshia.github.io/pianosh/', GITHUB = 'https://github.com/riseshia/pianosh/blob/main/', RELEASES = 'https://github.com/riseshia/pianosh/releases'
+const SITE = 'https://riseshia.github.io/pianosh/', GITHUB = 'https://github.com/riseshia/pianosh/blob/main/'
 
 const TEXTS = {
   en: {
@@ -43,8 +43,6 @@ function copy(file, to) {
 /** Where a link in a document leads to on the site. */
 function target(page, href) {
   if (href.startsWith('#')) return href
-  // The homepage says which file to take there.
-  if (href === RELEASES) return `${relative(page.at, TEXTS[page.lang].home)}#download`
   const own = href.startsWith(GITHUB)
   if (/^[a-z]+:/i.test(href) && !own) return href
   const [link, hash] = (own ? href.slice(GITHUB.length) : href).split('#')
