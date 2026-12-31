@@ -62,6 +62,8 @@ Where too little is heard, some rules fill the gap:
 - A bar with fewer than three strokes gets a broken chord that comes to rest, in eighths, or in quarters if a beat is shorter than 0.45 seconds, because eighths would make the quiet passages the busiest part of a fast song.
 - A piano note dies away where a singer would hold it. If it takes 1.2 seconds or more until the next note of the tune, the right hand therefore goes on with single chord notes below it, mostly where the left hand rests. Shorter notes are left to ring. People seldom strike anything new below them, and in a fast song it sounds hurried.
 
+A singer often comes in before the bar line and holds the note into the next chord. The chord tones struck with it end where a chord begins that does not have them, or they would sound against it.
+
 In loud passages, long notes of the tune are played in octaves, with fewer chord notes in between. Like some of the other rules, this comes from comparing the scores with piano arrangements by people, among them the 909 of POP909.
 
 Where the melody rests for two beats or more, the band often plays something that belongs to the song. There, the app also listens to the original recording and adds the notes that taking it apart has removed. The right hand plays what is found.

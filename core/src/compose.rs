@@ -293,6 +293,8 @@ struct Style<'a> {
     heard: &'a crate::heard::Part,
     /// What the left hand plays.
     left: &'a [crate::note::Note],
+    /// Those of the whole song.
+    chords: &'a [Span<'a>],
 }
 
 /// `sounding_until` is where the last note of the melody before this bar ends.
@@ -356,7 +358,15 @@ fn accompany(
             if tones.is_empty() {
                 tones = under(&|tone| c.tones.contains(&tone));
             }
-            for p in tones.into_iter().chain(octave) {
+            for p in tones {
+                // The singer may hold the note into a chord that does not have this tone.
+                let tone = p.rem_euclid(12);
+                let is_foreign = |s: &&Span| !s.2.tones.contains(&tone) && s.2.bass != tone && p + 12 != n.pitch;
+                let inside = |s: &&Span| (n.start + 1..n.start + n.duration).contains(&s.0) && s.0 < s.1;
+                let ends = style.chords.iter().filter(inside).find(is_foreign);
+                play(n.start, ends.map_or(n.duration, |s| s.0 - n.start), p, 76);
+            }
+            if let Some(p) = octave {
                 play(n.start, n.duration, p, 76);
             }
         }
@@ -884,6 +894,7 @@ pub fn compose<T: crate::lead::Loudness>(lead: &crate::lead::Lead<T>) -> Option<
             step,
             heard: &parts[i],
             left: &full[i],
+            chords: &spans,
         };
         let played = accompany(bar, inside, &filled, sounding_until, &here, &style);
         let is_over = |n: &crate::note::Note| n.start >= ending && !inside.iter().any(|m| m.start == n.start);
@@ -988,6 +999,7 @@ mod tests {
             step: super::HALF,
             heard: &crate::heard::Part::default(),
             left: &[],
+            chords: &[],
         };
         super::accompany(BAR, melody, &[], sounding_until, &[(0, 96, &chord)], &style)
     }
@@ -1180,11 +1192,47 @@ mod tests {
             step: super::HALF,
             heard: &crate::heard::Part::default(),
             left: &left,
+            chords: &[],
         };
         let tune = [crate::note::Note { pitch: 81, ..sung(48) }];
         let notes = super::accompany(BAR, &tune, &[], 0, &[(0, 96, &chord)], &style);
         let has = |pitch: i32| notes.iter().any(|n| (n.start, n.pitch) == (48, pitch));
         assert!(has(57) && has(81) && !has(69), "{notes:?}");
+    }
+
+    #[test]
+    fn a_chord_tone_under_a_held_note_ends_with_its_chord() {
+        let chord = |tones: &[i32], bass| crate::lead::ChordSpan {
+            start: 0.0,
+            end: 2.0,
+            tones: tones.to_vec(),
+            bass,
+        };
+        let (first, next) = (chord(&[0, 4, 7], 0), chord(&[9, 0, 4], 9));
+        let (over_b, far) = (chord(&[0, 4, 7], 11), chord(&[7, 11, 2], 7));
+        // The singer comes in before the bar line and holds the note.
+        let held = crate::note::Note {
+            duration: 60,
+            pitch: 76,
+            ..sung(84)
+        };
+        let ends = |after: &crate::lead::ChordSpan| -> Vec<(i32, i32)> {
+            let chords = [(0, 96, &first), (96, 192, after)];
+            let style = super::Style {
+                energy: 1,
+                step: super::HALF,
+                heard: &crate::heard::Part::default(),
+                left: &[],
+                chords: &chords,
+            };
+            let notes = super::accompany(BAR, &[held], &[], 84, &chords[..1], &style);
+            let struck = notes.iter().filter(|n| n.start == 84);
+            struck.map(|n| (n.pitch, n.duration)).collect()
+        };
+        assert_eq!(ends(&next), [(76, 60), (72, 60), (67, 12)]);
+        // Only the bass goes on.
+        assert_eq!(ends(&over_b), [(76, 60), (72, 60), (67, 60)]);
+        assert_eq!(ends(&far), [(76, 60), (72, 12), (67, 60)]);
     }
 
     #[test]
@@ -1218,6 +1266,7 @@ mod tests {
             step: super::HALF,
             heard: &heard,
             left: &[],
+            chords: &[],
         };
         let tune = [crate::note::Note { pitch: 81, ..sung(48) }];
         let notes = super::accompany(BAR, &tune, &[], 0, &[(0, 96, &chord)], &style);

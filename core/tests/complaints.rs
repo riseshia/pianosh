@@ -1234,6 +1234,43 @@ fn chords_after_the_last_bass_are_still_the_band() {
 }
 
 #[test]
+fn no_tone_of_the_old_chord_is_held_into_the_next_under_a_sung_note() {
+    let mut lead = song();
+    let sung = (1..BARS).flat_map(|i| {
+        let bar = 4.0 * i as f64;
+        [(bar - 0.5, bar + 1.5, 76), (bar + 1.5, bar + 3.0, 72)]
+    });
+    lead.vocal = sung.map(|(a, b, p)| (a * BEAT, b * BEAT - 0.02, p)).collect();
+    // Nothing that the band plays above the bass takes the place of what is held.
+    lead.band.others.clear();
+    let tones = lead.chords.iter().map(|c| c.tones.clone()).collect::<Vec<_>>();
+    let (_, song) = converted(lead);
+    let session = arranged::session(&song);
+    for (name, stage) in arranged::VERSIONS {
+        let (right, left) = arranged::version(&session, stage);
+        let mut goes_on = 0;
+        for n in right
+            .iter()
+            .chain(&left)
+            .filter(|n| (n.start + 12) % 96 == 0 && n.duration > 12)
+        {
+            if n.velocity == 96 {
+                assert!(n.duration >= 36, "{name}: {n:?}");
+                continue;
+            }
+            // The tune an octave lower is held like the tune.
+            if n.pitch == 64 {
+                continue;
+            }
+            goes_on += 1;
+            let next = &tones[(n.start as usize + 12) / 96];
+            assert!(next.contains(&n.pitch.rem_euclid(12)), "{name}: {n:?} over {next:?}");
+        }
+        assert!(goes_on > 0 || stage != 0);
+    }
+}
+
+#[test]
 fn a_note_that_was_written_too_early_does_not_play_into_a_silence() {
     let mut lead = song();
     lead.vocal.retain(|n| !(32.0 * BEAT..64.0 * BEAT).contains(&n.0));
