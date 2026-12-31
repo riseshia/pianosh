@@ -17,6 +17,18 @@ pub struct Bar {
     pub beats: i32,
 }
 
+/// The length that most bars have.
+pub fn usual_beats(bars: &[crate::note::Bar]) -> i32 {
+    let mut counts = std::collections::BTreeMap::new();
+    bars.iter().for_each(|b| *counts.entry(b.beats).or_insert(0) += 1);
+    counts.into_iter().max_by_key(|c| (c.1, c.0)).map_or(0, |c| c.0)
+}
+
+/// The number of the first bar. A song may begin with a part of a bar, and that is not counted.
+pub fn first_number(bars: &[crate::note::Bar]) -> usize {
+    usize::from(bars.first().is_none_or(|b| b.beats >= crate::note::usual_beats(bars)))
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Hand {
     Right,

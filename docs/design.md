@@ -206,6 +206,8 @@ What is too fast in the tune itself is left alone. Only a slower tempo helps the
 
 ## User interface
 
+If the first bar is shorter than most others, it is an upbeat: it has the meter of the song and is not counted. MusicXML gives it the number 0 and marks it as `implicit`, and the editor counts in the same way.
+
 The interface in `app/ui` uses plain JavaScript modules without a build step. Verovio renders the MusicXML as SVG. The PDF is generated from SVG rendered in the same way, so it matches the screen.
 
 ### Localization

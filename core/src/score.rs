@@ -555,7 +555,9 @@ impl Score<'_> {
             })
         });
         for index in self.shown.clone() {
-            let _ = write!(out, "<measure number=\"{}\">", index + 1);
+            let number = index + crate::note::first_number(self.bars);
+            let implicit = if number == 0 { " implicit=\"yes\"" } else { "" };
+            let _ = write!(out, "<measure number=\"{number}\"{implicit}>");
             self.write_attributes(&mut out, index);
             self.write_directions(&mut out, index);
             self.write_voices(&mut out, index, &voices, &names, &fingers);
@@ -569,10 +571,18 @@ impl Score<'_> {
     fn write_attributes(&self, out: &mut String, index: usize) {
         use std::fmt::Write;
         let first = index == self.shown.start;
-        let (key, beats) = (self.signatures[index], self.bars[index].beats);
+        // What comes before the first full bar has the meter of the song, not one of its own.
+        let meter = |index: usize| {
+            if index == 0 && crate::note::first_number(self.bars) == 0 {
+                crate::note::usual_beats(self.bars)
+            } else {
+                self.bars[index].beats
+            }
+        };
+        let (key, beats) = (self.signatures[index], meter(index));
         let (new_key, new_time) = (
             first || self.signatures[index - 1] != key,
-            first || self.bars[index - 1].beats != beats,
+            first || meter(index - 1) != beats,
         );
         if !new_key && !new_time {
             return;

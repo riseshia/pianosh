@@ -132,7 +132,7 @@ pub fn changed_apart(score: &crate::score::Score<'_>, original: &Hands, hands: &
         for i in bars.iter().filter(|i| now[**i] != now[*usual]) {
             let differ = now[*i].iter().filter(|n| !now[*usual].contains(n)).count()
                 + now[*usual].iter().filter(|n| !now[*i].contains(n)).count();
-            let detail = format!("{differ} notes unlike bar {}", usual + 1);
+            let detail = format!("{differ} notes unlike bar {}", crate::score::number(score.bars, *usual));
             let at = beat(score.bars[*i].start);
             found.push(score.fault("changed unlike the same bar", at, differ as f64, detail));
         }

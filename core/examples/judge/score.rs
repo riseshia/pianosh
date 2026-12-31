@@ -15,7 +15,7 @@ pub struct Fault {
     /// Of the song, for example "easy".
     pub version: String,
     pub what: String,
-    /// From 1. No bar stands for the whole song.
+    /// As in the score, but with an upbeat at the start in bar 1. No bar stands for the whole song.
     pub bar: usize,
     /// In the recording, in seconds.
     pub at: f64,
@@ -42,6 +42,11 @@ pub fn start(n: &scoregen_core::note::Note) -> f64 {
 
 pub fn end(n: &scoregen_core::note::Note) -> f64 {
     f64::from(n.start + n.duration) / TICKS
+}
+
+/// What a reader calls this bar.
+pub fn number(bars: &[scoregen_core::note::Bar], index: usize) -> usize {
+    (index + scoregen_core::note::first_number(bars)).max(1)
 }
 
 pub struct Score<'a> {
@@ -78,9 +83,8 @@ impl<'a> Score<'a> {
     }
 
     pub fn bar(&self, beat: f64) -> usize {
-        self.bars
-            .partition_point(|b| f64::from(b.start) / TICKS <= beat + 0.01)
-            .max(1)
+        let found = self.bars.partition_point(|b| f64::from(b.start) / TICKS <= beat + 0.01);
+        number(self.bars, found.saturating_sub(1))
     }
 
     pub fn fault(&self, what: &str, beat: f64, size: f64, detail: String) -> Fault {

@@ -215,8 +215,9 @@ fn proposed(
             }));
             let score = crate::score::Score::new("proposals", lead, song, &hands);
             found.extend(crate::arranged::lost_tune(&score, original));
+            let number = |bar| crate::score::number(&song.bars, bar);
             // The other sections are those of the original.
-            let inside = |f: &crate::score::Fault| (of.first + 1..=of.end).contains(&f.bar);
+            let inside = |f: &crate::score::Fault| (number(of.first)..=number(of.end - 1)).contains(&f.bar);
             let faults = [crate::arranged::unplayable(&score, &hands, song), score.bad_stops()].concat();
             found.extend(faults.into_iter().filter(inside));
         }

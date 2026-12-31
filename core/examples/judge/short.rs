@@ -41,10 +41,11 @@ impl<'a> Short<'a> {
         let own = |p: &&scoregen_core::shorten::Passage| p.start + p.shift <= at;
         let passage = self.passages.iter().rfind(own).unwrap_or(&self.passages[0]);
         let beat = f64::from(at - passage.shift) / crate::score::TICKS;
+        let bars = &self.song.bars;
         crate::score::Fault {
             version: NAME.to_string(),
             what: what.to_string(),
-            bar: self.song.bars.partition_point(|b| b.start <= at),
+            bar: crate::score::number(bars, bars.partition_point(|b| b.start <= at).saturating_sub(1)),
             at: crate::score::time(beat, &self.lead.beats),
             size,
             detail,
@@ -89,7 +90,10 @@ impl<'a> Short<'a> {
             let Some(first) = first else { continue };
             if i == 0 || again[i - 1].is_none() {
                 let count = again[i..].iter().take_while(|a| a.is_some()).count();
-                let detail = format!("{count} bars as from bar {}", first + 1);
+                let detail = format!(
+                    "{count} bars as from bar {}",
+                    crate::score::number(&self.song.bars, *first)
+                );
                 found.push(self.fault("the same phrase again", self.song.bars[i].start, count as f64, detail));
             }
         }

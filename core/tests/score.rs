@@ -313,3 +313,56 @@ fn finger_numbers_add_nothing_else() {
     }
     assert_eq!(left_out.replace("<notations></notations>", ""), without);
 }
+
+#[test]
+fn an_upbeat_has_the_meter_of_the_song_and_is_not_counted() {
+    let written = |lengths: &[i32]| {
+        let mut start = 0;
+        let bars = lengths.iter().map(|beats| {
+            start += beats * 24;
+            scoregen_core::note::Bar {
+                start: start - beats * 24,
+                beats: *beats,
+            }
+        });
+        let bars: Vec<_> = bars.collect();
+        let xml = scoregen_core::score::Score {
+            title: "",
+            right: &[note(0, 24, 72)],
+            left: &[],
+            bars: &bars,
+            signatures: &vec![0; bars.len()],
+            seconds_per_beat: 0.5,
+            shown: 0..bars.len(),
+            slowing: &[],
+            paces: &[],
+            pedal: &[],
+            swings: false,
+            against: None,
+            fingers_for: None,
+        }
+        .to_musicxml();
+        let inside = |text: &str, tag: &str, end: &str| {
+            let rest = text.split_once(tag)?.1;
+            Some(rest.split_once(end)?.0.to_string())
+        };
+        let measures = xml.split("<measure ").skip(1);
+        measures
+            .map(|m| (inside(m, "number=", ">").unwrap(), inside(m, "<beats>", "<")))
+            .collect::<Vec<_>>()
+    };
+    let bar = |number: &str, meter: Option<&str>| (number.to_string(), meter.map(str::to_string));
+    let upbeat = "\"0\" implicit=\"yes\"";
+    assert_eq!(
+        written(&[1, 4, 4, 2, 4]),
+        [
+            bar(upbeat, Some("4")),
+            bar("\"1\"", None),
+            bar("\"2\"", None),
+            bar("\"3\"", Some("2")),
+            bar("\"4\"", Some("4")),
+        ]
+    );
+    // A bar of another meter comes later and is counted.
+    assert_eq!(written(&[3, 3, 2])[0], bar("\"1\"", Some("3")));
+}

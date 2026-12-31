@@ -185,6 +185,8 @@ pub struct Against {
 pub struct State {
     pub name: String,
     pub bars: usize,
+    #[serde(rename = "firstNumber")]
+    pub first_number: usize,
     #[serde(rename = "barBeats")]
     pub bar_beats: Vec<i32>,
     #[serde(rename = "beatSeconds")]
@@ -1050,6 +1052,7 @@ impl Session {
         crate::session::State {
             name: self.song.name.clone(),
             bars: self.song.bars.len(),
+            first_number: crate::note::first_number(&self.song.bars),
             bar_beats: self.song.bars.iter().map(|b| b.start / TICKS).collect(),
             beat_seconds: (0..=end / TICKS).map(|beat| clock.seconds_at(beat * TICKS)).collect(),
             difficulty: crate::session::rounded(self.difficulty(&hands)),

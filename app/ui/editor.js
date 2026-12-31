@@ -32,7 +32,10 @@ const fail = e => toast(t('error.problem', { detail: told(e) }))
 
 // Names
 const sectionAt = bar => state.sections.findIndex(s => s.first <= bar && bar < s.end)
-const barsOf = s => t('editor.bars', { first: s.first + 1, end: s.end })
+/** As in the score. An upbeat at the start is not counted and has the number 0. */
+const numberOf = bar => bar + state.firstNumber
+const rangeOf = s => ({ first: Math.max(numberOf(s.first), 1), end: Math.max(numberOf(s.end - 1), 1) })
+const barsOf = s => t('editor.bars', rangeOf(s))
 /** A letter for each melody, in the order in which they come. After Z it goes on with A2. */
 function letterOf(section) {
   const firsts = state.sections.flatMap((s, i) => s.same.some(other => other < i) ? [] : [i])
@@ -163,7 +166,7 @@ function area(bar, line, left, right) {
   Object.assign(hit.style, { left: `${left * 100}%`, width: `${(right - left) * 100}%`, top: `${line.top * 100}%`, height: `${(line.bottom - line.top) * 100}%` })
   hit.dataset.bar = bar
   hit.setAttribute('role', 'button')
-  hit.setAttribute('aria-label', t('editor.bar', { bar: bar + 1 }))
+  hit.setAttribute('aria-label', t('editor.bar', { bar: numberOf(bar) }))
   return hit
 }
 // Notes are not spaced evenly in time, so the line moves between the places where notes start.
@@ -288,7 +291,7 @@ const playFrom = bar => play(bar, state.bars - bar).catch(fail)
 const ICONS = { play: 'M7 4.5v15L20 12z', pause: 'M6 5h4v14H6zM14 5h4v14h-4z' }
 function drawPlay() {
   $('play').innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[playing && !paused ? 'pause' : 'play']}"/></svg>`
-  $('play').append(t(preparing ? 'play.preparing' : paused ? 'play.resume' : playing ? 'play.pause' : picked == null ? 'play.start' : asSection ? 'play.section' : 'play.from-bar', { bar: picked + 1, section: picked == null ? '' : letterOf(chosen()) }))
+  $('play').append(t(preparing ? 'play.preparing' : paused ? 'play.resume' : playing ? 'play.pause' : picked == null || !asSection && !numberOf(picked) ? 'play.start' : asSection ? 'play.section' : 'play.from-bar', { bar: numberOf(picked), section: picked == null ? '' : letterOf(chosen()) }))
   $('stop').disabled = !playing
 }
 $('all').onclick = () => playFrom(0)
@@ -343,8 +346,8 @@ function drawMap() {
     return b
   }
   const sections = state.sections.map((s, i) => {
-    const stage = changed.includes(i) ? trial : s.stage, own = stage >= state.stages.length && changed.includes(i) ? chosen() : i
-    const b = button(i, `${letterOf(i)} ${s.first + 1}–${s.end}`, styleName(stage, own ?? i), barsOf(s))
+    const { first, end } = rangeOf(s), stage = changed.includes(i) ? trial : s.stage, own = stage >= state.stages.length && changed.includes(i) ? chosen() : i
+    const b = button(i, `${letterOf(i)} ${first}–${end}`, styleName(stage, own ?? i), barsOf(s))
     b.style.flexGrow = s.end - s.first
     return b
   })
