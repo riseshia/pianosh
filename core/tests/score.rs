@@ -183,6 +183,54 @@ fn only_the_top_of_a_chord_is_held_while_the_hand_goes_on_below() {
     assert_eq!(count(&written(&chord, 1), "<voice>2</voice>"), 0);
 }
 
+/// In how many symbols each note is shown, and whether there is a second voice.
+fn shown(right: &[scoregen_core::note::Note]) -> (Vec<usize>, bool) {
+    let symbols = written(right, 2);
+    let count_of = |n: &scoregen_core::note::Note| symbols.iter().filter(|s| s.contains(&pitch(n.pitch))).count();
+    (
+        right.iter().map(count_of).collect(),
+        count(&symbols, "<voice>2</voice>") > 0,
+    )
+}
+
+#[test]
+fn only_the_held_tones_of_a_chord_are_tied() {
+    // The old chord ends at the bar line, and one of its tones belongs to the next one as well.
+    for (middle, low) in [(108, 12), (12, 108)] {
+        let struck = [note(84, 108, 76), note(84, middle, 72), note(84, low, 67)];
+        let symbols = |duration: i32| if duration > 12 { 2 } else { 1 };
+        assert_eq!(shown(&struck), (vec![2, symbols(middle), symbols(low)], false));
+    }
+    // On a beat inside a half note.
+    assert_eq!(shown(&[note(0, 48, 76), note(0, 24, 67)]), (vec![2, 1], false));
+}
+
+#[test]
+fn a_chord_is_not_divided_beside_the_beat() {
+    // The next note is struck a sixteenth after the beat.
+    let struck = [note(0, 54, 76), note(0, 42, 67)];
+    let whole = shown(&[&[note(0, 54, 76), note(0, 54, 67)][..], &[note(54, 42, 79)]].concat());
+    assert_eq!(shown(&[&struck[..], &[note(54, 42, 79)]].concat()), whole);
+}
+
+#[test]
+fn the_chord_below_a_held_note_ties_only_what_is_held() {
+    let chord = [note(84, 108, 76), note(84, 12, 72), note(84, 48, 67)];
+    let symbols = written(&[&chord[..], &[note(144, 48, 65)]].concat(), 2);
+    let shown = |midi: i32| symbols.iter().filter(|s| s.contains(&pitch(midi))).count();
+    assert_eq!((shown(76), shown(72), shown(67)), (2, 1, 2));
+}
+
+#[test]
+fn chord_tones_that_are_let_go_a_little_earlier_stay_in_the_chord() {
+    let lower = |right: &[scoregen_core::note::Note]| count(&written(right, 2), "<voice>2</voice>");
+    assert_eq!(lower(&[note(0, 48, 76), note(0, 40, 67)]), 0);
+    // Both are written up to the next note.
+    assert_eq!(lower(&[note(0, 48, 76), note(0, 20, 67), note(24, 24, 79)]), 0);
+    let performed = |n: scoregen_core::note::Note| scoregen_core::note::Note { onset: 1.0, ..n };
+    assert_eq!(lower(&[performed(note(0, 96, 76)), performed(note(0, 24, 67))]), 0);
+}
+
 #[test]
 fn a_tune_that_goes_down_stays_in_one_voice() {
     let two_voices = |right: &[scoregen_core::note::Note]| count(&written(right, 1), "<voice>2</voice>") > 0;

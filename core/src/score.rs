@@ -86,7 +86,15 @@ struct Piece {
     start: i32,
     end: i32,
     notes: Vec<crate::note::Note>,
+    /// Where some of the notes end before the others, by pitch.
+    earlier: std::collections::BTreeMap<i32, i32>,
     changed: Changed,
+}
+
+impl Piece {
+    fn end_of(&self, pitch: i32) -> i32 {
+        self.earlier.get(&pitch).copied().unwrap_or(self.end)
+    }
 }
 
 #[derive(Clone, Default)]
@@ -116,7 +124,6 @@ struct Symbol {
     notes: Vec<Printed>,
     rest_changed: bool,
     tied_before: bool,
-    tied_after: bool,
     triplet_edge: Option<&'static str>,
     beams: Vec<&'static str>,
 }
@@ -126,6 +133,7 @@ struct Printed {
     accidental: Option<&'static str>,
     changed: bool,
     finger: Option<usize>,
+    tied_after: bool,
 }
 
 /// The upper and the lower voice of the right hand, and the left hand.
@@ -152,11 +160,23 @@ fn voices(right: &[crate::note::Note], left: &[crate::note::Note], end: i32) -> 
         }
     }
     lower.sort_by_key(|(start, _)| *start);
-    [
-        pieces(&upper, end),
-        pieces(&lower, end),
-        pieces(&crate::note::group_by_start(left), end),
-    ]
+    // Of tones that are let go before the rest of their chord, if that is on a beat or long before.
+    let end_of = |piece: &Piece, n: &crate::note::Note| {
+        let last = piece.notes.iter().max_by_key(|n| n.duration)?;
+        let released = n.start + n.duration;
+        let end = written_end(n.start, released, piece.end);
+        let is_clear = released % TICKS == 0 || piece.end - released >= TICKS;
+        (holds(last, released) && is_clear && end < piece.end).then_some(end)
+    };
+    let [upper, lower] = [upper, lower].map(|groups| {
+        let mut voice = pieces(&groups, end);
+        for piece in &mut voice {
+            let ends = piece.notes.iter().map(|n| (n.pitch, end_of(piece, n)));
+            piece.earlier = ends.filter_map(|(pitch, end)| Some((pitch, end?))).collect();
+        }
+        voice
+    });
+    [upper, lower, pieces(&crate::note::group_by_start(left), end)]
 }
 
 /// Find what is different in the voices of one staff. Where notes are gone, whatever is left in their place counts.
@@ -165,12 +185,12 @@ fn mark_changes(voices: &mut [Vec<Piece>], before: &[Vec<Piece>]) {
     let written = |voices: &[Vec<Piece>]| -> Written {
         let pieces = voices.iter().flatten();
         pieces
-            .flat_map(|p| p.notes.iter().map(|n| ((p.start, n.pitch), p.end)))
+            .flat_map(|p| p.notes.iter().map(|n| ((p.start, n.pitch), p.end_of(n.pitch))))
             .collect()
     };
     let (now, then) = (written(voices), written(before));
     for piece in voices.iter_mut().flatten() {
-        let other = |n: &&crate::note::Note| then.get(&(piece.start, n.pitch)) != Some(&piece.end);
+        let other = |n: &&crate::note::Note| then.get(&(piece.start, n.pitch)) != Some(&piece.end_of(n.pitch));
         let pitches: std::collections::BTreeSet<i32> = piece.notes.iter().filter(other).map(|n| n.pitch).collect();
         if !pitches.is_empty() {
             piece.changed = Changed::Pitches(pitches);
@@ -210,6 +230,12 @@ fn mark_changes(voices: &mut [Vec<Piece>], before: &[Vec<Piece>]) {
     }
 }
 
+/// Performed lengths reflect touch and pedal. Readers expect rests to begin on beats, so shorter gaps are treated as
+/// articulation.
+fn written_end(start: i32, released: i32, following: i32) -> i32 {
+    following.min((released + TICKS - 1).div_euclid(TICKS).max(start / TICKS + 1) * TICKS)
+}
+
 /// Turn attacks of one voice into pieces without gaps.
 fn pieces(groups: &[(i32, Vec<crate::note::Note>)], end_of_piece: i32) -> Vec<Piece> {
     let mut found = vec![];
@@ -220,18 +246,18 @@ fn pieces(groups: &[(i32, Vec<crate::note::Note>)], end_of_piece: i32) -> Vec<Pi
                 start: cursor,
                 end: *start,
                 notes: vec![],
+                earlier: Default::default(),
                 changed: Changed::Nothing,
             });
         }
         let following = groups.get(i + 1).map_or(end_of_piece, |(next, _)| *next);
-        // Performed lengths reflect touch and pedal. Readers expect rests to begin on beats, so shorter gaps are
-        // treated as articulation.
         let released = start + group.iter().map(|n| n.duration).max().unwrap_or_default();
-        let end = following.min((released + TICKS - 1).div_euclid(TICKS).max(start / TICKS + 1) * TICKS);
+        let end = written_end(*start, released, following);
         found.push(Piece {
             start: *start,
             end,
             notes: group.clone(),
+            earlier: Default::default(),
             changed: Changed::Nothing,
         });
         cursor = end;
@@ -241,6 +267,7 @@ fn pieces(groups: &[(i32, Vec<crate::note::Note>)], end_of_piece: i32) -> Vec<Pi
             start: cursor,
             end: end_of_piece,
             notes: vec![],
+            earlier: Default::default(),
             changed: Changed::Nothing,
         });
     }
@@ -282,15 +309,30 @@ fn symbols(
         if first >= last {
             continue;
         }
-        for (from, to) in crate::layout::written_segments(first, last, bar.beats, piece.notes.is_empty()) {
+        let inside = |end: &i32| (first + 1..last).contains(end);
+        let mut cuts: Vec<i32> = piece
+            .earlier
+            .values()
+            .map(|end| end - bar.start)
+            .filter(inside)
+            .collect();
+        cuts.extend([first, last]);
+        cuts.sort_unstable();
+        cuts.dedup();
+        let segments = cuts
+            .windows(2)
+            .flat_map(|w| crate::layout::written_segments(w[0], w[1], bar.beats, piece.notes.is_empty()));
+        for (from, to) in segments {
             let mut at = from;
             for value in values(from, to - from) {
                 let tied_before = !piece.notes.is_empty() && piece.start < bar.start + at;
-                let notes = piece.notes.iter().map(|n| Printed {
+                let sounding = piece.notes.iter().filter(|n| piece.end_of(n.pitch) > bar.start + at);
+                let notes = sounding.map(|n| Printed {
                     name: names[&(n.start, n.pitch)],
                     accidental: None,
                     changed: piece.changed.has(n.pitch),
                     finger: fingers.get(&(n.start, n.pitch)).copied().filter(|_| !tied_before),
+                    tied_after: piece.end_of(n.pitch) > bar.start + at + value.ticks,
                 });
                 found.push(Symbol {
                     start: at,
@@ -298,7 +340,6 @@ fn symbols(
                     notes: notes.collect(),
                     rest_changed: matches!(piece.changed, Changed::Everything),
                     tied_before,
-                    tied_after: !piece.notes.is_empty() && piece.end > bar.start + at + value.ticks,
                     triplet_edge: None,
                     beams: vec![],
                 });
@@ -432,7 +473,10 @@ fn write_symbol(out: &mut String, symbol: &Symbol, voice: &Voice, fermata: bool)
             None => out.push_str("<rest/>"),
         }
         let _ = write!(out, "<duration>{}</duration>", symbol.value.ticks);
-        let ties = [(symbol.tied_before, "stop"), (symbol.tied_after, "start")];
+        let ties = [
+            (symbol.tied_before, "stop"),
+            (printed.is_some_and(|p| p.tied_after), "start"),
+        ];
         for (_, kind) in ties.iter().filter(|(tied, _)| *tied) {
             let _ = write!(out, "<tie type=\"{kind}\"/>");
         }
