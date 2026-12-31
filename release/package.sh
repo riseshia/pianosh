@@ -26,11 +26,17 @@ ship=$work/pianosh
 mkdir -p "$ship/models"
 cp -R LICENSE THIRD_PARTY_LICENSES.md licenses "$ship"
 
+# collect <target>, for the licenses of the Rust libraries
+collect() {
+  node release/licenses.mjs "$1" "$ship/licenses/Rust-libraries.txt"
+}
+
 onnxruntime=https://github.com/microsoft/onnxruntime/releases/download
 nuget=https://api.nuget.org/v3-flatcontainer
 tar=tar
 case $platform in
   windows-x86_64)
+    collect x86_64-pc-windows-msvc
     # The one of Windows can read and write zip files. The one of Git, which comes first in the path, cannot.
     tar=/c/Windows/System32/tar.exe
     fetch $nuget/microsoft.ml.onnxruntime.directml/1.24.4/microsoft.ml.onnxruntime.directml.1.24.4.nupkg \
@@ -51,6 +57,7 @@ case $platform in
     cp "$runtime"/{msvcp140,msvcp140_1,vcruntime140,vcruntime140_1}.dll "$ship"
     ;;
   macos-aarch64)
+    collect aarch64-apple-darwin
     name="onnxruntime-osx-arm64-1.24.4"
     fetch "$onnxruntime/v${name##*-}/$name.tgz" \
       93787795f47e1eee369182e43ed51b9e5da0878ab0346aecf4258979b8bba989 "$work/onnxruntime.tgz"
@@ -92,7 +99,7 @@ case $platform in
     ;;
 esac
 
-licenses=(LICENSE THIRD_PARTY_LICENSES.md licenses/* licenses/ONNXRuntime-ThirdPartyNotices.txt)
+licenses=(LICENSE THIRD_PARTY_LICENSES.md licenses/* licenses/{ONNXRuntime-ThirdPartyNotices,Rust-libraries}.txt)
 expected+=("${licenses[@]/#/$resources/}")
 # The tar of Windows ends its lines with \r\n.
 packed=$("$tar" -tf "$file" | tr -d '\r')

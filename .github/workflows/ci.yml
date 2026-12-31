@@ -30,6 +30,8 @@ jobs:
         if: ${{ !cancelled() }}
       - run: mise run site
         if: ${{ !cancelled() }}
+      - run: mise run licenses
+        if: ${{ !cancelled() }}
       - run: mise run clippy
         if: ${{ !cancelled() }}
       - run: mise run test

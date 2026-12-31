@@ -4,13 +4,13 @@ rust = { version = "1.101.0", components = "clippy,rustfmt" }
 "github:jdx/arbitre" = "3.2.0"
 # arbitre uses it for the scripts in workflows.
 shellcheck = "0.12.0"
-# Builds the homepage. The same version as in .github/workflows/pages.yml.
+# Builds the homepage and collects the licenses. The same version as in .github/workflows/pages.yml.
 node = "26.15.1"
 "aqua:tauri-apps/tauri/cargo-tauri" = "2.13.1"
 
 [tasks.check]
 description = "All checks that need no Windows or macOS"
-depends = ["fmt", "clippy", "test", "workflows", "site"]
+depends = ["fmt", "clippy", "test", "workflows", "site", "licenses"]
 
 [tasks.fmt]
 description = "Check the formatting"
@@ -23,6 +23,10 @@ run = "cargo clippy --locked -p scoregen-core -p scoregen-listen --all-targets -
 [tasks.test]
 description = "Test core and listen"
 run = "cargo test --locked -p scoregen-core -p scoregen-listen"
+
+[tasks.licenses]
+description = "Collect the licenses of the Rust libraries, and fail if one has none that is allowed"
+run = ["node release/licenses.mjs x86_64-pc-windows-msvc target/licenses/windows.txt", "node release/licenses.mjs aarch64-apple-darwin target/licenses/macos.txt"]
 
 [tasks.songs]
 description = "Judge the scores of real songs, which are not in the repository, and compare them with before"

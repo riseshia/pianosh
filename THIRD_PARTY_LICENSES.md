@@ -6,7 +6,7 @@ The links in the License column lead to the full texts.
 
 | Component | Purpose | License |
 |---|---|---|
-| [Verovio 6.5.0](https://github.com/rism-digital/verovio/tree/version-6.5.0) (`app/ui/verovio-toolkit-wasm.js`, unchanged), © the Verovio authors and RISM Digital Center | Draws the scores | [LGPL 3.0](licenses/LGPL-3.0.txt), which adds to the [GPL 3.0](licenses/GPL-3.0.txt) |
+| [Verovio 6.5.0](https://github.com/rism-digital/verovio/tree/version-6.5.0) (`app/ui/verovio-toolkit-wasm.js`, unchanged), © the Verovio authors and RISM Digital Center | Draws the scores | [LGPL 3.0](licenses/LGPL-3.0.txt), which adds to the [GPL 3.0](licenses/GPL-3.0.txt). [What it contains](licenses/Verovio-ThirdParty.txt): MIT, BSD, SIL OFL 1.1 |
 | [Leipzig](https://github.com/rism-digital/leipzig) (`app/assets/Leipzig.ttf`) | Font of the notes | [SIL OFL 1.1](licenses/Leipzig-OFL.txt) |
 | [Upright Piano KW](https://freepats.zenvoid.org/Piano/acoustic-grand-piano.html), FreePats project | Sound of the piano | CC0 1.0 |
 | [POP909](https://github.com/music-x-lab/POP909-Dataset), © 2020 Music X Lab (`core/assets/patterns.json`) | Figures of the left hand | [MIT](licenses/POP909.txt) |
@@ -21,7 +21,19 @@ The links in the License column lead to the full texts.
 | [ONNX Runtime](https://github.com/microsoft/onnxruntime), with its WebGPU plugin on macOS | Runs the networks | [MIT](licenses/ONNXRuntime.txt) |
 | [DirectML](https://www.nuget.org/packages/Microsoft.AI.DirectML) | Runs them on graphics cards in Windows | [Microsoft](https://www.nuget.org/packages/Microsoft.AI.DirectML/1.15.4/License), may be passed on with apps |
 | [Microsoft Visual C++ runtime](https://learn.microsoft.com/en-us/cpp/windows/redistributing-visual-cpp-files) | Needed by ONNX Runtime in Windows | Microsoft, may be passed on with apps |
-| [Tauri](https://tauri.app) and other Rust libraries | The app itself | MIT or Apache 2.0, Symphonia MPL 2.0 |
+| [WebView2 loader](https://www.nuget.org/packages/Microsoft.Web.WebView2), part of `pianosh.exe` | Opens the window in Windows | [BSD 3-Clause](licenses/WebView2.txt) |
+| [Tauri](https://tauri.app), about 260 other Rust libraries and the Rust standard library | The app itself | MIT, Apache 2.0, BSD, ISC, Zlib, Unicode 3.0, CC0 1.0, CDLA Permissive 2.0 and MPL 2.0 |
+
+The file `licenses/Rust-libraries.txt` in the app names all Rust libraries with their license texts. On macOS, the `licenses`
+folder is in `pianosh.app/Contents/Resources`.
+
+These Rust libraries are under the [Mozilla Public License 2.0](https://www.mozilla.org/en-US/MPL/2.0/). They are used
+unchanged, and their source code can be had there:
+
+| Library | Purpose | Source code |
+|---|---|---|
+| `symphonia`, `symphonia-bundle-flac`, `symphonia-bundle-mp3`, `symphonia-codec-aac`, `symphonia-codec-pcm`, `symphonia-codec-vorbis`, `symphonia-common`, `symphonia-core`, `symphonia-format-isomp4`, `symphonia-format-ogg`, `symphonia-format-riff`, `symphonia-metadata` | Read audio files | [GitHub](https://github.com/pdeljanov/Symphonia), [crates.io](https://crates.io/crates/symphonia) |
+| `option-ext` | Helps to find the folder of the app's data | [crates.io](https://crates.io/crates/option-ext) |
 
 ## Downloaded at run time
 

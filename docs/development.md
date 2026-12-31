@@ -19,7 +19,7 @@ mise install
 mise run check
 ```
 
-This checks the formatting, runs Clippy and the tests of `core` and `listen`, lints the workflows with [arbitre](https://arbitre.jdx.dev), which used to be called jactionlint, and builds the homepage into `target/site`. `mise tasks` lists the single checks. The tests need neither models nor audio files.
+This checks the formatting, runs Clippy and the tests of `core` and `listen`, lints the workflows with [arbitre](https://arbitre.jdx.dev), which used to be called jactionlint, builds the homepage into `target/site`, and collects the licenses of the Rust libraries. `mise tasks` lists the single checks. The tests need neither models nor audio files.
 
 `mise run app` lints, tests and builds the app. CI does this on Windows and macOS for each pull request.
 
