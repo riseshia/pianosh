@@ -62,7 +62,7 @@ Only Windows has been tested. The app compiles for macOS but has not been seen t
 
 ## Release
 
-1. Set the new version in `Cargo.toml` and `app/tauri.conf.json`, run `cargo check` to update `Cargo.lock`, and commit. The version must be three numbers, such as `0.2.0`, or the workflow stops.
+1. Set the new version in `Cargo.toml` and `app/tauri.conf.json`, run `cargo check` to update `Cargo.lock`, and commit. The version is three numbers, such as `0.2.0`. A test version has `-alpha`, `-beta` or `-rc` after them, with or without a number, such as `0.2.0-beta.1`. The workflow stops at any other.
 2. Push a tag with the same version:
 
    ```sh
@@ -70,7 +70,7 @@ Only Windows has been tested. The app compiles for macOS but has not been seen t
    git push origin v0.2.0
    ```
 
-3. The Release workflow builds the apps and drafts a release with the files and their checksums. Try the files, edit the notes and publish the draft as the latest release. Within a day, the app then tells its users of the new version when it starts. It says nothing of drafts and pre-releases.
+3. The Release workflow builds the apps and drafts a release with the files and their checksums, as a pre-release if it is a test version. Try the files, write the notes and publish the draft, as the latest release if it is not a test version. Within a day, the app then tells its users of the new version when it starts. It says nothing of drafts and pre-releases.
 
 To get the files without a release, start the Release workflow by hand. They are attached to the run as artifacts.
 

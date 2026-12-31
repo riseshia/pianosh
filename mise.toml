@@ -29,8 +29,8 @@ description = "Judge the scores of real songs, which are not in the repository, 
 run = 'cargo run --locked --release -p scoregen-core --example judge -- --all "$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")/data/judge/songs"'
 
 [tasks.workflows]
-description = "Lint the workflows and the scripts for releases"
-run = ["arbitre", "shellcheck release/*.sh"]
+description = "Lint the workflows, and lint and test the scripts for releases"
+run = ["arbitre", "shellcheck release/*.sh", "release/test-version.sh"]
 
 [tasks.site]
 description = "Build the homepage into target/site and check its links"

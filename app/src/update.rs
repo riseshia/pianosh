@@ -8,32 +8,76 @@ const PAGES: &str = "https://github.com/riseshia/pianosh/releases/tag";
 const PATIENCE: std::time::Duration = std::time::Duration::from_secs(10);
 const DAY: u64 = 24 * 60 * 60;
 
-/// The number of a version. `release/version.sh` lets no other form be released.
+/// How far a version is from the finished one, with a number if there are several such versions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Stage {
+    Alpha(Option<u32>),
+    Beta(Option<u32>),
+    Candidate(Option<u32>),
+    Finished,
+}
+
+/// The number of a version. `release/version.sh` lets no other form be released. The order of the fields and of the stages
+/// is the order of the versions.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Deserialize, serde::Serialize)]
 #[serde(try_from = "String", into = "String")]
-pub struct Number(u32, u32, u32);
+pub struct Number {
+    major: u32,
+    minor: u32,
+    patch: u32,
+    stage: Stage,
+}
+
+const NO_NUMBER: &str = "not the number of a version";
 
 impl std::str::FromStr for Number {
     type Err = &'static str;
 
     fn from_str(text: &str) -> Result<Self, Self::Err> {
-        let parts: Vec<u32> = text.split('.').filter_map(|part| part.parse().ok()).collect();
+        let (numbers, stage) = text.split_once('-').map_or((text, None), |(n, s)| (n, Some(s)));
+        let parts: Vec<u32> = numbers.split('.').filter_map(|part| part.parse().ok()).collect();
         let &[major, minor, patch] = parts.as_slice() else {
-            return Err("not the number of a version");
+            return Err(NO_NUMBER);
         };
-        let number = Self(major, minor, patch);
+        let stage = match stage {
+            None => Stage::Finished,
+            Some(stage) => {
+                let (name, count) = stage.split_once('.').map_or((stage, None), |(n, c)| (n, Some(c)));
+                let count = count.map(str::parse).transpose().map_err(|_| NO_NUMBER)?;
+                match name {
+                    "alpha" => Stage::Alpha(count),
+                    "beta" => Stage::Beta(count),
+                    "rc" => Stage::Candidate(count),
+                    _ => return Err(NO_NUMBER),
+                }
+            }
+        };
+        let number = Self {
+            major,
+            minor,
+            patch,
+            stage,
+        };
         // Signs, leading zeros and whatever else was passed over.
         if number.to_string() == text {
             Ok(number)
         } else {
-            Err("not the number of a version")
+            Err(NO_NUMBER)
         }
     }
 }
 
 impl std::fmt::Display for Number {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}.{}.{}", self.0, self.1, self.2)
+        write!(f, "{}.{}.{}", self.major, self.minor, self.patch)?;
+        let (name, count) = match self.stage {
+            Stage::Alpha(count) => ("alpha", count),
+            Stage::Beta(count) => ("beta", count),
+            Stage::Candidate(count) => ("rc", count),
+            Stage::Finished => return Ok(()),
+        };
+        write!(f, "-{name}")?;
+        count.map_or(Ok(()), |count| write!(f, ".{count}"))
     }
 }
 
@@ -214,28 +258,33 @@ mod tests {
         )))
     }
 
+    /// The same list as for the script that lets versions be released, so that the app starts with each of them.
     #[test]
-    fn versions_are_compared_as_numbers() {
-        assert!(number("0.10.0") > number("0.9.0"));
-        assert!(number("1.0.0") > number("0.99.99"));
-        assert!(number("0.9.1") > number("0.9.0"));
-        for text in [
-            "",
-            "1",
-            "1.2",
-            "1.2.3.4",
-            "1.2.x.3",
-            "v1.2.3",
-            "1.2.3-beta",
-            "01.2.3",
-            "+1.2.3",
-            " 1.2.3",
-            "1..2.3",
-            "1.2.4294967296",
-            "1.2.3/../../x",
-        ] {
+    fn versions_are_read_and_put_in_order() {
+        let mut good: Vec<super::Number> = vec![];
+        for line in include_str!("../../release/versions.txt").lines() {
+            match line.split_once(' ').unwrap() {
+                ("good", text) => {
+                    assert_eq!(number(text).to_string(), text);
+                    good.push(number(text));
+                }
+                ("bad", text) => assert!(text.parse::<super::Number>().is_err(), "{text}"),
+                (mark, _) => assert_eq!(mark, "#"),
+            }
+        }
+        assert!(good.len() > 10 && good.is_sorted_by(|a, b| a < b), "{good:?}");
+        for text in ["", " 1.2.3", "1.2.3 ", "1.2.3\n", "-alpha", "1.2.3-alpha "] {
             assert!(text.parse::<super::Number>().is_err(), "{text}");
         }
+    }
+
+    #[test]
+    fn whoever_has_a_test_version_is_told_of_the_finished_one() {
+        let updates = super::Updates::open(file("alpha"), number("0.9.0-alpha"));
+        assert_eq!(updates.current().to_string(), "0.9.0-alpha");
+        assert_eq!(updates.look(NOON, || answer("v0.8.0")), Ok(None));
+        assert_eq!(updates.look(NOON, || answer("v0.9.0")), Ok(Some(number("0.9.0"))));
+        assert_eq!(updates.news(), Some(number("0.9.0")));
     }
 
     #[test]
@@ -295,7 +344,7 @@ mod tests {
             r#"{"tag_name":7,"draft":false,"prerelease":false}"#,
             r#"{"tag_name":"v1.0.0","draft":true,"prerelease":false}"#,
             r#"{"tag_name":"v1.0.0","draft":false,"prerelease":true}"#,
-            r#"{"tag_name":"v1.0.0-beta","draft":false,"prerelease":false}"#,
+            r#"{"tag_name":"v1.0.0-nightly","draft":false,"prerelease":false}"#,
             r#"{"tag_name":"1.0.0","draft":false,"prerelease":false}"#,
         ] {
             assert!(updates.look(NOON, || Ok(Some(text.into()))).is_err(), "{text}");

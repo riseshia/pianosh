@@ -87,7 +87,17 @@ jobs:
           cd dist
           files=("pianosh-${TAG#v}"-{windows-x86_64,macos-aarch64}.zip)
           sha256sum -- "${files[@]}" > SHA256SUMS
-          gh release create "$TAG" --draft --verify-tag --title "pianosh ${TAG#v}" --generate-notes -- "${files[@]}" SHA256SUMS
+          kind=()
+          notes="These notes are to be written before the release is published."
+          if [[ $TAG == *-* ]]; then
+            kind=(--prerelease)
+            notes="This is a test version for Windows and for Macs with Apple silicon. The app does not tell anybody of test versions.
+
+          The [user guide](https://riseshia.github.io/pianosh/guide/#get-the-app) says how to start it and what it needs.
+
+          Not tested yet: the window of the app on a Mac, where only the analysis was tried, and graphics cards with less than 4 GB of memory."
+          fi
+          gh release create "$TAG" --draft --verify-tag --title "pianosh ${TAG#v}" --notes "$notes" "${kind[@]}" -- "${files[@]}" SHA256SUMS
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
