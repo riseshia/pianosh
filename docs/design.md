@@ -64,6 +64,8 @@ Where too little is heard, some rules fill the gap:
 
 A singer often comes in before the bar line and holds the note into the next chord. The chord tones struck with it end where a chord begins that does not have them, or they would sound against it. In the score, only the notes that are held on are tied.
 
+In bars without a new note of the tune, the right hand plays the chords. If the last note is still held there, more than an octave above one of them, the hand cannot reach both, and the pedal does not keep the note over the next chord. The chords under it are then played within a sixth below it.
+
 In loud passages, long notes of the tune are played in octaves, with fewer chord notes in between. Like some of the other rules, this comes from comparing the scores with piano arrangements by people, among them the 909 of POP909.
 
 Where the melody rests for two beats or more, the band often plays something that belongs to the song. There, the app also listens to the original recording and adds the notes that taking it apart has removed. The right hand plays what is found.

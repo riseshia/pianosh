@@ -1270,6 +1270,54 @@ fn no_tone_of_the_old_chord_is_held_into_the_next_under_a_sung_note() {
     }
 }
 
+/// The highest note of a bar without a new note of the tune is held from half a beat before it, for three beats and a
+/// half. What the right hand strikes under it, by version.
+fn under_a_held_note(pitch: i32) -> Vec<(&'static str, usize, Vec<i32>)> {
+    let mut lead = song();
+    let sung = (0..BARS / 2).flat_map(|i| {
+        let bar = 8.0 * i as f64;
+        [(bar, bar + 2.0, 72), (bar + 3.5, bar + 7.0, pitch)]
+    });
+    lead.vocal = sung.map(|(a, b, p)| (a * BEAT, b * BEAT - 0.02, p)).collect();
+    lead.band.others.clear();
+    let (_, song) = converted(lead);
+    let session = arranged::session(&song);
+    let mut found = vec![];
+    for (name, stage) in &arranged::VERSIONS[..4] {
+        let (right, _) = arranged::version(&session, *stage);
+        for bar in (1..BARS).step_by(2) {
+            let start = 96 * bar as i32;
+            let struck = right.iter().filter(|n| (start..start + 72).contains(&n.start));
+            found.push((*name, bar, struck.map(|n| n.pitch).collect()));
+            for n in right.iter().filter(|n| n.start == start - 12) {
+                let length = if n.pitch == pitch { 84 } else { 12 };
+                assert!(n.duration == length || pitch < 80, "{name}: {n:?}");
+            }
+        }
+    }
+    found
+}
+
+#[test]
+fn a_chord_under_a_held_note_is_in_reach_of_it() {
+    let tones = [[0, 4, 7], [9, 0, 4], [5, 9, 0], [7, 11, 2]];
+    for (name, bar, struck) in under_a_held_note(81) {
+        assert!(!struck.is_empty() || name.contains("easy"), "{name}: bar {bar}");
+        let is_fit = |p: &i32| (72..=78).contains(p) && tones[bar % 4].contains(&(p % 12));
+        assert!(struck.iter().all(is_fit), "{name}: bar {bar} has {struck:?}");
+    }
+}
+
+#[test]
+fn a_chord_an_octave_below_a_held_note_stays_there() {
+    for (name, bar, struck) in under_a_held_note(74) {
+        assert!(
+            struck.iter().any(|p| *p < 65) || name.contains("easy"),
+            "{name}: bar {bar} has {struck:?}"
+        );
+    }
+}
+
 #[test]
 fn a_note_that_was_written_too_early_does_not_play_into_a_silence() {
     let mut lead = song();

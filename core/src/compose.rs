@@ -284,6 +284,37 @@ fn voicing(tones: impl Iterator<Item = i32>, low: i32) -> Vec<i32> {
 
 type Span<'a> = (i32, i32, &'a crate::lead::ChordSpan);
 
+/// What the right hand reaches while its little finger holds a note. An octave would keep the hand stretched.
+fn below(held: &crate::note::Note) -> std::ops::RangeInclusive<i32> {
+    MIDDLE.max(held.pitch - 9)..=held.pitch - 3
+}
+
+/// What the right hand plays of a chord that it has to itself, or under a note that it holds.
+fn under(held: Option<&crate::note::Note>, chord: &crate::lead::ChordSpan) -> Vec<i32> {
+    let alone = voicing(chord.tones.iter().copied(), 62);
+    let Some(held) = held else { return alone };
+    let near = |tones: &[i32]| -> Vec<i32> {
+        let is_in = |p: &i32| tones.iter().any(|t| (p - t) % 12 == 0);
+        below(held).filter(is_in).collect()
+    };
+    // The same tones, or others of the chord where only one of them is in reach.
+    let same = near(&alone);
+    let found = if same.len() > 1 { same } else { near(&chord.tones) };
+    if found.is_empty() { alone } else { found }
+}
+
+/// Whether a note is held into bars without the tune and is more than an octave above a chord there. All chords under
+/// it are then played closer to it, so that the hand does not jump between them.
+fn is_far_above(held: &crate::note::Note, bars: &[crate::note::Bar], chords: &[Span<'_>]) -> bool {
+    let next = bars.partition_point(|b| b.start <= held.start);
+    let from = bars.get(next).map_or(i32::MAX, |b| b.start);
+    let inside = |s: &&Span| s.0 < s.1 && s.0 < held.start + held.duration && from < s.1;
+    chords
+        .iter()
+        .filter(inside)
+        .any(|s| under(None, s.2)[0] < held.pitch - 12)
+}
+
 struct Style<'a> {
     /// From 0, for the quiet passages of a song, to 2.
     energy: usize,
@@ -295,6 +326,8 @@ struct Style<'a> {
     left: &'a [crate::note::Note],
     /// Those of the whole song.
     chords: &'a [Span<'a>],
+    /// A note of the tune from before this bar, if the hand has to stay close to it.
+    held: Option<crate::note::Note>,
 }
 
 /// `sounding_until` is where the last note of the melody before this bar ends.
@@ -417,7 +450,8 @@ fn accompany(
                 let Some(length) = free(at, TICKS.min(next - at)) else {
                     continue;
                 };
-                for p in voicing(c.tones.iter().copied(), 62) {
+                let held = style.held.filter(|h| at < h.start + h.duration);
+                for p in under(held.as_ref(), c) {
                     play(at, length, p, 78);
                 }
             }
@@ -527,8 +561,6 @@ fn move_under_held_notes(notes: &mut Notes, line: &[crate::note::Note], song: &S
     /// Seconds from a note of the tune to the next. A string sounds as long in a fast song as in a slow one.
     const LONG: f64 = 1.2;
     const LONGEST: i32 = 4 * TICKS;
-    /// While the little finger holds the note, an octave would keep the hand stretched.
-    const REACH: i32 = 9;
     for (i, held) in line.iter().enumerate() {
         let bar = song.bar(held.start);
         let next = line.get(i + 1).map_or(i32::MAX, |n| n.start);
@@ -549,7 +581,7 @@ fn move_under_held_notes(notes: &mut Notes, line: &[crate::note::Note], song: &S
         if song.fills.iter().any(|n| (held.start..until).contains(&n.start)) {
             continue;
         }
-        let range = MIDDLE.max(held.pitch - REACH)..=held.pitch - 3;
+        let range = below(held);
         let mut heard = reached(song, held, until, range.clone());
         heard.retain(|k, _| notes.range((k.0, MIDDLE)..(k.0, i32::MAX)).next().is_none());
         if let Some((&(begin, _), _)) = heard.first_key_value() {
@@ -889,12 +921,17 @@ pub fn compose<T: crate::lead::Loudness>(lead: &crate::lead::Lead<T>) -> Option<
         let here = within(bar);
         let own = |n: &&crate::note::Note| (bar.start..end).contains(&n.start);
         let filled: Vec<_> = between.iter().filter(own).copied().collect();
+        let held = first
+            .checked_sub(1)
+            .map(|i| line[i])
+            .filter(|h| inside.is_empty() && is_far_above(h, &bars, &spans));
         let style = Style {
             energy,
             step,
             heard: &parts[i],
             left: &full[i],
             chords: &spans,
+            held,
         };
         let played = accompany(bar, inside, &filled, sounding_until, &here, &style);
         let is_over = |n: &crate::note::Note| n.start >= ending && !inside.iter().any(|m| m.start == n.start);
@@ -903,6 +940,13 @@ pub fn compose<T: crate::lead::Loudness>(lead: &crate::lead::Lead<T>) -> Option<
             .filter(|n| !is_over(n))
         {
             notes.entry((n.start, n.pitch)).or_insert(n);
+        }
+        if let Some(held) = held
+            && let Some((&(begin, _), _)) = notes
+                .range((bar.start, MIDDLE)..(end, 0))
+                .find(|(k, _)| (MIDDLE..held.pitch).contains(&k.1))
+        {
+            make_room(&mut notes, &held, begin);
         }
     }
     leave_in_time(&mut notes, &between, tempo);
@@ -1000,6 +1044,7 @@ mod tests {
             heard: &crate::heard::Part::default(),
             left: &[],
             chords: &[],
+            held: None,
         };
         super::accompany(BAR, melody, &[], sounding_until, &[(0, 96, &chord)], &style)
     }
@@ -1193,6 +1238,7 @@ mod tests {
             heard: &crate::heard::Part::default(),
             left: &left,
             chords: &[],
+            held: None,
         };
         let tune = [crate::note::Note { pitch: 81, ..sung(48) }];
         let notes = super::accompany(BAR, &tune, &[], 0, &[(0, 96, &chord)], &style);
@@ -1224,6 +1270,7 @@ mod tests {
                 heard: &crate::heard::Part::default(),
                 left: &[],
                 chords: &chords,
+                held: None,
             };
             let notes = super::accompany(BAR, &[held], &[], 84, &chords[..1], &style);
             let struck = notes.iter().filter(|n| n.start == 84);
@@ -1267,6 +1314,7 @@ mod tests {
             heard: &heard,
             left: &[],
             chords: &[],
+            held: None,
         };
         let tune = [crate::note::Note { pitch: 81, ..sung(48) }];
         let notes = super::accompany(BAR, &tune, &[], 0, &[(0, 96, &chord)], &style);
