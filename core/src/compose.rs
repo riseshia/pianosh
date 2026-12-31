@@ -21,6 +21,43 @@ fn after(time: f64, beats: &[f64]) -> i32 {
     ((crate::quantize::ticks(time, beats) - EARLY) / f64::from(HALF)).ceil() as i32 * HALF
 }
 
+/// Joins what is one stroke in the recording. The song model writes on sixteenths, and a stroke between two of them may
+/// get a note on both. The one that is nearer to the stroke stays. Where no stroke was heard at all, nothing is known.
+fn join_repeats(
+    notes: &mut std::collections::BTreeMap<i32, (i32, i32)>,
+    lead: &crate::lead::Lead<impl crate::lead::Loudness>,
+    beats: &[f64],
+) {
+    let heard = lead.band.others.iter().chain(&lead.fills);
+    let heard: Vec<_> = heard
+        .map(|n| (crate::quantize::ticks(n.onset, beats), n.pitch))
+        .collect();
+    let all: Vec<_> = notes.iter().map(|(&start, &(_, pitch))| (start, pitch)).collect();
+    for run in all.chunk_by(|a, b| a.1 == b.1 && b.0 - a.0 == SIXTEENTH) {
+        let (first, pitch) = run[0];
+        let range = f64::from(first - SIXTEENTH)..f64::from(run[run.len() - 1].0 + SIXTEENTH);
+        // Another octave may be another instrument. It speaks for a repeat, but does not show that there is only one.
+        let strokes = heard.iter().filter(|h| range.contains(&h.0) && (h.1 - pitch) % 12 == 0);
+        if !strokes.clone().any(|h| h.1 == pitch) {
+            continue;
+        }
+        let distance = |start: i32, stroke: f64| (f64::from(start) - stroke).abs();
+        let nearest = |stroke: f64| {
+            let starts = run.iter().map(|n| n.0);
+            starts.min_by(|a, b| distance(*a, stroke).total_cmp(&distance(*b, stroke)))
+        };
+        let struck: std::collections::BTreeSet<_> = strokes.filter_map(|h| nearest(h.0)).collect();
+        let mut end = None;
+        for (start, _) in run.iter().rev() {
+            let joined = notes.remove(start).map(|n| n.0);
+            end = end.or(joined);
+            if struck.contains(start) {
+                notes.extend(end.take().map(|end| (*start, (end, pitch))));
+            }
+        }
+    }
+}
+
 fn melody(lead: &crate::lead::Lead<impl crate::lead::Loudness>, beats: &[f64]) -> Vec<crate::note::Note> {
     let tick = |t| rounded(t, beats, SIXTEENTH);
     let mut busy = vec![];
@@ -30,12 +67,15 @@ fn melody(lead: &crate::lead::Lead<impl crate::lead::Loudness>, beats: &[f64]) -
         busy.push((start, end));
         notes.insert(start, (end.max(start + SIXTEENTH), p));
     }
+    let mut played = std::collections::BTreeMap::new();
     for &(a, b, p) in &lead.instrumental {
         let (start, end) = (tick(a), tick(b));
         if !busy.iter().any(|&(s, e)| s < end + TICKS && e > start - TICKS) {
-            notes.entry(start).or_insert((end.max(start + SIXTEENTH), p));
+            played.entry(start).or_insert((end.max(start + SIXTEENTH), p));
         }
     }
+    join_repeats(&mut played, lead, beats);
+    notes.extend(played);
     let median = crate::quantize::median(notes.values().map(|&(_, p)| p as f64).collect());
     let shift = 12 * ((67.0 - median) / 12.0).ceil().max(0.0) as i32;
     let mut ordered = notes.into_iter().peekable();

@@ -38,6 +38,8 @@ flowchart LR
 
 The song model writes a melody note by note and always takes what is likeliest next. Where it goes on without a note although one sung note had a probability of a quarter or more and was likelier than any played one, the app writes it (`listen/src/tokens.rs`). This happens at calls and slides, and rarely: three notes in nine songs. Notes are not searched for in the isolated voice, because that finds mostly the ends of written notes and speech.
 
+The model writes on sixteenths. A stroke of an instrument between two of them may get a note on both. If the recording has only one stroke there, the app keeps the note that is nearer to it, for as long as both. Sung notes stay as they are.
+
 `core/src/heard.rs` compares what the parts of the band play, bar by bar:
 
 - Strokes are placed on sixteenths, or on eighths if a beat is shorter than 0.45 seconds. A low string begins too slowly to show alone that it is between two eighths, so there a drum or another instrument has to agree.

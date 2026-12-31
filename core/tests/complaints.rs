@@ -1005,6 +1005,55 @@ fn a_tune_in_the_left_hand_is_kept() {
 }
 
 #[test]
+fn one_stroke_of_an_instrument_is_not_played_twice() {
+    // In a bar without a singer, the song model writes a note on two or three sixteenths.
+    let starts = |places: &[f64], strokes: &[(f64, i32)], is_sung: bool| -> Vec<i32> {
+        let mut lead = song();
+        lead.vocal.retain(|n| !(32.0 * BEAT..64.0 * BEAT).contains(&n.0));
+        let at = |beat: f64| (40.0 + beat) * BEAT;
+        let notes = places.iter().map(|beat| (at(*beat), at(beat + 0.25), 76));
+        if is_sung {
+            lead.vocal.extend(notes);
+            lead.vocal.sort_by(|a, b| a.0.total_cmp(&b.0));
+        } else {
+            lead.instrumental = notes.collect();
+        }
+        lead.band.others.extend(strokes.iter().map(|s| heard(11, s.0, s.1)));
+        let (lead, song) = converted(lead);
+        assert_none(&judged::judge(&lead, &song, &judged::Witnesses::default()), &LOST);
+        let tune = song.notes.iter().filter(|n| n.velocity == 96 && n.pitch == 76);
+        let own = tune.filter(|n| (40 * 24..44 * 24).contains(&n.start));
+        own.map(|n| n.start - 40 * 24).collect()
+    };
+    let two = [1.0, 1.25];
+    assert_eq!(starts(&two, &[(1.1, 76)], false), [24]);
+    // It would be early at the first place.
+    assert_eq!(starts(&two, &[(1.2, 76)], false), [30]);
+    assert_eq!(starts(&[1.0, 1.25, 1.5], &[(1.24, 76)], false), [30]);
+    assert_eq!(starts(&two, &[(1.13, 76)], true), [24, 30]);
+    assert_eq!(starts(&two, &[(1.0, 76), (1.25, 76)], false), [24, 30]);
+    // The second stroke may be heard in another octave, or neither of them.
+    assert_eq!(starts(&two, &[(1.0, 76), (1.25, 64)], false), [24, 30]);
+    assert_eq!(starts(&two, &[], false), [24, 30]);
+    assert_eq!(starts(&[1.0, 1.25, 1.5], &[(1.0, 76), (1.46, 76)], false), [24, 36]);
+    assert_eq!(starts(&[1.0, 1.5], &[(1.0, 76)], false), [24, 36]);
+}
+
+#[test]
+fn a_note_that_was_written_too_early_does_not_play_into_a_silence() {
+    let mut lead = song();
+    lead.vocal.retain(|n| !(32.0 * BEAT..64.0 * BEAT).contains(&n.0));
+    let at = |beat: f64| (40.0 + beat) * BEAT;
+    lead.instrumental = [(1.75, 2.0), (2.0, 3.5)]
+        .map(|(from, to)| (at(from), at(to), 76))
+        .to_vec();
+    lead.stops.push((at(1.0), at(2.0)));
+    lead.band.others.retain(|n| !(at(1.0)..at(2.0)).contains(&n.onset));
+    lead.band.others.push(heard(11, 2.02, 76));
+    assert_none(&judge(lead), &["plays into a silence"]);
+}
+
+#[test]
 fn a_tune_of_the_instruments_is_kept_between_the_singers_lines() {
     let mut lead = song();
     lead.vocal.retain(|n| !(32.0 * BEAT..64.0 * BEAT).contains(&n.0));
@@ -1335,6 +1384,22 @@ mod the_judge {
             tune.for_each(|n| n.pitch += 12);
         });
         assert_finds(&octave, "original: tune in another octave in bar 5");
+        // The analysis has a note of an instrument twice, and the score once.
+        let joined = |strokes: &[f64]| {
+            found(|lead, song| {
+                lead.vocal
+                    .retain(|n| !(32.0 * super::BEAT..40.0 * super::BEAT).contains(&n.0));
+                let twice = [38.0, 38.25].map(|at| (at * super::BEAT, (at + 0.25) * super::BEAT, 76));
+                lead.instrumental.extend(twice);
+                let heard = strokes.iter().map(|beat| super::heard(10, *beat, 76));
+                lead.band.others.extend(heard);
+                song.notes.push(note(10, 2.0, 0.5, 76));
+            })
+        };
+        let lost = "original: tune in another octave in bar 10";
+        assert_finds(&joined(&[2.0, 2.25]), lost);
+        assert_finds(&joined(&[]), lost);
+        assert!(joined(&[2.13]).iter().all(|f| !f.starts_with(lost)));
         let fast = found(|_, song| song.paces.push((8 * 96, 1.5)));
         assert_finds(&fast, "original: another speed in bar 9");
     }

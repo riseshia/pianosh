@@ -254,6 +254,23 @@ impl<'a> Score<'a> {
         found
     }
 
+    /// Whether the recording has strokes of this pitch from one time to another, but no more than are played.
+    fn has_its_strokes(&self, (from, to): (f64, f64), pitch: i32) -> bool {
+        const NEAR: f64 = 0.25;
+        /// Notes struck together.
+        const APART: f64 = 0.1;
+        let range = from - NEAR..to + NEAR;
+        let played = self.notes.iter().filter(|n| n.pitch == pitch);
+        let played = played.filter(|n| range.contains(&start(n))).count();
+        let recorded = self.lead.band.others.iter().chain(&self.lead.fills);
+        let recorded = recorded.filter(|n| (n.pitch - pitch) % 12 == 0);
+        let mut strokes: Vec<_> = recorded.map(|n| beat(n.onset, &self.lead.beats)).collect();
+        strokes.retain(|s| range.contains(s));
+        strokes.sort_by(f64::total_cmp);
+        strokes.dedup_by(|b, a| *b - *a < APART);
+        (1..=played).contains(&strokes.len())
+    }
+
     /// Notes of the tune that were heard and are not played, or in another octave than the others.
     pub fn lost_tune(&self) -> Vec<Fault> {
         let beats = &self.lead.beats;
@@ -278,8 +295,16 @@ impl<'a> Score<'a> {
             }
         }
         let shift = shifts.into_iter().max_by_key(|s| s.1).map_or(0, |s| s.0);
+        // The song model may write one stroke of an instrument on two or three sixteenths.
+        let is_again = |a: &(f64, i32, bool), b: &(f64, i32, bool)| a.1 == b.1 && !a.2 && !b.2 && b.0 - a.0 < 0.3;
+        let runs = line.chunk_by(is_again).filter(|run| run.len() > 1);
+        let runs = runs.map(|run| (run[0].0, run[run.len() - 1].0, run[0].1));
+        let repeats: Vec<_> = runs.filter(|r| self.has_its_strokes((r.0, r.1), r.2 + shift)).collect();
         let mut bars = std::collections::BTreeMap::<(usize, &str), (f64, usize)>::new();
         for &(at, pitch, is_sung) in &line {
+            if repeats.iter().any(|r| r.2 == pitch && (r.0..=r.1).contains(&at)) {
+                continue;
+            }
             let own = near(at)
                 .filter(|n| n.pitch == pitch + shift)
                 .map(|n| (n.start, n.pitch));
