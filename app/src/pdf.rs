@@ -5,7 +5,7 @@ static MUSIC_FONT: &[u8] = include_bytes!("../assets/Leipzig.ttf");
 /// A4 in points.
 const PAGE: (f32, f32) = (595.28, 841.89);
 
-pub fn from_pages(pages: &[String], title: &str, author: &str) -> Result<Vec<u8>, scoregen_core::message::Message> {
+pub fn from_pages(pages: &[String], title: &str) -> Result<Vec<u8>, scoregen_core::message::Message> {
     let mut options = svg2pdf::usvg::Options::default();
     let fonts = options.fontdb_mut();
     fonts.load_system_fonts();
@@ -41,9 +41,6 @@ pub fn from_pages(pages: &[String], title: &str, author: &str) -> Result<Vec<u8>
     }
     let mut info = pdf.document_info(next.bump());
     info.title(pdf_writer::TextStr(title));
-    if !author.is_empty() {
-        info.author(pdf_writer::TextStr(author));
-    }
     info.creator(pdf_writer::TextStr("pianosh"));
     drop(info);
     pdf.catalog(catalog).pages(tree);

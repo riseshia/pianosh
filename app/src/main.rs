@@ -8,7 +8,6 @@ mod sound;
 mod weights;
 
 type Library<'a> = tauri::State<'a, std::sync::Arc<crate::library::Library>>;
-type Credits = scoregen_core::score::Credits;
 type Changed = Result<crate::library::Opened, scoregen_core::message::Message>;
 
 /// Which score a command is about.
@@ -106,13 +105,8 @@ fn analyse_as(library: Library, id: &str, kind: &str, vocal: bool) -> Result<(),
 }
 
 #[tauri::command(async)]
-fn set_credits(
-    library: Library,
-    id: &str,
-    title: String,
-    composer: String,
-) -> Result<(), scoregen_core::message::Message> {
-    library.set_credits(id, title, composer)
+fn set_title(library: Library, id: &str, title: String) -> Result<(), scoregen_core::message::Message> {
+    library.set_title(id, title)
 }
 
 #[tauri::command(async)]
@@ -236,7 +230,6 @@ fn score(
     library: Library,
     open: Open,
     passage: Passage,
-    credits: Credits,
     against: Option<scoregen_core::session::Against>,
 ) -> Result<Written, scoregen_core::message::Message> {
     library.with(&open.id, open.version, |session| {
@@ -248,7 +241,6 @@ fn score(
             passage.first,
             passage.count,
             passage.preview,
-            &credits,
             against.as_ref(),
             library.finger_numbers(),
         );
@@ -282,26 +274,18 @@ fn write(path: &std::path::Path, bytes: &[u8]) -> Result<(), scoregen_core::mess
 fn save_musicxml(
     library: Library,
     open: Open,
-    credits: Credits,
     path: std::path::PathBuf,
 ) -> Result<(), scoregen_core::message::Message> {
     let text = library.with(&open.id, open.version, |session| {
         let bars = session.song().bars.len();
-        Ok(session
-            .musicxml(0, bars, None, &credits, None, library.finger_numbers())
-            .0)
+        Ok(session.musicxml(0, bars, None, None, library.finger_numbers()).0)
     })?;
     write(&path, text.as_bytes())
 }
 
 #[tauri::command(async)]
-fn save_pdf(
-    pages: Vec<String>,
-    title: &str,
-    author: &str,
-    path: std::path::PathBuf,
-) -> Result<(), scoregen_core::message::Message> {
-    write(&path, &crate::pdf::from_pages(&pages, title, author)?)
+fn save_pdf(pages: Vec<String>, title: &str, path: std::path::PathBuf) -> Result<(), scoregen_core::message::Message> {
+    write(&path, &crate::pdf::from_pages(&pages, title)?)
 }
 
 fn main() {
@@ -337,7 +321,7 @@ fn main() {
             delete_model,
             add_song,
             analyse_as,
-            set_credits,
+            set_title,
             cancel,
             retry,
             remove_song,

@@ -146,10 +146,6 @@ pub fn judge(lead: &crate::score::Lead, song: &scoregen_core::session::Song, wit
     judgement.faults.extend(first.lost_tune());
     judgement.faults.extend(first.empty_bars());
     judgement.faults.extend(first.wrong_pace(&played, recorded));
-    let credits = scoregen_core::score::Credits {
-        title: String::new(),
-        composer: String::new(),
-    };
     let mut efforts = vec![];
     for (i, (name, stage)) in crate::arranged::VERSIONS.into_iter().enumerate() {
         let hands = crate::arranged::version(&session, stage);
@@ -184,7 +180,7 @@ pub fn judge(lead: &crate::score::Lead, song: &scoregen_core::session::Song, wit
             efforts.push(crate::arranged::effort(song, &hands));
             judgement.numbers.insert(format!("effort of {name}"), efforts[i]);
         }
-        let (xml, _) = session.musicxml(0, song.bars.len(), Some(shown), &credits, None, false);
+        let (xml, _) = session.musicxml(0, song.bars.len(), Some(shown), None, false);
         faults.extend(crate::arranged::wrong_lengths(&score, &xml));
     }
     let names = crate::arranged::VERSIONS.map(|v| v.0);

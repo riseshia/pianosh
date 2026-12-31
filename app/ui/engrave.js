@@ -104,9 +104,9 @@ function turnPages() {
   toolkit.loadData(new XMLSerializer().serializeToString(mei))
 }
 
-/** A4 pages of a whole score. `lines` are written on the right, below the title. */
-export function sheets(musicxml, gaps, title, byline) {
-  load({ pageWidth: WIDTH, pageHeight: 2970, pageMarginLeft: SIDE, pageMarginRight: SIDE, pageMarginTop: 100, pageMarginBottom: 100, scale: 100, unit: 7, justifyVertically: true, bottomMarginHeader: byline ? 7 : 2 }, musicxml, gaps)
+/** A4 pages of a whole score. */
+export function sheets(musicxml, gaps, title) {
+  load({ pageWidth: WIDTH, pageHeight: 2970, pageMarginLeft: SIDE, pageMarginRight: SIDE, pageMarginTop: 100, pageMarginBottom: 100, scale: 100, unit: 7, justifyVertically: true, bottomMarginHeader: 2 }, musicxml, gaps)
   turnPages()
   const pages = Array.from({ length: toolkit.getPageCount() }, (_, i) => {
     const svg = new DOMParser().parseFromString(page(i + 1), 'image/svg+xml')
@@ -132,8 +132,7 @@ export function sheets(musicxml, gaps, title, byline) {
       const line = old?.closest('tspan[x]') ?? old?.closest('text')
       if (!line) return
       const middle = +line.getAttribute('x'), top = +line.getAttribute('y')
-      head.replaceChildren(...write(title, middle, top, parseFloat(old.getAttribute('font-size')), 0.5),
-        ...write(byline, 2 * middle, top + 480, 290, 1))
+      head.replaceChildren(...write(title, middle, top, parseFloat(old.getAttribute('font-size')), 0.5))
     })
     return new XMLSerializer().serializeToString(svg)
   })

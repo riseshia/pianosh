@@ -112,31 +112,11 @@ let paper = null, shown = null
 const engraved = new Map()
 /** Engraving takes long, and people go back and forth between two versions. */
 function engravedOnce(musicxml, gaps) {
-  const key = JSON.stringify([musicxml, song.title, byline()])
-  const pages = engraved.get(key) ?? sheets(musicxml, gaps, song.title, byline())
-  engraved.delete(key)
-  engraved.set(key, pages)
+  const pages = engraved.get(musicxml) ?? sheets(musicxml, gaps, song.title)
+  engraved.delete(musicxml)
+  engraved.set(musicxml, pages)
   if (engraved.size > 4) engraved.delete(engraved.keys().next().value)
-  return { key, ...pages }
-}
-const credits = () => ({ title: song.title, composer: song.composer })
-const byline = () => song.composer && t('credits.by-composer', { name: song.composer })
-$('details').onclick = () => {
-  Object.entries(credits()).forEach(([name, value]) => { $(name).value = value })
-  $('credits').returnValue = ''
-  $('credits').showModal()
-}
-$('credits').querySelector('[type=button]').onclick = () => $('credits').close()
-$('credits').onclose = async () => {
-  if (!$('credits').returnValue) return
-  const [title, composer] = ['title', 'composer'].map(name => $(name).value.trim())
-  const changed = { title: title || song.title, composer }
-  try {
-    await invoke('set_credits', { id: open.id, ...changed })
-    Object.assign(song, changed)
-    $('name').textContent = song.title
-    await drawScore()
-  } catch (e) { fail(e) }
+  return pages
 }
 const hitAt = bar => document.querySelector(`.hit[data-bar="${bar}"]`)
 /** The bar that stayed in its place when the score was last drawn, and how far that was scrolled then. */
@@ -157,12 +137,12 @@ function anchor() {
 let asked = 0
 async function drawScore() {
   const mine = ++asked
-  const { musicxml, gaps } = await call('score', { passage: { first: 0, count: state.bars, preview: preview() }, credits: credits(), against: against() })
+  const { musicxml, gaps } = await call('score', { passage: { first: 0, count: state.bars, preview: preview() }, against: against() })
   // Something else may have been chosen while this was written.
   if (mine !== asked) return
-  const { key, pages, onsets } = engravedOnce(musicxml, gaps)
-  if (shown === key) return
-  shown = key
+  const { pages, onsets } = engravedOnce(musicxml, gaps)
+  if (shown === musicxml) return
+  shown = musicxml
   const kept = paper && anchor()
   if (paper) clearHead(paper)
   const boxes = pages.map((_, i) => $('score').children[i] ?? $('score').appendChild(element('div', { className: 'page' })))
@@ -564,12 +544,11 @@ function ask(id) {
   return new Promise(r => dialog.addEventListener('close', () => r(dialog.returnValue), { once: true }))
 }
 for (const id of ['naming', 'leaving']) $(id).querySelector('[type=button]').onclick = () => $(id).close()
-/** Asks for the name of a version: null for the automatic one, undefined if the question is left. */
-async function askName(title, about, number, name = '') {
+/** Asks for a name: null if the field is empty, undefined if the question is left. */
+async function askName(title, about, field) {
   $('naming-title').textContent = title
   $('naming-about').textContent = about
-  $('called').value = name
-  $('called').placeholder = t('version.numbered', { n: number })
+  Object.assign($('called'), field)
   return await ask('naming') ? $('called').value.trim() || null : undefined
 }
 const STAYS = { full: 'version.full-stays', short: 'version.short-stays' }
@@ -579,7 +558,7 @@ async function saveAsNew() {
   // Whoever presses the keys twice is asked once.
   if (document.querySelector('dialog[open]')) return false
   const { open: index, next } = state.arrangements
-  const name = await askName(t('version.save-new'), t(index == null ? STAYS[open.version] : 'version.open-stays'), next)
+  const name = await askName(t('version.save-new'), t(index == null ? STAYS[open.version] : 'version.open-stays'), versionField(next))
   if (name === undefined) return false
   await store('save_new_arrangement', { name })
   toast(t('version.saved', { name: current() }))
@@ -597,12 +576,23 @@ async function saveVersion() {
 $('save').onclick = () => saveVersion().catch(fail)
 $('save-new').onclick = () => saveAsNew().catch(fail)
 $('delete').onclick = async () => await window.__TAURI__.dialog.ask(t('version.ask-delete', { name: openName() }), { title: 'pianosh', kind: 'warning' }) && change('delete_arrangement').catch(fail)
+/** The field for the name of a version. The automatic name shows through while it is empty. */
+const versionField = (number, name = '') => ({ value: name, placeholder: t('version.numbered', { n: number }), required: false, pattern: '.*', maxLength: 60 })
 async function rename() {
   const now = state.arrangements.all[state.arrangements.open]
-  const name = await askName(t('version.name'), t('version.name-about'), now.number, now.name ?? '')
+  const name = await askName(t('version.name'), t('version.name-about'), versionField(now.number, now.name ?? ''))
   if (name !== undefined) await store('rename_arrangement', { name })
 }
 $('rename').onclick = () => rename().catch(fail)
+async function retitle() {
+  // Spaces alone are no title.
+  const title = await askName(t('song.rename'), t('song.rename-about'), { value: song.title, placeholder: '', required: true, pattern: '.*\\S.*', maxLength: 150 })
+  if (!title) return
+  await invoke('set_title', { id: open.id, title })
+  $('name').textContent = song.title = title
+  await drawScore()
+}
+$('retitle').onclick = () => retitle().catch(fail)
 
 async function save(extension, write) {
   const name = await call('file_name', { arrangement: state.arrangements.unsaved ? changed() : current() })
@@ -612,11 +602,11 @@ async function save(extension, write) {
   await write(path)
   toast(t('save.saved', { path }))
 }
-$('musicxml').onclick = () => save('musicxml', path => call('save_musicxml', { credits: credits(), path })).catch(fail)
+$('musicxml').onclick = () => save('musicxml', path => call('save_musicxml', { path })).catch(fail)
 // What is only being tried out is not saved.
 $('pdf').onclick = () => save('pdf', async path => {
-  const { musicxml, gaps } = await call('score', { passage: { first: 0, count: state.bars }, credits: credits() })
-  await invoke('save_pdf', { pages: engravedOnce(musicxml, gaps).pages, title: song.title, author: byline(), path })
+  const { musicxml, gaps } = await call('score', { passage: { first: 0, count: state.bars } })
+  await invoke('save_pdf', { pages: engravedOnce(musicxml, gaps).pages, title: song.title, path })
 }).catch(fail)
 
 follow()

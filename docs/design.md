@@ -219,7 +219,7 @@ Songs and settings are stored in the app data folder (`%APPDATA%\dev.pianosh.app
 | Path | Content |
 |---|---|
 | `songs/<id>/audio.*` | Copy of the imported audio |
-| `songs/<id>/song.json` | Title, credits, type |
+| `songs/<id>/song.json` | Title, type |
 | `songs/<id>/heard-*.json` | Cached analysis results |
 | `songs/<id>/analysis.json` | Generated score |
 | `songs/<id>/full.json`, `short.json` | Saved arrangements of the full and the shortened song, and the changes that are not saved yet |

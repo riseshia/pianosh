@@ -1114,7 +1114,6 @@ impl Session {
         first: usize,
         count: usize,
         preview: Option<crate::session::Preview>,
-        credits: &crate::score::Credits,
         against: Option<&crate::session::Against>,
         with_fingers: bool,
     ) -> (String, Vec<f64>) {
@@ -1129,7 +1128,7 @@ impl Session {
             .filter(|p| start < *p && *p < end)
             .map(|p| f64::from(p - start) / f64::from(TICKS));
         let score = crate::score::Score {
-            credits,
+            title: &self.song.name,
             right: &right,
             left: &left,
             bars,
@@ -1156,6 +1155,11 @@ impl Session {
 
     pub fn song(&self) -> &crate::session::Song {
         &self.song
+    }
+
+    /// Give the song another name. The choices stay.
+    pub fn rename_song(&mut self, name: String) {
+        self.song.name = name;
     }
 
     /// A name that Windows allows, with what the `arrangement` is called.

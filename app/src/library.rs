@@ -3,8 +3,6 @@
 #[derive(Clone, serde::Deserialize, serde::Serialize)]
 struct Entry {
     title: String,
-    #[serde(default)]
-    composer: String,
     audio: String,
     /// Not known before the analysis.
     kind: Option<String>,
@@ -58,7 +56,6 @@ fn progress<S: serde::Serializer>(
 pub struct Listed {
     id: String,
     title: String,
-    composer: String,
     kind: Option<String>,
     vocal: bool,
     short: bool,
@@ -120,7 +117,7 @@ type Session = std::sync::Arc<std::sync::Mutex<scoregen_core::session::Session>>
 #[derive(Default)]
 struct Sessions {
     open: std::collections::HashMap<(String, crate::library::Version), Session>,
-    /// How often any were closed, by which one that was being opened at that time knows that it is out of date.
+    /// How often any were closed or renamed, by which one that was being opened at that time knows that it is out of date.
     closed: u64,
 }
 
@@ -128,6 +125,13 @@ impl Sessions {
     fn close(&mut self, which: impl Fn(&str) -> bool) {
         self.closed += 1;
         self.open.retain(|(song, _), _| !which(song));
+    }
+
+    /// Those of a song that gets another name.
+    fn renamed(&mut self, id: &str) -> Vec<Session> {
+        self.closed += 1;
+        let of_song = self.open.iter().filter(|((song, _), _)| song == id);
+        of_song.map(|(_, session)| session.clone()).collect()
     }
 
     /// Unless it is out of date. Somebody else may have opened it in the meantime, and then theirs is the one.
@@ -314,7 +318,6 @@ impl Library {
         let listed = |(id, Song { entry, status }): (&String, &Song)| Listed {
             id: id.clone(),
             title: entry.title.clone(),
-            composer: entry.composer.clone(),
             kind: entry.kind.clone(),
             vocal: entry.vocal,
             short: entry.short,
@@ -341,7 +344,6 @@ impl Library {
             .map_err(|e| scoregen_core::message::Message::with("error.import", e))?;
         let entry = Entry {
             title,
-            composer: String::new(),
             audio,
             kind: None,
             vocal,
@@ -414,12 +416,8 @@ impl Library {
         Ok(())
     }
 
-    pub fn set_credits(
-        &self,
-        id: &str,
-        title: String,
-        composer: String,
-    ) -> Result<(), scoregen_core::message::Message> {
+    /// What is open stays open, with the choices that can still be taken back.
+    pub fn set_title(&self, id: &str, title: String) -> Result<(), scoregen_core::message::Message> {
         let mut songs = lock(&self.songs);
         let song = songs.all.get_mut(id).ok_or(GONE)?;
         // An analysis writes the entry when it ends.
@@ -427,13 +425,17 @@ impl Library {
             return Err(BUSY.into());
         }
         let entry = Entry {
-            title,
-            composer,
+            title: title.clone(),
             ..song.entry.clone()
         };
         write(&self.folder.join(id).join("song.json"), &entry)?;
         song.entry = entry;
-        self.forget(id);
+        let sessions = lock(&self.sessions).renamed(id);
+        // A change holds its session while it waits for the songs.
+        drop(songs);
+        for session in sessions {
+            lock(&session).rename_song(title.clone());
+        }
         Ok(())
     }
 
@@ -1062,10 +1064,49 @@ mod tests {
         let key = (id.clone(), super::Version::Full);
         let session = library.session(&id, super::Version::Full).unwrap();
         let closed = super::lock(&library.sessions).closed;
-        library.set_credits(&id, "other".into(), String::new()).unwrap();
+        library.set_title(&id, "other".into()).unwrap();
         assert!(super::lock(&library.sessions).keep(key, session, closed).is_none());
         library.with(&id, super::Version::Full, |_| Ok(())).unwrap();
         assert_eq!(super::lock(&library.sessions).open.len(), 1);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn another_title_leaves_unsaved_choices_as_they_are() {
+        let (folder, _held) = begin("title");
+        let library = open(&folder);
+        let id = ready(&library, &folder);
+        let version = super::Version::Full;
+        let choose = |session: &mut scoregen_core::session::Session| {
+            session.set_stage(scoregen_core::restyle::EASY, None, true);
+            Ok(())
+        };
+        library.change(&id, version, choose).unwrap();
+        library.set_title(&id, "A & B".into()).unwrap();
+        let look = |session: &mut scoregen_core::session::Session| {
+            let xml = session.musicxml(0, 1, None, None, false).0;
+            assert!(xml.contains("<work-title>A &amp; B</work-title>"));
+            let shelf = session.arrangements();
+            Ok((session.state().sections[0].stage, shelf.unsaved, shelf.undoable))
+        };
+        let easy = scoregen_core::restyle::EASY;
+        assert_eq!(library.with(&id, version, look).unwrap(), (easy, true, true));
+        // As another start of the app finds them.
+        library.forget(&id);
+        assert_eq!(library.with(&id, version, look).unwrap(), (easy, true, false));
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_song_with_a_composer_opens_and_its_file_stays() {
+        let (folder, _held) = begin("composer");
+        let song = folder.join("songs/old");
+        std::fs::create_dir_all(&song).unwrap();
+        let text = r#"{"title":"song","composer":"somebody","audio":"audio.wav","kind":"piano","vocal":true,"added":1,"ready":true,"short":false}"#;
+        std::fs::write(song.join("song.json"), text).unwrap();
+        std::fs::write(song.join("analysis.json"), "{}").unwrap();
+        assert_eq!(open(&folder).listing()[0].title, "song");
+        assert_eq!(std::fs::read_to_string(song.join("song.json")).unwrap(), text);
         std::fs::remove_dir_all(folder).unwrap();
     }
 }

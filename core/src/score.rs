@@ -48,15 +48,9 @@ impl Value {
     }
 }
 
-/// What stands above the first line. Empty where nothing is known.
-#[derive(Clone, Debug, Default, serde::Deserialize)]
-pub struct Credits {
-    pub title: String,
-    pub composer: String,
-}
-
 pub struct Score<'a> {
-    pub credits: &'a Credits,
+    /// What stands above the first line.
+    pub title: &'a str,
     pub right: &'a [crate::note::Note],
     pub left: &'a [crate::note::Note],
     pub bars: &'a [crate::note::Bar],
@@ -535,16 +529,12 @@ fn direction(placement: &str, content: &str, offset: i32, staff: usize, sound: O
 impl Score<'_> {
     pub fn to_musicxml(&self) -> String {
         use std::fmt::Write;
-        let composer = match self.credits.composer.as_str() {
-            "" => String::new(),
-            name => format!("<creator type=\"composer\">{}</creator>", escape(name)),
-        };
         let mut out = format!(
             "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<!DOCTYPE score-partwise PUBLIC \"-//Recordare//DTD MusicXML 4.0 \
              Partwise//EN\" \"http://www.musicxml.org/dtds/partwise.dtd\">\n<score-partwise version=\"4.0\"><work><work-title>{}\
-             </work-title></work><identification>{composer}<encoding><software>pianosh</software></encoding></identification><part-list><score-part id=\"P1\"><part-name/></score-part></part-list>\
+             </work-title></work><identification><encoding><software>pianosh</software></encoding></identification><part-list><score-part id=\"P1\"><part-name/></score-part></part-list>\
              <part id=\"P1\">\n",
-            escape(&self.credits.title)
+            escape(self.title)
         );
         let end = self.bars.last().map_or(0, |b| b.start + b.beats * TICKS);
         let every = [self.right, self.left].concat();

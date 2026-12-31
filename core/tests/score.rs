@@ -18,7 +18,6 @@ fn written(right: &[scoregen_core::note::Note], bars: i32) -> Vec<String> {
 fn excerpt(right: &[scoregen_core::note::Note], bars: i32, shown: std::ops::Range<usize>) -> Vec<String> {
     let xml = musicxml(right, &vec![0; bars as usize], shown);
     assert!(xml.contains("<work-title>Tom &amp; Jerry &lt;1&gt;</work-title>"));
-    assert!(xml.contains("<identification><creator type=\"composer\">A &amp; B</creator><encoding>"));
     let symbols = xml.split("<note").skip(1).filter(|n| n.contains("<staff>1</staff>"));
     symbols.map(str::to_string).collect()
 }
@@ -41,10 +40,7 @@ fn compared(
         })
         .collect();
     scoregen_core::score::Score {
-        credits: &scoregen_core::score::Credits {
-            title: "Tom & Jerry <1>".to_string(),
-            composer: "A & B".to_string(),
-        },
+        title: "Tom & Jerry <1>",
         right,
         left: &[],
         bars: &bars,
@@ -281,10 +277,9 @@ fn finger_numbers_add_nothing_else() {
     let right = [note(0, 72, 72), note(72, 48, 74), note(120, 24, 72)];
     let left = [note(0, 96, 48), note(96, 96, 36)];
     let bars = [0, 96].map(|start| scoregen_core::note::Bar { start, beats: 4 });
-    let credits = scoregen_core::score::Credits::default();
     let written = |fingers_for| {
         let score = scoregen_core::score::Score {
-            credits: &credits,
+            title: "",
             right: &right,
             left: &left,
             bars: &bars,

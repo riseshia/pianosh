@@ -152,7 +152,7 @@ Sections also have **Other styles**, which are alternative accompaniments. Click
 | PDF | **···** > **Save PDF** | Printing on A4 |
 | MusicXML | **···** > **Save MusicXML** | Editing in notation software such as MuseScore |
 
-The file contains the changes that you have applied, saved or not. To edit the title and composer, click **···** > **Details**.
+The file contains the changes that you have applied, saved or not. To change the title of the song, click **···** > **Rename song**.
 
 ## Shortcuts
 

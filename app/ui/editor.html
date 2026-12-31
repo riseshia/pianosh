@@ -31,22 +31,13 @@
   <button id="delete" data-text="version.delete"></button>
   <button id="pdf" data-text="save.pdf"></button>
   <button id="musicxml" data-text="save.musicxml"></button>
-  <button id="details" data-text="credits.title"></button>
+  <button id="retitle" data-text="song.rename"></button>
 </div>
 <div id="toast" role="status"><span></span><button hidden data-text="editor.undo"></button></div>
-<dialog id="credits" aria-labelledby="credits-title">
-  <form method="dialog">
-    <h2 id="credits-title" data-text="credits.title"></h2>
-    <label class="field"><span data-text="credits.song"></span><input id="title" required maxlength="150"></label>
-    <label class="field"><span data-text="credits.composer"></span><input id="composer" maxlength="150"></label>
-    <p class="note" data-text="credits.about"></p>
-    <div class="buttons"><button type="button" data-text="common.cancel"></button><button class="main" value="save" data-text="common.save"></button></div>
-  </form>
-</dialog>
 <dialog id="naming" aria-labelledby="naming-title">
   <form method="dialog">
     <h2 id="naming-title"></h2>
-    <label class="field"><input id="called" aria-labelledby="naming-title" maxlength="60"></label>
+    <label class="field"><input id="called" aria-labelledby="naming-title"></label>
     <p id="naming-about" class="note"></p>
     <div class="buttons"><button type="button" data-text="common.cancel"></button><button class="main" value="save" data-text="common.save"></button></div>
   </form>

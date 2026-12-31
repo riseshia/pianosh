@@ -2059,11 +2059,7 @@ mod the_judge {
     fn finds_bars_that_are_not_full() {
         let (lead, song) = super::converted(super::song());
         let session = super::arranged::session(&song);
-        let credits = scoregen_core::score::Credits {
-            title: String::new(),
-            composer: String::new(),
-        };
-        let (xml, _) = session.musicxml(0, super::BARS, None, &credits, None, false);
+        let (xml, _) = session.musicxml(0, super::BARS, None, None, false);
         let hands = super::arranged::version(&session, 0);
         let score = super::score::Score::new("", &lead, &song, &hands);
         assert!(super::arranged::wrong_lengths(&score, &xml).is_empty());

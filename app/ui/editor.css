@@ -49,5 +49,5 @@
   @media (max-width:900px) { body { grid-template:52px auto minmax(0,1fr) minmax(0,48vh) / minmax(0,1fr) } aside { border-left:0; border-top:1px solid var(--line) } #toast { left:50%; bottom:calc(48vh + 12px) } #arrangement { width:230px } }
   :lang(ja) body { font-family:"Yu Gothic UI","Meiryo","Noto Sans JP",system-ui,sans-serif }
   dialog { width:420px; padding:20px 22px; border:1px solid var(--line); border-radius:10px; color:inherit } dialog::backdrop { background:#22252b66 } dialog h2 { font-size:16px; margin:0 0 14px }
-  .field { display:flex; gap:7px; align-items:center; margin:0 0 12px } .field span { flex:0 0 70px } .field input { flex:1 }
+  .field { display:flex; gap:7px; align-items:center; margin:0 0 12px } .field input { flex:1 }
   .buttons { display:flex; justify-content:flex-end; gap:10px }
