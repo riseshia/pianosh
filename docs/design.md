@@ -111,7 +111,7 @@ The rules follow these constraints:
 | Module | Output |
 |---|---|
 | `restyle`, `lighten` | The left-hand patterns, and their right hand |
-| `ease` | A little easier, Easy, Bass only |
+| `ease` | A little easier, Easy |
 | `voicing` | Fewer notes under the tune in the easier arrangements |
 | `propose` | Other styles |
 

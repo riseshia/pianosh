@@ -102,7 +102,8 @@ fn choices_lead_to_the_same_notes() {
                 continue;
             }
             let sections = step.state["sections"].as_array().unwrap();
-            if sections.iter().any(|s| s["stage"] == scoregen_core::restyle::FORMER) {
+            // The first version had one of the former stages, and proposals from 8 on.
+            if sections.iter().any(|s| s["stage"] == scoregen_core::restyle::FORMER[0]) {
                 continue;
             }
             let state = serde_json::to_value(session.state()).unwrap();
@@ -224,7 +225,7 @@ fn saved_with(session: &mut scoregen_core::session::Session, stage: usize) -> sc
 #[test]
 fn choices_of_a_former_stage_become_easy_and_nothing_else_changes() {
     let song = recordings().remove(0).song;
-    for former in [scoregen_core::restyle::SPARSE, scoregen_core::restyle::FORMER] {
+    for former in [&[scoregen_core::restyle::SPARSE][..], &scoregen_core::restyle::FORMER].concat() {
         let mut session = scoregen_core::session::Session::new(song.clone(), None, HAND);
         let opened = scoregen_core::session::Session::new(song.clone(), Some(saved_with(&mut session, former)), HAND);
         let mut wanted = scoregen_core::session::Session::new(song.clone(), None, HAND);
@@ -234,6 +235,23 @@ fn choices_of_a_former_stage_become_easy_and_nothing_else_changes() {
         assert_eq!(opened.hands(None), wanted.hands(None), "stage {former}");
         assert_eq!(shelf(&opened), shelf(&wanted), "stage {former}");
     }
+}
+
+#[test]
+fn a_proposal_that_had_the_number_of_a_former_stage_is_still_that_proposal() {
+    let song = recordings().remove(0).song;
+    let mut session = scoregen_core::session::Session::new(song.clone(), None, HAND);
+    let saved = saved_with(&mut session, EASY);
+    let mut old = serde_json::to_value(&saved).unwrap();
+    old["stages"] = 8.into();
+    old["arrangements"] = serde_json::json!([]);
+    old["open"] = serde_json::Value::Null;
+    let levels = old["levels"].as_array_mut().unwrap();
+    levels.fill(0.into());
+    levels[0] = 9.into();
+    let opened = scoregen_core::session::Session::new(song, Some(serde_json::from_value(old).unwrap()), HAND);
+    let second = scoregen_core::restyle::STAGES.len() + 1;
+    assert_eq!(opened.state().sections[0].stage, second);
 }
 
 #[test]

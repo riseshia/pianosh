@@ -100,7 +100,7 @@ fn arrangements_are_the_same() {
         let melody = scoregen_core::arrange::melody_of(&hands.0, tune);
         assert_eq!(melody, song.melody, "song {i}");
         for (stage, expected) in song.stages.iter().enumerate() {
-            if stage == scoregen_core::restyle::FORMER {
+            if scoregen_core::restyle::FORMER.contains(&stage) {
                 continue;
             }
             let found = scoregen_core::restyle::restyle(

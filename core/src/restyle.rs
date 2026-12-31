@@ -10,20 +10,18 @@ pub const STAGES: [&str; 11] = [
     "style.oompah",
     "style.broken",
     "style.easier",
-    "style.bass",
+    "style.easy",
     "style.easy",
 ];
 pub const CHORDS: [usize; 3] = [5, 6, 7];
 /// Without wide grips and hurried leaps, but with all chords that lie in the hand. It is made for a player, by `ease`.
 pub const EASED: usize = 8;
-/// The original right hand over one bass note for each chord.
-pub const BASS: usize = 9;
 /// As `EASED`, but clearly easier than the original.
 pub const EASY: usize = 10;
 /// What was "Easy" before. The left-hand patterns still have its right hand.
 pub const SPARSE: usize = 3;
-/// What was "Very easy". Saved choices go by the numbers, so no other version gets this one.
-pub const FORMER: usize = 4;
+/// What was "Very easy" and "Bass only". Saved choices go by the numbers, so no other version gets these.
+pub const FORMER: [usize; 2] = [4, 9];
 /// From full to thin.
 pub const PLAIN: [usize; 3] = [0, EASED, EASY];
 pub const LOWEST_BASS: i32 = 40;
@@ -458,14 +456,10 @@ pub fn restyle(
         };
         return crate::arrange::separate_hands(thin(right, 2, HAND, true, &line), thin(left, 2, HAND, false, &keys));
     }
-    if stage == BASS || CHORDS.contains(&stage) {
+    if CHORDS.contains(&stage) {
         let silences = crate::note::silences(right, left);
-        let (tune, mut written) = if stage == BASS {
-            (right.to_vec(), crate::ease::bass_line(right, left, bars, &keys))
-        } else {
-            let (tune, _) = restyle((right, left), bars, SPARSE, melody, sung, passages, chords);
-            (tune, write(stage, right, left, bars, &keys, chords, &silences))
-        };
+        let (tune, _) = restyle((right, left), bars, SPARSE, melody, sung, passages, chords);
+        let mut written = write(stage, right, left, bars, &keys, chords, &silences);
         // A figure would play on where the music stops for a moment.
         crate::note::rest(&mut written, &silences);
         let (a, b) = with_tune(

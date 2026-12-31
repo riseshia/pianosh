@@ -433,7 +433,7 @@ impl Session {
             crate::ease::a_little_below(effort(&full)),
         );
         let stages = crate::threads::at_once(STAGES, |stage| match stage {
-            crate::restyle::FORMER => (vec![], vec![]),
+            former if crate::restyle::FORMER.contains(&former) => (vec![], vec![]),
             crate::restyle::EASED => little.clone(),
             crate::restyle::EASY => {
                 let enough = effort(&little) - crate::ease::STEP;
@@ -472,7 +472,9 @@ impl Session {
                 (song.cut_at_stops(right), left)
             })
             .collect();
-        stages[crate::restyle::FORMER] = stages[crate::restyle::EASY].clone();
+        for former in crate::restyle::FORMER {
+            stages[former] = stages[crate::restyle::EASY].clone();
+        }
         let signatures = crate::key::key_signatures(&[right.clone(), left.clone()].concat(), &song.bars);
         let line = if song.tune.is_some() { &sung } else { &melody };
         let passages: Vec<_> = ranges
@@ -535,12 +537,12 @@ impl Session {
         }
         self.latest = saved.latest.filter(|s| *s < sections);
         let moved = |stage: usize| {
-            if [crate::restyle::SPARSE, crate::restyle::FORMER].contains(&stage) {
-                crate::restyle::EASY
-            } else if stage < saved.stages {
-                stage
-            } else {
+            if stage >= saved.stages {
                 stage - saved.stages + STAGES
+            } else if stage == crate::restyle::SPARSE || crate::restyle::FORMER.contains(&stage) {
+                crate::restyle::EASY
+            } else {
+                stage
             }
         };
         let known = |(level, proposals): (&usize, &Vec<Proposal>)| *level < STAGES + proposals.len();
@@ -933,7 +935,7 @@ impl Session {
             self.phrases.iter().filter(|g| !g.contains(&model)).cloned().collect();
         // Sections with plain chords next to others would be as uneven in style.
         let level = self.levels[model];
-        let chords = level == crate::restyle::BASS || crate::restyle::CHORDS.contains(&level);
+        let chords = crate::restyle::CHORDS.contains(&level);
         let before_matching = self.uneven(&now).len();
         for s in self.phrases[model].clone() {
             self.levels[s] = self.same_proposal(level, model, s);

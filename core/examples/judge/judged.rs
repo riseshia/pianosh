@@ -34,7 +34,7 @@ fn correlation(a: &[f64], b: &[f64]) -> f64 {
     sum(&|x, y| x * y) / (sum(&|x, _| x * x) * sum(&|_, y| y * y)).sqrt().max(1e-9)
 }
 
-/// The faults of one version compared with the recording. A bass alone or a pattern does not promise more.
+/// The faults of one version compared with the recording. A pattern does not promise more.
 fn beside_the_recording(score: &crate::score::Score<'_>, is_faithful: bool) -> Vec<crate::score::Fault> {
     let mut found = [score.bad_stops(), score.covered()].concat();
     if is_faithful {

@@ -39,7 +39,7 @@ function letterOf(section) {
 }
 const ABOUT = {
   0: 'about.original', 8: 'about.easier', 10: 'about.easy',
-  9: 'about.bass', 5: 'about.held', 6: 'about.oompah', 7: 'about.broken',
+  5: 'about.held', 6: 'about.oompah', 7: 'about.broken',
 }
 const styleName = (stage, section) => {
   if (stage < state.stages.length) return t(state.stages[stage])
@@ -387,7 +387,6 @@ function drawSide() {
   }
   const left = note => element('h3', {}, t('editor.left-hand'), element('span', { textContent: ` · ${note}` }))
   box.append(element('h3', { textContent: t('editor.levels') }), ...stages(0, 8, 10))
-  box.append(left(t('editor.right-kept')), ...stages(9))
   box.append(left(t('editor.right-easy')), ...stages(5, 6, 7))
   if (s) {
     const proposed = s.proposals.map((p, i) => choice(state.stages.length + i, '', p.difficulty))

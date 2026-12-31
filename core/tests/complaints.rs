@@ -169,7 +169,7 @@ fn nothing_is_played_where_the_band_is_silent() {
         assert_eq!(between(&hands, 14, 2.5, 3.0), [], "{name}");
     }
     let judgement = judged::judge(&lead, &song, &judged::Witnesses::default());
-    // Patterns and a bass alone have too few notes to mark a silence of half a beat.
+    // Patterns have too few notes to mark a silence of half a beat.
     let own = ["original", "a little easier", "easy"];
     let mut found = faults(&judgement, &SILENCES);
     found.retain(|f| own.iter().any(|name| f.starts_with(name)));
@@ -187,9 +187,11 @@ fn nothing_is_played_after_the_recording_has_died_away() {
     let late = song.notes.iter().filter(|n| score::start(n) > 4.0 * 20.0 + 3.0);
     assert_eq!(late.count(), 0);
     let mut judgement = judged::judge(&lead, &song, &judged::Witnesses::default());
-    judgement
-        .faults
-        .retain(|f| arranged::VERSIONS[..4].iter().any(|v| v.0 == f.version));
+    judgement.faults.retain(|f| {
+        arranged::VERSIONS[..arranged::FAITHFUL]
+            .iter()
+            .any(|v| v.0 == f.version)
+    });
     assert_none(&judgement, &["plays after the end"]);
 }
 
