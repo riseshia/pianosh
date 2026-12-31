@@ -4,11 +4,10 @@ type Hands = scoregen_core::arrange::HandPair;
 
 pub const SIZE: scoregen_core::hand::Size = scoregen_core::hand::Size { span: 20.0 };
 /// What a player is offered, with the names in the app.
-pub const VERSIONS: [(&str, usize); 8] = [
+pub const VERSIONS: [(&str, usize); 7] = [
     ("original", 0),
     ("a little easier", scoregen_core::restyle::EASED),
     ("easy", scoregen_core::restyle::EASY),
-    ("very easy", 4),
     ("bass only", scoregen_core::restyle::BASS),
     ("held", scoregen_core::restyle::CHORDS[0]),
     ("oom-pah", scoregen_core::restyle::CHORDS[1]),

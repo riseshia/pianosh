@@ -108,10 +108,9 @@ fn judge(lead: score::Lead) -> judged::Judgement {
 }
 
 /// What is known and not corrected yet.
-const OPEN: [(&str, &str); 3] = [
+const OPEN: [(&str, &str); 2] = [
     // The made-up song has the same line from its start to its end.
     ("short version", "the same phrase again"),
-    ("very easy", "changed unlike the same bar"),
     ("proposals", "out of reach"),
 ];
 
@@ -1111,9 +1110,8 @@ fn a_run_over_the_last_chord_broadens_and_the_band_does_not_go_on() {
         let hands = arranged::version(&session, stage);
         let later = hands.1.iter().filter(|n| n.start > closes).count();
         assert_eq!(later, 0, "the left hand of {name}");
-        // This one leaves out fast notes of any tune.
         let played = hands.0.iter().filter(|n| n.start > closes).count();
-        assert!(played == run.len() || name == "very easy", "{name}: {played}");
+        assert_eq!(played, run.len(), "{name}");
     }
     // It takes as long as in the recording, and gets slower and slower.
     let clock = scoregen_core::sound::Clock::new(&song.slowing, song.seconds_per_beat, song.swing);
@@ -1283,7 +1281,7 @@ fn under_a_held_note(pitch: i32) -> Vec<(&'static str, usize, Vec<i32>)> {
     let (_, song) = converted(lead);
     let session = arranged::session(&song);
     let mut found = vec![];
-    for (name, stage) in &arranged::VERSIONS[..4] {
+    for (name, stage) in &arranged::VERSIONS[..arranged::FAITHFUL] {
         let (right, _) = arranged::version(&session, *stage);
         for bar in (1..BARS).step_by(2) {
             let start = 96 * bar as i32;
@@ -1775,10 +1773,10 @@ mod the_judge {
             );
         }
 
-        let names = ["original", "easy", "very easy"];
+        let names = ["original", "a little easier", "easy"];
         let slight = super::arranged::not_easier(&names, &[0.9, 0.7, 0.7], &of(&original));
         assert_eq!(slight.len(), 1);
-        assert_eq!(slight[0].version, "very easy");
+        assert_eq!(slight[0].version, "easy");
         // Below this there is nothing left to do.
         assert!(super::arranged::not_easier(&names, &[0.6, 0.6, 0.6], &of(&original)).is_empty());
     }

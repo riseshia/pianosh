@@ -101,6 +101,10 @@ fn choices_lead_to_the_same_notes() {
             if step.what[0] == "match_others" {
                 continue;
             }
+            let sections = step.state["sections"].as_array().unwrap();
+            if sections.iter().any(|s| s["stage"] == scoregen_core::restyle::FORMER) {
+                continue;
+            }
             let state = serde_json::to_value(session.state()).unwrap();
             assert_same(&state, &step.state, &format!("{:?}", step.what));
             assert_eq!(session.hands(None), step.hands, "{:?}", step.what);
@@ -128,7 +132,7 @@ fn preview_changes_nothing() {
     let before = session.hands(None);
     let preview = scoregen_core::session::Preview {
         section: Some(0),
-        stage: 4,
+        stage: EASY,
         everywhere: false,
     };
     assert_ne!(session.hands(Some(preview)), before);
@@ -208,14 +212,28 @@ fn choices_from_before_there_were_arrangements_become_one() {
     assert_eq!(opened.hands(None), session.hands(None));
 }
 
+/// What a version that still had this stage wrote for a song: one section with a proposal and the others with the stage.
+fn saved_with(session: &mut scoregen_core::session::Session, stage: usize) -> scoregen_core::session::Saved {
+    session.set_stage(stage, None, true);
+    session.rename(Some("Mine".to_string()));
+    session.propose(0, None).unwrap();
+    session.set_stage(scoregen_core::restyle::STAGES.len() + 1, Some(0), false);
+    session.saved()
+}
+
 #[test]
-fn the_former_easy_becomes_the_present_one() {
+fn choices_of_a_former_stage_become_easy_and_nothing_else_changes() {
     let song = recordings().remove(0).song;
-    let mut session = scoregen_core::session::Session::new(song.clone(), None, HAND);
-    session.set_stage(scoregen_core::restyle::SPARSE, None, true);
-    let opened = scoregen_core::session::Session::new(song, Some(session.saved()), HAND);
-    session.set_stage(EASY, None, true);
-    assert_eq!(opened.hands(None), session.hands(None));
+    for former in [scoregen_core::restyle::SPARSE, scoregen_core::restyle::FORMER] {
+        let mut session = scoregen_core::session::Session::new(song.clone(), None, HAND);
+        let opened = scoregen_core::session::Session::new(song.clone(), Some(saved_with(&mut session, former)), HAND);
+        let mut wanted = scoregen_core::session::Session::new(song.clone(), None, HAND);
+        saved_with(&mut wanted, EASY);
+        assert!(wanted.state().sections.iter().any(|s| s.stage == EASY));
+        assert_eq!(opened.state(), wanted.state(), "stage {former}");
+        assert_eq!(opened.hands(None), wanted.hands(None), "stage {former}");
+        assert_eq!(shelf(&opened), shelf(&wanted), "stage {former}");
+    }
 }
 
 #[test]
@@ -247,7 +265,7 @@ fn a_change_can_be_taken_back() {
     assert_eq!(session.hands(None), easy);
     assert!(session.arrangements().redoable);
     // Another change leaves nothing to go on to.
-    session.set_stage(4, None, true);
+    session.set_stage(EASY, None, true);
     assert!(!session.arrangements().redoable);
 }
 

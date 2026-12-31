@@ -110,7 +110,7 @@ The rules follow these constraints:
 
 | Module | Output |
 |---|---|
-| `restyle`, `lighten` | Very easy, and the left-hand patterns |
+| `restyle`, `lighten` | The left-hand patterns, and their right hand |
 | `ease` | A little easier, Easy, Bass only |
 | `voicing` | Fewer notes under the tune in the easier arrangements |
 | `propose` | Other styles |
@@ -196,7 +196,7 @@ What is too fast in the tune itself is left alone. Only a slower tempo helps the
 
 - The model starts to reach an octave, a ninth and a tenth at the hand spans that Boyle et al. report. One constant was set for this.
 - On music that was not used for fitting, about 73% of the fingers match the printed ones.
-- For 45 synthetic songs, the plain, easy and very easy versions never came out harder than the original.
+- For 45 synthetic songs, the easier versions never came out harder than the original.
 
 ### Limitations
 

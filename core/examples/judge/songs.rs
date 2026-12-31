@@ -10,7 +10,7 @@ const WORSE: f64 = 1.25;
 const HARMLESS: [&str; 2] = ["src/device.rs", "src/task.rs"];
 
 /// What is compared for the whole song: its name, which way is better, if any, and the least difference that counts.
-const NUMBERS: [(&str, Option<f64>, f64); 12] = [
+const NUMBERS: [(&str, Option<f64>, f64); 11] = [
     ("clear singing that was heard as notes", Some(1.0), 0.01),
     ("sung notes as the voice alone has them", Some(1.0), 0.01),
     ("notes of the tune that a person plays too", Some(1.0), 0.01),
@@ -19,7 +19,6 @@ const NUMBERS: [(&str, Option<f64>, f64); 12] = [
     ("effort of original", Some(-1.0), 0.03),
     ("effort of a little easier", Some(-1.0), 0.03),
     ("effort of easy", Some(-1.0), 0.03),
-    ("effort of very easy", Some(-1.0), 0.03),
     (crate::short::REPEATED, Some(-1.0), 0.03),
     // An easier version has to leave something out.
     ("attacks of the left hand kept in a little easier", None, 0.05),

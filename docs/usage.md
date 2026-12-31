@@ -108,7 +108,6 @@ Changes to the original are saved as a new version. To switch versions, use the 
 | Original | Unchanged | Unchanged |
 | A little easier | Hard places simplified | Hard places simplified |
 | Easy | More places simplified | More places simplified |
-| Very easy | Melody and few other notes | Reduced further |
 | Bass only | Unchanged | One low note per chord |
 | Held | Melody and some of the other notes | Sustained chords |
 | Oom-pah | Melody and some of the other notes | Alternating bass and chord |

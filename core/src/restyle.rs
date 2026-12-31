@@ -5,7 +5,7 @@ pub const STAGES: [&str; 11] = [
     "style.thin",
     "style.easier",
     "style.easy",
-    "style.easiest",
+    "style.easy",
     "style.held",
     "style.oompah",
     "style.broken",
@@ -22,8 +22,10 @@ pub const BASS: usize = 9;
 pub const EASY: usize = 10;
 /// What was "Easy" before. The left-hand patterns still have its right hand.
 pub const SPARSE: usize = 3;
+/// What was "Very easy". Saved choices go by the numbers, so no other version gets this one.
+pub const FORMER: usize = 4;
 /// From full to thin.
-pub const PLAIN: [usize; 4] = [0, EASED, EASY, 4];
+pub const PLAIN: [usize; 3] = [0, EASED, EASY];
 pub const LOWEST_BASS: i32 = 40;
 pub const HIGHEST_CHORD: i32 = 64;
 // Wider leaps from the bass to the chord are what makes such basses hard.
@@ -483,12 +485,6 @@ pub fn restyle(
             least: 5,
             most: 9,
             beside_tune: Some(0.7),
-        },
-        4 => crate::lighten::Reduction {
-            share: 0.25,
-            least: 9,
-            most: 11,
-            beside_tune: Some(0.4),
         },
         _ => panic!("unknown stage {stage}"),
     };

@@ -38,7 +38,7 @@ function letterOf(section) {
   return String.fromCharCode(65 + n % 26) + (n < 26 ? '' : Math.floor(n / 26) + 1)
 }
 const ABOUT = {
-  0: 'about.original', 8: 'about.easier', 10: 'about.easy', 4: 'about.easiest',
+  0: 'about.original', 8: 'about.easier', 10: 'about.easy',
   9: 'about.bass', 5: 'about.held', 6: 'about.oompah', 7: 'about.broken',
 }
 const styleName = (stage, section) => {
@@ -386,7 +386,7 @@ function drawSide() {
       element('input', { type: 'checkbox', checked: !alone, onchange: e => { alone = !e.target.checked; refresh().catch(fail) } }), t('editor.together', { n: s.same.length + 1 })))
   }
   const left = note => element('h3', {}, t('editor.left-hand'), element('span', { textContent: ` · ${note}` }))
-  box.append(element('h3', { textContent: t('editor.levels') }), ...stages(0, 8, 10, 4))
+  box.append(element('h3', { textContent: t('editor.levels') }), ...stages(0, 8, 10))
   box.append(left(t('editor.right-kept')), ...stages(9))
   box.append(left(t('editor.right-easy')), ...stages(5, 6, 7))
   if (s) {

@@ -180,7 +180,7 @@ pub fn judge(lead: &crate::score::Lead, song: &scoregen_core::session::Song, wit
             judgement.bustle.push((name.to_string(), score.bustle()));
         }
         // The patterns are another way to play, not easier than each other.
-        if i <= crate::arranged::FAITHFUL {
+        if i < crate::arranged::FAITHFUL {
             efforts.push(crate::arranged::effort(song, &hands));
             judgement.numbers.insert(format!("effort of {name}"), efforts[i]);
         }

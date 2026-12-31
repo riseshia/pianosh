@@ -1,8 +1,8 @@
 //! Remove a whole layer at a time. One missing note in a repeated figure sounds like a mistake.
 
 const SIXTEENTH: i32 = crate::note::TICKS / 4;
-const EASIEST: f64 = 0.3;
-const LAYERS: usize = 11;
+/// What is in no lower layer stays in every version.
+const LAYERS: usize = 9;
 type Layers = std::collections::BTreeMap<crate::arrange::Key, usize>;
 
 pub fn in_bar(notes: &[crate::note::Note], bar: crate::note::Bar) -> Vec<crate::note::Note> {
@@ -224,17 +224,13 @@ fn left_layers(
     for &bar in bars {
         for (&s, g) in groups.range(bar.start..crate::restyle::bar_end(bar)) {
             let grid = grid(s - bar.start, bar.beats);
-            if s != bar.start && !(opening.contains(&s) && grid == 0) {
-                layers.insert(
-                    crate::arrange::key(&g[0]),
-                    if opening.contains(&s) {
-                        10
-                    } else if pushes.contains(&s) {
-                        8
-                    } else {
-                        [9, 5, 4, 2][grid]
-                    },
-                );
+            if s != bar.start && !opening.contains(&s) {
+                let layer = if pushes.contains(&s) {
+                    8
+                } else {
+                    [LAYERS, 5, 4, 2][grid]
+                };
+                layers.insert(crate::arrange::key(&g[0]), layer);
             }
             let mut first = true;
             for n in &g[1..] {
@@ -417,21 +413,11 @@ pub fn lighten(
     } = settings;
     let beside = beside_tune.filter(|v| *v != 0.0);
     let sung_keys: crate::arrange::NoteKeys = sung.iter().map(crate::arrange::key).collect();
-    let mut tune: crate::arrange::NoteKeys = melody
+    let tune: crate::arrange::NoteKeys = melody
         .iter()
         .map(crate::arrange::key)
         .chain(sung_keys.iter().copied())
         .collect();
-    if share < EASIEST {
-        let starts: std::collections::BTreeSet<_> = tune.iter().map(|k| k.0).collect();
-        let pushes = early(starts.into_iter(), i32::MAX);
-        // A singer's rhythm is the song itself and stays.
-        tune.retain(|k| {
-            bars.iter()
-                .any(|&bar| bar.start <= k.0 && k.0 < crate::restyle::bar_end(bar))
-                && (sung_keys.contains(k) || k.0 % crate::note::TICKS == 0 || pushes.contains(&k.0))
-        });
-    }
     let heard = right
         .iter()
         .filter(|n| tune.contains(&crate::arrange::key(n)))
@@ -482,18 +468,16 @@ pub fn lighten(
         // A tune that has to stay busy leaves the left hand less to do.
         over = (effort(&played[i], hand) - limit).max(0.0);
     }
-    if share >= EASIEST {
-        let notes = [right, left].concat();
-        let hits = accents(&notes, bars);
-        let struck: std::collections::BTreeSet<_> = played.iter().flatten().map(|n| n.start).collect();
-        for (s, g) in crate::note::group_by_start(&notes) {
-            if hits.contains(&s) && !struck.contains(&s) {
-                let missed = g.iter().min_by_key(|n| -n.velocity).unwrap();
-                played[usize::from(left.contains(missed))].push(*missed);
-            }
+    let notes = [right, left].concat();
+    let hits = accents(&notes, bars);
+    let struck: std::collections::BTreeSet<_> = played.iter().flatten().map(|n| n.start).collect();
+    for (s, g) in crate::note::group_by_start(&notes) {
+        if hits.contains(&s) && !struck.contains(&s) {
+            let missed = g.iter().min_by_key(|n| -n.velocity).unwrap();
+            played[usize::from(left.contains(missed))].push(*missed);
         }
-        without_holes(&mut played[1], left, bars, &heard);
     }
+    without_holes(&mut played[1], left, bars, &heard);
     let [mut right, mut kept] = played;
     right.sort_by_key(|n| (n.start, n.pitch));
     kept.sort_by_key(|n| (n.start, n.pitch));
@@ -539,11 +523,11 @@ mod tests {
     }
 
     #[test]
-    fn left_gives_up_a_push_only_when_the_tune_plays_it() {
-        let left = [note(0, 36, 40), note(36, 60, 47)];
+    fn left_gives_up_its_pushes_only_when_the_tune_plays_them() {
+        let left = [note(0, 12, 40), note(12, 48, 47), note(60, 36, 47)];
         for (right, expected) in [
-            (vec![note(0, 36, 76), note(36, 60, 79)], vec![0]),
-            (vec![note(0, 96, 76)], vec![0, 36]),
+            (vec![note(0, 12, 76), note(12, 48, 79), note(60, 36, 79)], vec![0]),
+            (vec![note(0, 96, 76)], vec![0, 12, 60]),
         ] {
             let (_, played) = super::lighten(
                 (&right, &left),

@@ -433,6 +433,7 @@ impl Session {
             crate::ease::a_little_below(effort(&full)),
         );
         let stages = crate::threads::at_once(STAGES, |stage| match stage {
+            crate::restyle::FORMER => (vec![], vec![]),
             crate::restyle::EASED => little.clone(),
             crate::restyle::EASY => {
                 let enough = effort(&little) - crate::ease::STEP;
@@ -454,7 +455,7 @@ impl Session {
             ),
         });
         let places = sung.iter().map(place).collect();
-        let stages = stages
+        let mut stages: Vec<_> = stages
             .iter()
             .enumerate()
             .map(|(stage, hands)| {
@@ -471,6 +472,7 @@ impl Session {
                 (song.cut_at_stops(right), left)
             })
             .collect();
+        stages[crate::restyle::FORMER] = stages[crate::restyle::EASY].clone();
         let signatures = crate::key::key_signatures(&[right.clone(), left.clone()].concat(), &song.bars);
         let line = if song.tune.is_some() { &sung } else { &melody };
         let passages: Vec<_> = ranges
@@ -533,7 +535,7 @@ impl Session {
         }
         self.latest = saved.latest.filter(|s| *s < sections);
         let moved = |stage: usize| {
-            if stage == crate::restyle::SPARSE {
+            if [crate::restyle::SPARSE, crate::restyle::FORMER].contains(&stage) {
                 crate::restyle::EASY
             } else if stage < saved.stages {
                 stage
