@@ -89,7 +89,7 @@ To correct the type, select another one from the list next to the song.
 To create an accompaniment without the vocal melody, clear **Include the vocal melody in the score** before adding the song. For a song already in the list, click **Leave out vocals**.
 
 > [!WARNING]
-> Changing the type, **Convert again**, **Leave out vocals** and **Add vocals** delete all arrangements of the song.
+> Changing the type, **Convert again**, **Leave out vocals** and **Add vocals** delete all versions of the song that you have saved.
 
 ## Choose an arrangement
 
@@ -99,7 +99,16 @@ To create an accompaniment without the vocal melody, clear **Include the vocal m
 
 ![Previewing "A little easier"](images/compare.png)
 
-Changes to the original are saved as a new version. To switch versions, use the list at the top. To rename, copy or delete a version, click **···**.
+### Save your changes
+
+Click **Save** at the top right. Until then, the list of versions next to it says **Not saved**.
+
+- The full and the short version always stay as they are. Changes to them are saved as a new version. You can give it a name, or leave the field empty to use the automatic one.
+- A version of your own is updated.
+
+Unsaved changes are still there when you go back to the song list or close the app. If you choose another version before you save, the app asks what to do with them. Undo also takes back changes that you have saved. The saved version stays the same until you save again.
+
+To switch versions, use the list at the top. To save the changes as another version, or to rename or delete a version, click **···**.
 
 ### Arrangements
 
@@ -128,10 +137,10 @@ Sections also have **Other styles**, which are alternative accompaniments. Click
 
 | Format | Command | Use |
 |---|---|---|
-| PDF | **Save PDF** | Printing on A4 |
+| PDF | **···** > **Save PDF** | Printing on A4 |
 | MusicXML | **···** > **Save MusicXML** | Editing in notation software such as MuseScore |
 
-To edit the title and composer, click **···** > **Details**.
+The file contains the changes that you have applied, saved or not. To edit the title and composer, click **···** > **Details**.
 
 ## Shortcuts
 
@@ -140,5 +149,6 @@ To edit the title and composer, click **···** > **Details**.
 | Play or stop | Space |
 | Play from a measure | Double-click the measure |
 | Cancel the preview | Esc |
+| Save the changes | Ctrl+S |
 | Undo | Ctrl+Z |
 | Redo | Ctrl+Y or Ctrl+Shift+Z |

@@ -200,9 +200,17 @@ fn open_arrangement(library: Library, open: Open, index: Option<usize>) -> Chang
 }
 
 #[tauri::command(async)]
-fn copy_arrangement(library: Library, open: Open) -> Changed {
+fn save_arrangement(library: Library, open: Open) -> Changed {
     library.change(&open.id, open.version, |session| {
-        session.copy();
+        session.save();
+        Ok(())
+    })
+}
+
+#[tauri::command(async)]
+fn save_new_arrangement(library: Library, open: Open, name: Option<String>) -> Changed {
+    library.change(&open.id, open.version, |session| {
+        session.save_as_new(name);
         Ok(())
     })
 }
@@ -341,7 +349,8 @@ fn main() {
             redo,
             arrangements,
             open_arrangement,
-            copy_arrangement,
+            save_arrangement,
+            save_new_arrangement,
             rename_arrangement,
             delete_arrangement,
             score,

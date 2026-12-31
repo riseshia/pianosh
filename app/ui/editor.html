@@ -8,10 +8,10 @@
   <a class="button" href="index.html" data-text="common.back"></a>
   <h1 id="name" data-text="editor.opening"></h1>
   <select id="arrangement"></select>
-  <button id="more" class="icon" data-title="editor.more" popovertarget="menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10h4v4H4zM10 10h4v4h-4zM16 10h4v4h-4z"/></svg></button>
+  <button id="save" class="main" data-text="common.save" disabled></button>
   <button id="undo" class="icon" data-title="editor.undo" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4v4h5a6 6 0 0 1 0 12H8v-2.4h6a3.6 3.6 0 0 0 0-7.2H9v4L3 9.200z"/></svg></button>
   <button id="redo" class="icon" data-title="editor.redo" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4v4h-5a6 6 0 0 0 0 12h6v-2.4h-6a3.6 3.6 0 0 1 0-7.2h5v4l6-5.200z"/></svg></button>
-  <button id="pdf" data-text="save.pdf"></button>
+  <button id="more" class="icon" data-title="editor.more" popovertarget="menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10h4v4H4zM10 10h4v4h-4zM16 10h4v4h-4z"/></svg></button>
 </header>
 <nav id="map"></nav>
 <main id="score"></main>
@@ -26,11 +26,12 @@
   </footer>
 </aside>
 <div id="menu" popover>
-  <button id="details" data-text="credits.title"></button>
+  <button id="save-new" data-text="version.save-new"></button>
   <button id="rename" data-text="version.rename"></button>
-  <button id="copy" data-text="version.copy"></button>
   <button id="delete" data-text="version.delete"></button>
+  <button id="pdf" data-text="save.pdf"></button>
   <button id="musicxml" data-text="save.musicxml"></button>
+  <button id="details" data-text="credits.title"></button>
 </div>
 <div id="toast" role="status"><span></span><button hidden data-text="editor.undo"></button></div>
 <dialog id="credits" aria-labelledby="credits-title">
@@ -44,10 +45,17 @@
 </dialog>
 <dialog id="naming" aria-labelledby="naming-title">
   <form method="dialog">
-    <h2 id="naming-title" data-text="version.name"></h2>
+    <h2 id="naming-title"></h2>
     <label class="field"><input id="called" aria-labelledby="naming-title" maxlength="60"></label>
-    <p class="note" data-text="version.name-about"></p>
+    <p id="naming-about" class="note"></p>
     <div class="buttons"><button type="button" data-text="common.cancel"></button><button class="main" value="save" data-text="common.save"></button></div>
+  </form>
+</dialog>
+<dialog id="leaving" aria-labelledby="leaving-title">
+  <form method="dialog">
+    <h2 id="leaving-title" data-text="version.ask-save"></h2>
+    <p class="note" data-text="version.ask-save-about"></p>
+    <div class="buttons"><button type="button" data-text="common.cancel"></button><button value="drop" data-text="version.drop"></button><button class="main" value="save" data-text="common.save" autofocus></button></div>
   </form>
 </dialog>
 <audio id="player"></audio>

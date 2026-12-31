@@ -5,7 +5,9 @@ const { invoke } = window.__TAURI__.core
 const where = new URLSearchParams(location.search), open = { id: where.get('id'), version: where.get('version') }
 const $ = id => document.getElementById(id)
 const player = $('player')
-let state, song, busy = false, proposing = false
+let state, song, proposing = false
+/** Settles when the change that is being made is done. */
+let busy = null
 /** The bar last clicked, or null for the whole song. */
 let picked = null
 /** Whether its section was clicked and not the bar itself. */
@@ -408,7 +410,8 @@ function drawFooter() {
   $('apply').textContent = trial == null ? t('editor.choose') : t('editor.apply', { place: target() })
   $('undo').disabled = !state.arrangements.undoable
   $('redo').disabled = !state.arrangements.redoable
-  for (const id of ['rename', 'copy', 'delete']) $(id).disabled = state.arrangements.open == null
+  $('save').disabled = !state.arrangements.unsaved
+  for (const id of ['rename', 'delete']) $(id).disabled = state.arrangements.open == null
 }
 async function propose(section) {
   if (proposing) return
@@ -427,8 +430,12 @@ const redo = () => { if (state.arrangements.redoable) change('redo', {}, t('edit
 $('undo').onclick = $('toast').lastElementChild.onclick = undo
 $('redo').onclick = redo
 addEventListener('keydown', e => {
-  if (document.querySelector('dialog[open]')) return
-  const key = e.key.toLowerCase()
+  const key = e.key.toLowerCase(), asking = document.querySelector('dialog[open]')
+  if (e.ctrlKey && key === 's') {
+    e.preventDefault()
+    if (!asking) saveVersion().catch(fail)
+  }
+  if (asking) return
   if (e.key === 'Escape' && trial != null) tryOut(currentStage())
   if (e.ctrlKey && (key === 'z' || key === 'y')) {
     e.preventDefault()
@@ -440,29 +447,58 @@ addEventListener('keydown', e => {
     $('play').click()
   }
 })
-/** Changes the song. With a `text` it is a change of notes, which are marked and can be taken back. */
+/** Runs one change at a time. */
+async function alter(work) {
+  let done
+  busy = new Promise(r => { done = r })
+  try { await work() } finally {
+    busy = null
+    done()
+  }
+}
+/** Changes what is shown. With a `text` it is a change of notes, which are marked and can be taken back. */
 async function change(command, args, text) {
   // The list may already show what was asked for.
   if (busy) return listArrangements()
-  busy = true
-  try {
-    const old = levels(), opened = state.arrangements.open, wanted = trial
+  await alter(async () => {
+    const old = levels(), wanted = trial
     state = await call(command, args)
     // Another one may have been chosen while the notes were changed.
     if (!text || trial === wanted || trial === currentStage()) trial = null
     showNew = true
     before = text && trial == null ? old : null
     listArrangements()
-    const isNew = text && opened == null && state.arrangements.open != null
-    if (text) toast(isNew ? `${text} · ${t('version.saved', { name: current() })}` : text, command !== 'undo' && command !== 'redo')
+    if (text) toast(text, command !== 'undo' && command !== 'redo')
     await refresh()
-  } finally { busy = false }
+  })
+}
+/** Changes what is saved. The notes stay, and so does what is being tried out. */
+async function store(command, args = {}) {
+  while (busy) await busy
+  await alter(async () => {
+    state = await call(command, args)
+    listArrangements()
+    drawFooter()
+  })
 }
 
 // The full and the short version and all arrangements made from them are versions of the song in one list. The app keeps
 // what was made from the full and from the short one apart, because they do not have the same bars.
 const ORIGINALS = { full: 'version.full', short: 'version.short' }
 const shelves = {}
+const nameOf = (version, index) => {
+  if (index == null) return t(ORIGINALS[version])
+  const { name, number } = shelves[version].all[index]
+  return name || t('version.numbered', { n: number })
+}
+/** Long names are cut, so that the words after them can be read in the list at its narrowest. */
+function unsaved(name) {
+  const pen = document.createElement('canvas').getContext('2d'), letters = [...name]
+  pen.font = getComputedStyle($('arrangement')).font
+  const text = () => t('version.unsaved', { name: letters.join('') + (letters.length < [...name].length ? '…' : '') })
+  while (letters.length > 1 && pen.measureText(text()).width > 185) letters.pop()
+  return text()
+}
 function called(version, { number, name, stage, difficulty }) {
   const from = version === 'short' ? [t(ORIGINALS.short)] : []
   const about = name ? from : [...from, stage == null ? t('version.mixed') : styleName(stage)]
@@ -473,16 +509,31 @@ function versions() {
   return [...shown.map(version => ({ version, index: null, text: `${t(ORIGINALS[version])} · ${t('editor.difficulty', { n: shelves[version].originalDifficulty })}` })),
     ...shown.flatMap(version => shelves[version].all.map((a, index) => ({ version, index, number: a.number, text: called(version, a) }))).sort((a, b) => a.number - b.number)]
 }
+const isUnsaved = v => shelves[v.version].unsaved && shelves[v.version].open === v.index
 const isOpen = v => v.version === open.version && v.index === state.arrangements.open
 const current = () => versions().find(isOpen).text
+const openName = () => nameOf(open.version, state.arrangements.open)
+/** The open one with what is unsaved. */
+function changed() {
+  const all = new Set(levels()), stage = [...all][0], index = state.arrangements.open
+  const now = { stage: all.size === 1 && stage < state.stages.length ? stage : null, difficulty: state.difficulty }
+  if (index != null) return called(open.version, { ...state.arrangements.all[index], ...now })
+  return `${openName()} (${now.stage == null ? t('version.mixed') : styleName(now.stage)}) · ${t('editor.difficulty', { n: now.difficulty })}`
+}
 function listArrangements() {
   shelves[open.version] = state.arrangements
-  $('arrangement').replaceChildren(...versions().map(v => element('option', { value: JSON.stringify([v.version, v.index]), textContent: v.text, selected: isOpen(v) })))
-  $('arrangement').title = current()
+  $('arrangement').replaceChildren(...versions().map(v => element('option', { value: JSON.stringify([v.version, v.index]), textContent: isUnsaved(v) ? unsaved(nameOf(v.version, v.index)) : v.text, selected: isOpen(v) })))
+  $('arrangement').title = state.arrangements.unsaved ? t('version.unsaved', { name: openName() }) : current()
 }
 async function openVersion(version, index) {
   if (busy) return listArrangements()
-  const before = open.version
+  if (state.arrangements.unsaved) {
+    // The present one stays until this is answered.
+    listArrangements()
+    const answer = await ask('leaving')
+    if (!answer || answer === 'save' && !await saveVersion()) return listArrangements()
+  }
+  const before = open.version, left = state.arrangements
   stop()
   // The full and the short version do not have the same bars.
   if (version !== before) picked = held = null
@@ -496,24 +547,65 @@ async function openVersion(version, index) {
     listArrangements()
     throw e
   }
+  // The other one is kept apart and still has what was not to be saved.
+  if (version !== before && left.unsaved) {
+    shelves[before] = (await invoke('open_arrangement', { open: { id: open.id, version: before }, index: left.open })).arrangements
+    listArrangements()
+  }
 }
 $('arrangement').ariaLabel = t('version.title')
-$('arrangement').onchange = () => openVersion(...JSON.parse($('arrangement').value)).catch(fail)
+$('arrangement').onchange = () => openVersion(...JSON.parse($('arrangement').value)).catch(e => { listArrangements(); fail(e) })
 $('menu').addEventListener('click', () => $('menu').hidePopover())
-$('copy').onclick = () => change('copy_arrangement').then(() => toast(t('version.saved', { name: current() }))).catch(fail)
-$('delete').onclick = async () => await window.__TAURI__.dialog.ask(t('version.ask-delete', { name: current() }), { title: 'pianosh', kind: 'warning' }) && change('delete_arrangement').catch(fail)
-$('rename').onclick = () => {
-  const now = state.arrangements.all[state.arrangements.open]
-  $('called').value = now.name ?? ''
-  $('called').placeholder = t('version.numbered', { n: now.number })
-  $('naming').returnValue = ''
-  $('naming').showModal()
+/** Shows a dialog and waits for the value of the button that closes it, which is empty if it is left. */
+function ask(id) {
+  const dialog = $(id)
+  dialog.returnValue = ''
+  dialog.showModal()
+  return new Promise(r => dialog.addEventListener('close', () => r(dialog.returnValue), { once: true }))
 }
-$('naming').querySelector('[type=button]').onclick = () => $('naming').close()
-$('naming').onclose = () => { if ($('naming').returnValue) change('rename_arrangement', { name: $('called').value.trim() || null }).catch(fail) }
+for (const id of ['naming', 'leaving']) $(id).querySelector('[type=button]').onclick = () => $(id).close()
+/** Asks for the name of a version: null for the automatic one, undefined if the question is left. */
+async function askName(title, about, number, name = '') {
+  $('naming-title').textContent = title
+  $('naming-about').textContent = about
+  $('called').value = name
+  $('called').placeholder = t('version.numbered', { n: number })
+  return await ask('naming') ? $('called').value.trim() || null : undefined
+}
+const STAYS = { full: 'version.full-stays', short: 'version.short-stays' }
+/** Whether it was saved. */
+async function saveAsNew() {
+  while (busy) await busy
+  // Whoever presses the keys twice is asked once.
+  if (document.querySelector('dialog[open]')) return false
+  const { open: index, next } = state.arrangements
+  const name = await askName(t('version.save-new'), t(index == null ? STAYS[open.version] : 'version.open-stays'), next)
+  if (name === undefined) return false
+  await store('save_new_arrangement', { name })
+  toast(t('version.saved', { name: current() }))
+  return true
+}
+/** Saves the changes to the open version, or to a new one if it is an original. Says whether it did. */
+async function saveVersion() {
+  while (busy) await busy
+  if (!state.arrangements.unsaved) return true
+  if (state.arrangements.open == null) return saveAsNew()
+  await store('save_arrangement')
+  toast(t('version.updated'))
+  return true
+}
+$('save').onclick = () => saveVersion().catch(fail)
+$('save-new').onclick = () => saveAsNew().catch(fail)
+$('delete').onclick = async () => await window.__TAURI__.dialog.ask(t('version.ask-delete', { name: openName() }), { title: 'pianosh', kind: 'warning' }) && change('delete_arrangement').catch(fail)
+async function rename() {
+  const now = state.arrangements.all[state.arrangements.open]
+  const name = await askName(t('version.name'), t('version.name-about'), now.number, now.name ?? '')
+  if (name !== undefined) await store('rename_arrangement', { name })
+}
+$('rename').onclick = () => rename().catch(fail)
 
 async function save(extension, write) {
-  const name = await call('file_name', { arrangement: current() })
+  const name = await call('file_name', { arrangement: state.arrangements.unsaved ? changed() : current() })
   const path = await window.__TAURI__.dialog.save({ defaultPath: `${name}.${extension}`, filters: [{ name: t(extension === 'pdf' ? 'save.pdf-files' : 'save.musicxml-files'), extensions: [extension] }] })
   if (!path) return
   toast(t('save.saving'))

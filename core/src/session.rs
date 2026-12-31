@@ -102,7 +102,7 @@ pub(crate) fn tempos_within(tempos: &[(i32, f64)], start: i32, end: i32) -> Vec<
     begun.map(|b| (start, b.1)).into_iter().chain(later).collect()
 }
 
-/// What is written down between two visits.
+/// What is written down between two visits. Levels other than those of the open arrangement are unsaved.
 #[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
 pub struct Saved {
     levels: Vec<usize>,
@@ -110,8 +110,9 @@ pub struct Saved {
     stages: usize,
     latest: Option<usize>,
     proposals: Vec<Vec<crate::propose::Spec>>,
+    /// None in files from before there were arrangements.
     #[serde(default)]
-    arrangements: Vec<Arrangement>,
+    arrangements: Option<Vec<Arrangement>>,
     /// None for the original.
     #[serde(default)]
     open: Option<usize>,
@@ -132,7 +133,7 @@ struct Arrangement {
 impl Saved {
     /// The highest number that an arrangement has.
     pub fn highest_number(&self) -> usize {
-        self.arrangements.iter().map(|a| a.number).max().unwrap_or(0)
+        self.arrangements.iter().flatten().map(|a| a.number).max().unwrap_or(0)
     }
 }
 
@@ -140,6 +141,10 @@ impl Saved {
 pub struct Arrangements {
     /// None for the original.
     pub open: Option<usize>,
+    /// Whether there are choices that the open one does not have.
+    pub unsaved: bool,
+    /// The number of the next one.
+    pub next: usize,
     #[serde(rename = "originalDifficulty")]
     pub original_difficulty: f64,
     /// Of the whole song in each stage.
@@ -256,7 +261,7 @@ pub struct Session {
     /// What matching replaced.
     unmatched: Option<Vec<usize>>,
     arrangements: Vec<Arrangement>,
-    /// The arrangement that `levels` belong to, or None for the original.
+    /// The arrangement that `levels` were made from, or None for the original.
     open: Option<usize>,
     /// The highest number used in other versions of the song.
     taken: usize,
@@ -270,8 +275,6 @@ struct Before {
     levels: Vec<usize>,
     latest: Option<usize>,
     unmatched: Option<Vec<usize>>,
-    arrangements: Vec<Arrangement>,
-    open: Option<usize>,
 }
 
 fn rounded(value: f64) -> f64 {
@@ -551,8 +554,9 @@ impl Session {
             (levels.len() == sections && levels.iter().zip(&self.proposals).all(known)).then_some(levels)
         };
         let levels = restored(saved.levels);
+        let had_arrangements = saved.arrangements.is_some();
         let mut arrangements = vec![];
-        for (i, arrangement) in saved.arrangements.into_iter().enumerate() {
+        for (i, arrangement) in saved.arrangements.into_iter().flatten().enumerate() {
             if let Some(levels) = restored(arrangement.levels) {
                 if saved.open == Some(i) {
                     self.open = Some(arrangements.len());
@@ -570,22 +574,31 @@ impl Session {
             }
         }
         self.arrangements = arrangements;
-        if let Some(levels) = levels {
-            self.levels = levels;
+        self.levels = levels.unwrap_or_else(|| self.saved_levels());
+        // At that time choices were saved as they were made.
+        if !had_arrangements && self.is_unsaved() {
+            self.save_as_new(None);
         }
-        // Files from before there were arrangements only have the levels.
-        self.keep();
     }
 
-    /// Write the choices down in the open arrangement. The original stays as it is, so what differs from it becomes a
-    /// new arrangement.
-    fn keep(&mut self) {
+    /// Those of the open arrangement or of the original.
+    fn saved_levels(&self) -> Vec<usize> {
+        self.open.map_or_else(
+            || vec![0; self.levels.len()],
+            |open| self.arrangements[open].levels.clone(),
+        )
+    }
+
+    fn is_unsaved(&self) -> bool {
+        self.levels != self.saved_levels()
+    }
+
+    /// Write the choices down in the open arrangement. The original always stays as it is.
+    pub fn save(&mut self) {
         if let Some(open) = self.open {
             let arrangement = &mut self.arrangements[open];
             arrangement.levels.clone_from(&self.levels);
             arrangement.latest = self.latest;
-        } else if self.levels.iter().any(|level| *level != 0) {
-            self.add_arrangement();
         }
     }
 
@@ -594,8 +607,6 @@ impl Session {
             levels: self.levels.clone(),
             latest: self.latest,
             unmatched: self.unmatched.clone(),
-            arrangements: self.arrangements.clone(),
-            open: self.open,
         }
     }
 
@@ -613,11 +624,9 @@ impl Session {
         self.levels = before.levels;
         self.latest = before.latest;
         self.unmatched = before.unmatched;
-        self.arrangements = before.arrangements;
-        self.open = before.open;
     }
 
-    /// Take back the last change of the notes, with the arrangement if it was made by that change.
+    /// Take back the last change of the notes. What was saved stays saved.
     pub fn undo(&mut self) {
         if let Some(before) = self.history.pop() {
             self.undone.push(self.as_it_is());
@@ -638,24 +647,24 @@ impl Session {
         self.taken = taken;
     }
 
-    /// Go on with the same choices in a new arrangement.
-    pub fn copy(&mut self) {
-        self.forget();
-        self.add_arrangement();
+    fn next_number(&self) -> usize {
+        let highest = self.arrangements.iter().map(|a| a.number).max().unwrap_or(0);
+        1 + highest.max(self.taken)
     }
 
-    fn add_arrangement(&mut self) {
-        let highest = self.arrangements.iter().map(|a| a.number).max().unwrap_or(0);
+    /// Write the choices down in a new arrangement and go on with that one.
+    pub fn save_as_new(&mut self, name: Option<String>) {
+        let number = self.next_number();
         self.open = Some(self.arrangements.len());
         self.arrangements.push(Arrangement {
-            number: 1 + highest.max(self.taken),
-            name: None,
+            number,
+            name,
             levels: self.levels.clone(),
             latest: self.latest,
         });
     }
 
-    /// Open an arrangement, or the original. Unknown ones change nothing.
+    /// Open an arrangement, or the original, and drop what is unsaved. Unknown ones change nothing.
     pub fn open(&mut self, index: Option<usize>) {
         let (levels, latest) = match index.map(|i| self.arrangements.get(i)) {
             None => (vec![0; self.levels.len()], None),
@@ -672,7 +681,6 @@ impl Session {
     /// Name the open arrangement, or take its name away.
     pub fn rename(&mut self, name: Option<String>) {
         if let Some(open) = self.open {
-            self.forget();
             self.arrangements[open].name = name;
         }
     }
@@ -700,6 +708,8 @@ impl Session {
         };
         crate::session::Arrangements {
             open: self.open,
+            unsaved: self.is_unsaved(),
+            next: self.next_number(),
             original_difficulty: crate::session::rounded(self.difficulty(&self.stages[0])),
             stage_difficulties: crate::threads::at_once(STAGES, |stage| {
                 crate::session::rounded(self.difficulty(&self.stages[stage]))
@@ -720,7 +730,7 @@ impl Session {
                 .iter()
                 .map(|all| all.iter().map(|p| p.spec.clone()).collect())
                 .collect(),
-            arrangements: self.arrangements.clone(),
+            arrangements: Some(self.arrangements.clone()),
             open: self.open,
         }
     }
@@ -918,7 +928,6 @@ impl Session {
         }
         self.latest = section;
         self.unmatched = None;
-        self.keep();
     }
 
     /// Take as much out of the other sections as was taken out of the one changed last, so that the song keeps its shape.
@@ -979,7 +988,6 @@ impl Session {
         } else {
             self.unmatched = Some(before);
         }
-        self.keep();
     }
 
     fn set_group(&mut self, group: &[usize], stage: usize) {

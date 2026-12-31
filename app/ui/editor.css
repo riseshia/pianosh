@@ -12,7 +12,7 @@
   header { grid-column:1/-1; display:flex; gap:4px; align-items:center; padding:0 10px; background:var(--card) }
   h1 { font-size:15px; font-weight:600; margin:0 8px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1; min-width:0 }
   #arrangement { width:290px; flex:0 1 auto }
-  #menu { position:fixed; inset:50px 60px auto auto; margin:0; padding:6px; border:1px solid var(--line); border-radius:8px; box-shadow:0 6px 20px #0003; color:inherit } #menu button { display:block; width:100%; text-align:left; padding:8px 14px }
+  #menu { position:fixed; inset:50px 10px auto auto; margin:0; padding:6px; border:1px solid var(--line); border-radius:8px; box-shadow:0 6px 20px #0003; color:inherit } #menu button { display:block; width:100%; text-align:left; padding:8px 14px }
 
   #map { grid-column:1/-1; display:flex; background:var(--card); border-block:1px solid var(--line); overflow-x:auto }
   #map button { flex:1 0 84px; min-width:0; text-align:left; border-radius:0; border-right:1px solid var(--line); padding:8px 10px; line-height:1.35 }
@@ -46,7 +46,7 @@
 
   #toast { position:fixed; bottom:20px; left:calc((100% - 336px) / 2); transform:translateX(-50%); display:flex; align-items:center; gap:6px; background:var(--ink); color:#fff; padding:6px 8px 6px 16px; min-height:46px; border-radius:8px; max-width:min(70vw,640px); overflow-wrap:anywhere; opacity:0; visibility:hidden; transition:opacity .2s; z-index:3 } #toast.show { opacity:1; visibility:visible }
   #toast span { padding-right:8px } #toast button { color:#9dbdff; font-weight:600 } #toast button:hover { background:#3a3a3c }
-  @media (max-width:900px) { body { grid-template:52px auto minmax(0,1fr) minmax(0,48vh) / minmax(0,1fr) } aside { border-left:0; border-top:1px solid var(--line) } #toast { left:50%; bottom:calc(48vh + 12px) } #arrangement { width:180px } }
+  @media (max-width:900px) { body { grid-template:52px auto minmax(0,1fr) minmax(0,48vh) / minmax(0,1fr) } aside { border-left:0; border-top:1px solid var(--line) } #toast { left:50%; bottom:calc(48vh + 12px) } #arrangement { width:230px } }
   :lang(ja) body { font-family:"Yu Gothic UI","Meiryo","Noto Sans JP",system-ui,sans-serif }
   dialog { width:420px; padding:20px 22px; border:1px solid var(--line); border-radius:10px; color:inherit } dialog::backdrop { background:#22252b66 } dialog h2 { font-size:16px; margin:0 0 14px }
   .field { display:flex; gap:7px; align-items:center; margin:0 0 12px } .field span { flex:0 0 70px } .field input { flex:1 }

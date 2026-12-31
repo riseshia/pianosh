@@ -172,9 +172,10 @@ fn arrangements_do_not_change_each_other() {
 
     session.set_stage(EASY, None, true);
     let easy = session.hands(None);
-    session.rename(Some("Mine".to_string()));
-    session.copy();
+    session.save_as_new(Some("Mine".to_string()));
+    session.save_as_new(None);
     session.set_stage(5, None, true);
+    session.save();
     let numbers = |session: &scoregen_core::session::Session| {
         session.arrangements().all.iter().map(|a| a.number).collect::<Vec<_>>()
     };
@@ -195,7 +196,8 @@ fn arrangements_do_not_change_each_other() {
     again.delete();
     assert_eq!(shelf(&again), (None, both[1..].to_vec()));
     again.number_after(4);
-    again.copy();
+    assert_eq!(again.arrangements().next, 5);
+    again.save_as_new(None);
     assert_eq!(numbers(&again), [2, 5]);
 }
 
@@ -210,6 +212,7 @@ fn choices_from_before_there_were_arrangements_become_one() {
         .retain(|key, _| !["arrangements", "open"].contains(&key.as_str()));
     let opened = scoregen_core::session::Session::new(song, Some(serde_json::from_value(old).unwrap()), HAND);
     assert_eq!(shelf(&opened), (Some(0), vec![(None, Some(EASY))]));
+    assert!(!opened.arrangements().unsaved);
     assert_eq!(opened.hands(None), session.hands(None));
 }
 
@@ -263,6 +266,83 @@ fn file_name_is_allowed_by_windows() {
 }
 
 #[test]
+fn a_change_is_saved_when_that_is_asked_for() {
+    let song = recordings().remove(0).song;
+    let mut session = scoregen_core::session::Session::new(song, None, HAND);
+    session.set_stage(EASY, None, true);
+    // The original cannot be saved over.
+    session.save();
+    assert_eq!(shelf(&session), (None, vec![]));
+    assert!(session.arrangements().unsaved);
+    session.save_as_new(None);
+    assert_eq!(shelf(&session), (Some(0), vec![(None, Some(EASY))]));
+    assert!(!session.arrangements().unsaved);
+
+    session.set_stage(5, None, true);
+    session.rename(Some("Mine".to_string()));
+    assert_eq!(shelf(&session), (Some(0), vec![(Some("Mine".to_string()), Some(EASY))]));
+    assert!(session.arrangements().unsaved);
+    session.save();
+    assert_eq!(shelf(&session), (Some(0), vec![(Some("Mine".to_string()), Some(5))]));
+    assert!(!session.arrangements().unsaved);
+
+    // What is unsaved goes into the new one only.
+    session.set_stage(6, None, true);
+    session.save_as_new(None);
+    let both = vec![(Some("Mine".to_string()), Some(5)), (None, Some(6))];
+    assert_eq!(shelf(&session), (Some(1), both.clone()));
+    session.set_stage(7, None, true);
+    session.open(Some(1));
+    assert_eq!(session.state().sections[0].stage, 6);
+    assert_eq!(shelf(&session), (Some(1), both));
+}
+
+#[test]
+fn undoing_past_a_save_leaves_what_was_saved() {
+    let song = recordings().remove(0).song;
+    let mut session = scoregen_core::session::Session::new(song, None, HAND);
+    let original = session.hands(None);
+    session.set_stage(EASY, None, true);
+    session.save_as_new(None);
+    session.set_stage(5, None, true);
+    session.save();
+    let saved = shelf(&session);
+    session.undo();
+    assert_eq!(session.state().sections[0].stage, EASY);
+    session.undo();
+    assert_eq!(session.hands(None), original);
+    assert!(session.arrangements().unsaved && !session.arrangements().undoable);
+    assert_eq!(shelf(&session), saved);
+    session.redo();
+    session.redo();
+    assert!(!session.arrangements().unsaved);
+    assert_eq!(shelf(&session), saved);
+}
+
+#[test]
+fn unsaved_changes_are_found_again() {
+    let song = recordings().remove(0).song;
+    let again = |session: &scoregen_core::session::Session| {
+        // As it is written into a file.
+        let text = serde_json::to_string(&session.saved()).unwrap();
+        let opened = scoregen_core::session::Session::new(song.clone(), serde_json::from_str(&text).unwrap(), HAND);
+        assert_eq!(opened.hands(None), session.hands(None));
+        assert_eq!(shelf(&opened), shelf(session));
+        assert_eq!(opened.arrangements().unsaved, session.arrangements().unsaved);
+        opened
+    };
+    let mut session = scoregen_core::session::Session::new(song.clone(), None, HAND);
+    session.set_stage(EASY, None, true);
+    let mut session = again(&session);
+    assert!(session.arrangements().unsaved);
+    session.save_as_new(None);
+    let mut session = again(&session);
+    assert!(!session.arrangements().unsaved);
+    session.set_stage(5, Some(0), false);
+    assert!(again(&session).arrangements().unsaved);
+}
+
+#[test]
 fn a_change_can_be_taken_back() {
     let recording = recordings().remove(0);
     let mut session = scoregen_core::session::Session::new(recording.song, None, HAND);
@@ -273,12 +353,8 @@ fn a_change_can_be_taken_back() {
     assert_ne!(session.hands(None), easy);
     session.undo();
     assert_eq!(session.hands(None), easy);
-    assert_eq!(session.arrangements().all.len(), 1);
-    // The first change made the arrangement.
     session.undo();
-    let arrangements = session.arrangements();
-    assert_eq!((arrangements.open, arrangements.all.len()), (None, 0));
-    assert!(!arrangements.undoable);
+    assert!(!session.arrangements().undoable);
     session.redo();
     assert_eq!(session.hands(None), easy);
     assert!(session.arrangements().redoable);
