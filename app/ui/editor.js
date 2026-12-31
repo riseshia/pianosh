@@ -26,8 +26,9 @@ function toast(text, undoable = false) {
   $('toast').lastElementChild.hidden = !undoable
   $('toast').classList.add('show')
   clearTimeout(toast.t)
-  toast.t = setTimeout(() => $('toast').classList.remove('show'), 6000)
+  toast.t = setTimeout(hush, 6000)
 }
+const hush = () => $('toast').classList.remove('show')
 const fail = e => toast(t('error.problem', { detail: told(e) }))
 
 // Names
@@ -412,15 +413,17 @@ const undo = () => { if (state.arrangements.undoable) change('undo', {}, t('edit
 const redo = () => { if (state.arrangements.redoable) change('redo', {}, t('editor.redone')).catch(fail) }
 $('undo').onclick = $('toast').lastElementChild.onclick = undo
 $('redo').onclick = redo
+// Elsewhere this is the Windows key, whose shortcuts belong to the system.
+const isMac = navigator.platform.startsWith('Mac')
 addEventListener('keydown', e => {
-  const key = e.key.toLowerCase(), asking = document.querySelector('dialog[open]')
-  if (e.ctrlKey && key === 's') {
+  const key = e.key.toLowerCase(), asking = document.querySelector('dialog[open]'), command = e.ctrlKey || isMac && e.metaKey
+  if (command && key === 's') {
     e.preventDefault()
     if (!asking) saveVersion().catch(fail)
   }
   if (asking) return
   if (e.key === 'Escape' && trial != null) tryOut(currentStage())
-  if (e.ctrlKey && (key === 'z' || key === 'y')) {
+  if (command && (key === 'z' || key === 'y')) {
     e.preventDefault()
     if (key === 'y' || e.shiftKey) redo()
     else undo()
@@ -510,6 +513,8 @@ function listArrangements() {
 }
 async function openVersion(version, index) {
   if (busy) return listArrangements()
+  // It is about the version that is left.
+  hush()
   if (state.arrangements.unsaved) {
     // The present one stays until this is answered.
     listArrangements()
@@ -578,7 +583,11 @@ async function saveVersion() {
 }
 $('save').onclick = () => saveVersion().catch(fail)
 $('save-new').onclick = () => saveAsNew().catch(fail)
-$('delete').onclick = async () => await window.__TAURI__.dialog.ask(t('version.ask-delete', { name: openName() }), { title: 'pianosh', kind: 'warning' }) && change('delete_arrangement').catch(fail)
+$('delete').onclick = async () => {
+  if (!await window.__TAURI__.dialog.ask(t('version.ask-delete', { name: openName() }), { title: 'pianosh', kind: 'warning' })) return
+  hush()
+  change('delete_arrangement').catch(fail)
+}
 /** The field for the name of a version. The automatic name shows through while it is empty. */
 const versionField = (number, name = '') => ({ value: name, placeholder: t('version.numbered', { n: number }), required: false, pattern: '.*', maxLength: 60 })
 async function rename() {

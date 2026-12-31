@@ -171,6 +171,6 @@ The file contains the changes that you have applied, saved or not. To change the
 | Play or stop | Space |
 | Play from a measure | Double-click the measure |
 | Cancel the preview | Esc |
-| Save the changes | Ctrl+S |
-| Undo | Ctrl+Z |
-| Redo | Ctrl+Y or Ctrl+Shift+Z |
+| Save the changes | Ctrl+S (Mac: Cmd+S) |
+| Undo | Ctrl+Z (Mac: Cmd+Z) |
+| Redo | Ctrl+Y or Ctrl+Shift+Z (Mac: Cmd+Shift+Z) |
