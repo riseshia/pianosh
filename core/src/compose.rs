@@ -213,9 +213,14 @@ fn fills(
     /// Below, the left hand plays the chord already. Above, it is mostly bells and noise.
     const RANGE: std::ops::RangeInclusive<i32> = 58..=91;
     const MOST: usize = 3;
+    /// How much softer than the loudest beside it a single note is only a part of the sound. In recordings of pianists,
+    /// one in fourteen of such notes is played, and half of the others.
+    const SOFTER: i32 = 15;
     let mut groups = std::collections::BTreeMap::<i32, Vec<(i32, i32, i32)>>::new();
+    let mut heard = vec![];
     for n in lead.fills.iter().filter(|n| RANGE.contains(&n.pitch)) {
         let start = rounded(n.onset, beats, SIXTEENTH);
+        heard.push((start, n.velocity));
         let sung = line.iter().any(|m| (m.start..m.start + m.duration).contains(&start));
         if !sung {
             groups
@@ -228,6 +233,11 @@ fn fills(
         group.sort_unstable_by(|a, b| b.cmp(a));
         group.dedup_by_key(|n| n.0);
     }
+    groups.retain(|start, group| {
+        let near = heard.iter().filter(|h| (h.0 - start).abs() <= 2 * TICKS);
+        let loudest = near.map(|h| h.1).max().unwrap_or(0);
+        group.len() > 1 || loudest - group[0].2 < SOFTER
+    });
     // The quietest go first.
     let mut quietest: Vec<_> = groups.iter().map(|(start, g)| (g[0].2, *start)).collect();
     quietest.sort_unstable();
@@ -1232,6 +1242,10 @@ mod tests {
                 heard(3.0, 61),
                 heard(3.0, 40),
                 heard(3.5, 71),
+                crate::quantize::PerformedNote {
+                    velocity: 65,
+                    ..heard(2.5, 79)
+                },
             ],
         };
         assert_eq!(lead.rests(), [(0.5, 4.0), (4.5, 7.0)]);
@@ -1244,6 +1258,8 @@ mod tests {
         assert_eq!(high(3 * super::TICKS + super::HALF), [71]);
         // A chord far below its top note comes up to it.
         assert_eq!(high(2 * super::TICKS), [72, 76, 84]);
+        // A single note is left out if it is much softer than what is beside it.
+        assert_eq!(high(2 * super::TICKS + super::HALF), [0; 0]);
     }
 
     #[test]
