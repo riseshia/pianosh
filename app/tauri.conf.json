@@ -1,6 +1,6 @@
 {
   "productName": "pianosh",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "identifier": "dev.pianosh.app",
   "build": { "frontendDist": "./ui" },
   "app": {
