@@ -325,3 +325,15 @@ pub fn in_common_time(mut q: Quantized) -> Quantized {
     }
     q
 }
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn what_begins_near_the_end_of_the_last_bar_is_in_none() {
+        let beats: Vec<f64> = (0..13).map(f64::from).collect();
+        let bars = [0, 96].map(|start| crate::note::Bar { start, beats: 4 });
+        let nearest = |time| super::nearest_bar(time, &beats, &bars);
+        assert_eq!([0.5, 3.5, 5.5].map(nearest), [Some(0), Some(1), Some(1)]);
+        assert_eq!([6.5, 8.0, 11.0].map(nearest), [None, None, None]);
+    }
+}
