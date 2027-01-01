@@ -197,11 +197,25 @@ fn figures_of_the_band_are_played_where_nobody_sings() {
     }
     let (lead, song) = converted(lead);
     let judgement = crate::judged::judge(&lead, &song, &crate::judged::Witnesses::default());
-    assert_none(&judgement, &["figure of the band missing", "empty bar"]);
+    // Heard only once, the answer is no part of the song that an easy version has to keep.
+    let missing = ["easy: figure of the band missing in bar 10, 0 of 2 played"];
+    assert_eq!(
+        faults(&judgement, &["figure of the band missing", "empty bar"]),
+        missing
+    );
     let session = crate::arranged::session(&song);
+    let held = between(&crate::arranged::version(&session, scoregen_core::restyle::EASY), 10, 0.0, 4.0);
+    assert!(
+        held.iter()
+            .any(|n| n.pitch >= 58 && n.start % 24 == 0 && n.duration >= 24)
+    );
     for (name, stage) in &crate::arranged::VERSIONS[..crate::arranged::FAITHFUL] {
         let hands = crate::arranged::version(&session, *stage);
+        let is_kept = |bar: usize| bar == 2 || *stage != scoregen_core::restyle::EASY;
         for (bar, beat, pitch) in [(2, 0.0, 76), (2, 2.0, 84), (10, 2.0, 77), (10, 2.5, 81)] {
+            if !is_kept(bar) {
+                continue;
+            }
             let there = between(&hands, bar, beat, beat + 0.1);
             assert!(there.iter().any(|n| n.pitch == pitch), "{name}: {pitch} in bar {bar}");
         }
