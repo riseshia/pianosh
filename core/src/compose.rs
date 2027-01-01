@@ -58,7 +58,54 @@ fn join_repeats(
     }
 }
 
-fn melody(lead: &crate::lead::Lead<impl crate::lead::Loudness>, beats: &[f64]) -> Vec<crate::note::Note> {
+/// Ends the lines of the instruments alike wherever the same tune is around them, as it was heard best.
+fn end_alike(
+    notes: &mut std::collections::BTreeMap<i32, (i32, i32)>,
+    ends: &mut std::collections::BTreeSet<i32>,
+    // Where the band is silent.
+    silent: &[(i32, i32)],
+) {
+    /// Notes before the end that have to be the same, and the one after it.
+    const AROUND: usize = 4;
+    let others = notes.iter().filter(|(start, _)| !ends.contains(start));
+    let others: Vec<(i32, i32)> = others.map(|(&start, &(_, pitch))| (start, pitch)).collect();
+    let mut alike = std::collections::BTreeMap::<Vec<(i32, i32)>, Vec<_>>::new();
+    for around in others.windows(AROUND) {
+        let (from, to) = (around[AROUND - 2].0, around[AROUND - 1].0);
+        let own: Vec<(i32, i32, i32)> = notes
+            .range(from + 1..to)
+            .map(|(start, (end, pitch))| (start - from, end - from, *pitch))
+            .collect();
+        let tune = around.iter().map(|(start, pitch)| (start - from, *pitch)).collect();
+        alike.entry(tune).or_default().push((from, own));
+    }
+    for group in alike.into_values() {
+        // The first of equals.
+        let Some((_, best)) = group.iter().rev().max_by_key(|g| g.1.len()) else {
+            continue;
+        };
+        for (from, own) in &group {
+            let is_silent = |n: &(i32, i32, i32)| silent.iter().any(|s| s.0 < from + n.1 && from + n.0 < s.1);
+            if own == best || best.iter().any(is_silent) {
+                continue;
+            }
+            for (start, ..) in own {
+                notes.remove(&(from + start));
+                ends.remove(&(from + start));
+            }
+            for (start, end, pitch) in best {
+                notes.insert(from + start, (from + end, *pitch));
+                ends.insert(from + start);
+            }
+        }
+    }
+}
+
+/// The tune, and where in it an instrument ends its line while the singer is about to come back.
+fn melody(
+    lead: &crate::lead::Lead<impl crate::lead::Loudness>,
+    beats: &[f64],
+) -> (Vec<crate::note::Note>, std::collections::BTreeSet<i32>) {
     let tick = |t| rounded(t, beats, SIXTEENTH);
     let mut busy = vec![];
     let mut notes = std::collections::BTreeMap::new();
@@ -67,16 +114,40 @@ fn melody(lead: &crate::lead::Lead<impl crate::lead::Loudness>, beats: &[f64]) -
         busy.push((start, end));
         notes.insert(start, (end.max(start + SIXTEENTH), p));
     }
-    let mut played = std::collections::BTreeMap::new();
+    let seconds = crate::quantize::interval(beats);
+    let in_time = |from: (i32, i32), to: (i32, i32)| {
+        let leap = f64::from((to.1 - from.1).abs());
+        f64::from(to.0 - from.0) * seconds / f64::from(TICKS) >= crate::heard::needed(leap)
+    };
+    let mut played = std::collections::BTreeMap::<i32, (i32, i32)>::new();
+    let mut ends = std::collections::BTreeSet::new();
     for &(a, b, p) in &lead.instrumental {
         let (start, end) = (tick(a), tick(b));
-        if !busy.iter().any(|&(s, e)| s < end + TICKS && e > start - TICKS) {
+        let near = || busy.iter().filter(|&&(s, e)| s < end + TICKS && e > start - TICKS);
+        // The line goes on until the singer is back.
+        let goes_on = || {
+            let before = played
+                .range(..start)
+                .next_back()
+                .is_some_and(|(s, n)| start - s <= TICKS && in_time((*s, n.1), (start, p)));
+            let is_silent = lead.stops.iter().any(|s| s.0 < b && a < s.1);
+            before && !is_silent && near().all(|&(s, _)| s >= end && s > start && in_time((start, p), (s, notes[&s].1)))
+        };
+        let is_end = near().next().is_some();
+        if !is_end || goes_on() {
+            if is_end && !played.contains_key(&start) {
+                ends.insert(start);
+            }
             played.entry(start).or_insert((end.max(start + SIXTEENTH), p));
         }
     }
     join_repeats(&mut played, lead, beats);
     notes.extend(played);
-    let median = crate::quantize::median(notes.values().map(|&(_, p)| p as f64).collect());
+    ends.retain(|start| notes.contains_key(start));
+    let silent: Vec<_> = lead.stops.iter().map(|s| (tick(s.0), tick(s.1))).collect();
+    end_alike(&mut notes, &mut ends, &silent);
+    let others = notes.iter().filter(|(start, _)| !ends.contains(start));
+    let median = crate::quantize::median(others.map(|(_, &(_, p))| p as f64).collect());
     let shift = 12 * ((67.0 - median) / 12.0).ceil().max(0.0) as i32;
     let mut ordered = notes.into_iter().peekable();
     let mut line = vec![];
@@ -90,7 +161,7 @@ fn melody(lead: &crate::lead::Lead<impl crate::lead::Loudness>, beats: &[f64]) -
             onset: 0.0,
         });
     }
-    line
+    (line, ends)
 }
 
 pub fn sung_tune(
@@ -796,7 +867,7 @@ pub fn compose<T: crate::lead::Loudness>(lead: &crate::lead::Lead<T>) -> Option<
         .collect();
     let tempo = crate::quantize::interval(&beats);
     let resolved = if tempo < FAST { HALF } else { SIXTEENTH };
-    let mut line = melody(lead, &beats);
+    let (mut line, ends) = melody(lead, &beats);
     let spans: Vec<_> = lead
         .chords
         .iter()
@@ -820,6 +891,8 @@ pub fn compose<T: crate::lead::Loudness>(lead: &crate::lead::Lead<T>) -> Option<
             slowing = run.slowing;
         }
     }
+    // The hands play the same wherever the tune returns, and how an instrument ends its line is not always heard.
+    let returning: Vec<_> = line.iter().filter(|n| !ends.contains(&n.start)).copied().collect();
     let faint = ending(&lead.loudness);
     // The last chord may be struck in the beat that dies away.
     let last = lead.stops.iter().map(|s| after(s.0, &beats));
@@ -884,7 +957,7 @@ pub fn compose<T: crate::lead::Loudness>(lead: &crate::lead::Lead<T>) -> Option<
     let (low, high) = (quantile(0.25), quantile(0.6));
     // In a fast song, eighths would make the quiet passages the busiest.
     let step = if tempo < FAST { TICKS } else { HALF };
-    let parts = crate::heard::parts(&band, &beats, &bars, &line, &spans, resolved);
+    let parts = crate::heard::parts(&band, &beats, &bars, &returning, &spans, resolved);
     let energies: Vec<usize> = sections
         .iter()
         .map(|s| {
@@ -982,7 +1055,7 @@ pub fn compose<T: crate::lead::Loudness>(lead: &crate::lead::Lead<T>) -> Option<
             .is_some_and(|l| (&l.2.tones, l.2.bass) == (&s.2.tones, s.2.bass))
     };
     let last_chord = spans.iter().rev().take_while(is_last).last().map_or(0, |s| s.0);
-    let rests = crate::heard::rests(&band, &beats, &bars, &line, &spans, &silent, (resolved, step));
+    let rests = crate::heard::rests(&band, &beats, &bars, &returning, &spans, &silent, (resolved, step));
     let balanced = |mut notes: Notes| {
         rests.keep(&mut notes, &line, &right, (&bars, &silent));
         let mut notes: Vec<_> = notes.into_values().collect();
@@ -1065,6 +1138,63 @@ mod tests {
     fn a_recording_ends_where_it_does_not_come_back() {
         assert_eq!(super::ending(&[0.3, 0.3, 0.001, 0.3, 0.2, 0.01, 0.0]), 5 * super::TICKS);
         assert_eq!(super::ending(&[0.3, 0.3]), 2 * super::TICKS);
+    }
+
+    #[test]
+    fn an_instrument_ends_its_line_before_the_singer_is_back() {
+        // Sung at 0 and 8, with a beat of half a second.
+        let line = |instrumental: &[(f64, f64, i32)], stops: &[(f64, f64)]| -> Vec<(i32, i32)> {
+            let lead = crate::lead::Lead::<f64> {
+                vocal: vec![(0.0, 0.5, 72), (4.0, 4.5, 72)],
+                instrumental: instrumental.to_vec(),
+                chords: vec![],
+                beats: (0..12).map(|i| f64::from(i) / 2.0).collect(),
+                downbeats: vec![],
+                sections: vec![],
+                bass_onsets: vec![],
+                loudness: vec![],
+                voice: vec![],
+                backing: vec![],
+                fills: vec![],
+                stops: stops.to_vec(),
+                band: crate::lead::Band::default(),
+            };
+            let (notes, _) = super::melody(&lead, &lead.beats);
+            notes.iter().map(|n| (n.start, n.pitch)).collect()
+        };
+        let (first, back) = ((0, 72), (192, 72));
+        let answer = [(2.5, 3.0, 76), (3.0, 3.25, 74), (3.5, 3.75, 71)];
+        assert_eq!(line(&answer, &[]), [first, (120, 76), (144, 74), (168, 71), back]);
+        // Alone, it belongs to no line.
+        assert_eq!(line(&answer[2..], &[]), [first, back]);
+        // Nor does the singer wait for its end.
+        let late = [answer[0], answer[1], (3.5, 4.25, 71)];
+        assert_eq!(line(&late, &[]), [first, (120, 76), (144, 74), back]);
+        // The hand would be too late for the next sung note.
+        let short = [answer[0], answer[1], (3.5, 3.75, 71), (3.875, 4.0, 60)];
+        assert_eq!(line(&short, &[]), line(&answer, &[]));
+        let repeated = [answer[0], answer[1], answer[2], (3.625, 3.75, 71)];
+        assert_eq!(line(&repeated, &[]), line(&answer, &[]));
+        // No instrument plays while the band is silent.
+        assert_eq!(line(&answer, &[(3.3, 4.0)]), [first, (120, 76), (144, 74), back]);
+    }
+
+    #[test]
+    fn an_instrument_ends_its_line_alike_where_the_tune_is_the_same() {
+        let tune = [(0, 72), (24, 74), (48, 76), (120, 72)];
+        let ended = |silent: &[(i32, i32)], other: i32| -> Vec<(i32, i32)> {
+            let twice = [0, 240].map(|from| tune.map(|(at, pitch)| (from + at, pitch)));
+            let mut all = twice.concat();
+            all[6].1 = other;
+            all.push((72, 79));
+            let mut notes = all.into_iter().map(|(at, pitch)| (at, (at + 12, pitch))).collect();
+            let mut ends = std::collections::BTreeSet::from([72]);
+            super::end_alike(&mut notes, &mut ends, silent);
+            ends.into_iter().map(|at| (at, notes[&at].1)).collect()
+        };
+        assert_eq!(ended(&[], 76), [(72, 79), (312, 79)]);
+        assert_eq!(ended(&[], 77), [(72, 79)]);
+        assert_eq!(ended(&[(300, 336)], 76), [(72, 79)]);
     }
 
     #[test]
