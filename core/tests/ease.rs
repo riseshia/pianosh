@@ -286,3 +286,48 @@ fn a_shorter_leap_does_not_go_below_the_left_hand() {
         assert!(high.iter().all(|p| *p > 70), "{high:?}");
     }
 }
+
+#[test]
+fn a_nearer_left_hand_stays_below_the_right_hand() {
+    let bar = [(0, 48), (24, 64), (24, 67), (48, 55), (72, 69), (72, 72)];
+    let left: Vec<_> = (0..4)
+        .flat_map(|i| bar.map(|(start, pitch)| note(i * 96 + start, 24, pitch)))
+        .collect();
+    let player = scoregen_core::ease::Player {
+        place: scoregen_core::ease::Place::Bar,
+        ..player(1.0)
+    };
+    for lowest in [50, 53, 57] {
+        let right: Vec<_> = (0..4).map(|i| note(i * 96, 96, lowest)).collect();
+        let now = scoregen_core::ease::ease(&player, &right, &left, &four_bars(), &[], &[]).1;
+        assert!(now.iter().all(|n| n.pitch < lowest), "{lowest}: {now:?}");
+    }
+}
+
+#[test]
+fn the_left_hand_does_not_go_to_another_place_and_back_within_a_bar() {
+    let bar = [(0, 36), (24, 53), (36, 57), (48, 36), (72, 43)];
+    let left: Vec<_> = (0..4)
+        .flat_map(|i| bar.map(|(start, pitch)| note(i * 96 + start, 12, pitch)))
+        .collect();
+    let chords = [
+        (0, 24, 0, vec![0, 4, 7]),
+        (24, 48, 5, vec![0, 5, 9]),
+        (48, 96, 0, vec![0, 4, 7]),
+    ];
+    let harmony: Vec<_> = (0..4)
+        .flat_map(|i| {
+            chords
+                .clone()
+                .map(|(start, end, bass, chord)| scoregen_core::restyle::Change {
+                    start: i * 96 + start,
+                    end: i * 96 + end,
+                    bass,
+                    chord,
+                })
+        })
+        .collect();
+    let now = scoregen_core::ease::ease(&player(1.0), &[], &left, &four_bars(), &[], &harmony).1;
+    let pitches: Vec<i32> = now.iter().map(|n| n.pitch).collect();
+    assert_eq!(pitches, [36, 41, 45, 36, 43].repeat(4));
+}
