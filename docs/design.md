@@ -259,6 +259,36 @@ Songs and settings are stored in the app data folder (`%APPDATA%\dev.pianosh.app
 
 ## References
 
+What the app and the numbers in its code rest on.
+
+### Listening
+
+- Jiang, J., et al. (2026). [SheetSage2: Coherent Lead-Sheet Transcription with Synthetic Supervision](https://arxiv.org/abs/2610.05336). *arXiv*. The model that hears the melody, chords, beats and sections of songs.
+- Yuan, R., et al. (2026). [YuE2: Unifying Symbolic and Audio Music Generation at Frontier Quality](https://arxiv.org/abs/2609.33757). *arXiv*. The paper that the authors of MERT-v2, the encoder of SheetSage2, ask to cite for it.
+- anime-song (2026). [SheetSage2-Refined](https://github.com/anime-song/SheetSage2-Refined). The model that hears the bars of piano recordings, and the search for them. There is no paper.
+- Foscarin, F., Schlüter, J., & Widmer, G. (2024). [Beat this! Accurate beat tracking without DBN postprocessing](https://arxiv.org/abs/2407.21658). *ISMIR*. The beats of piano recordings.
+- Rouard, S., Massa, F., & Défossez, A. (2022). [Hybrid Transformers for Music Source Separation](https://arxiv.org/abs/2211.08553). *arXiv*. HTDemucs, which takes a band apart.
+- Yan, Y., Cwitkowitz, F., & Duan, Z. (2021). [Skipping the Frame-Level: Event-Based Piano Transcription With Neural Semi-CRFs](https://proceedings.neurips.cc/paper/2021/hash/ac53fab47b547a0d47b77e424cf119ba-Abstract.html). *NeurIPS*. How Transkun finds whole notes.
+- Yan, Y., & Duan, Z. (2024). [Scoring Time Intervals using Non-Hierarchical Transformer For Automatic Piano Transcription](https://arxiv.org/abs/2404.09466). *ISMIR*. The version of Transkun that the app uses.
+- McFee, B., et al. (2015). [librosa: Audio and Music Signal Analysis in Python](https://proceedings.scipy.org/articles/Majora-7b98e3ed-003). *SciPy*. When notes begin and how loud it is are computed in the same way.
+- Foscarin, F., et al. (2020). [ASAP: a dataset of aligned scores and performances for piano transcription](https://archives.ismir.net/ismir2020/paper/000127.pdf). *ISMIR*. Its performances in free time served to set and check the search for beats. Its scores are among the pieces with grades, see below.
+
+### Arrangement and score
+
+- Wang, Z., et al. (2020). [POP909: A Pop-song Dataset for Music Arrangement Generation](https://arxiv.org/abs/2008.07142). *ISMIR*. Figures of the left hand, and arrangements to compare with.
+- Friberg, A., & Sundström, A. (2002). [Swing Ratios and Ensemble Timing in Jazz Performance](https://afrigal.online/wp-content/uploads/2021/05/Friberg-Sundstrom-2002-swing-musperc-final.pdf). *Music Perception*. The shortest note of a swung pair, about 0.1 seconds.
+- Clark, M. [The Pedals](https://openbooks.library.baylor.edu/pianobasics/chapter/pedal/). *Baylor Piano Basics*. Changing the pedal so that harmonies do not blur.
+- Stenberg, A., & Cross, I. (2019). [White spaces, music notation and the facilitation of sight-reading](https://doi.org/10.1038/s41598-019-41445-1). *Scientific Reports*. White gaps between short groups of notes.
+
+### Fingers and difficulty
+
+- Parncutt, R., Sloboda, J. A., Clarke, E. F., Raekallio, M., & Desain, P. (1997). [An Ergonomic Model of Keyboard Fingering for Melodic Fragments](https://static.uni-graz.at/fileadmin/_Persoenliche_Webseite/parncutt_richard/Pdfs/PaSlClRaDe97_FingeringModel.pdf). *Music Perception*. How far two fingers reach apart.
+- Lafferty, J., McCallum, A., & Pereira, F. (2001). [Conditional Random Fields: Probabilistic Models for Segmenting and Labeling Sequence Data](https://repository.upenn.edu/items/c9aea099-b5c8-4fdd-901c-15b6f889e4a7). *ICML*. The kind of model that chooses the finger numbers.
+- Fitts, P. M. (1954). [The information capacity of the human motor system in controlling the amplitude of movement](https://doi.org/10.1037/h0055392). *Journal of Experimental Psychology*. Why the logarithm of the way to a far key counts.
+- G. Henle Verlag. [Levels of difficulty](https://www.henle.de/en/levels-of-difficulty/). The published grades of classical pieces that set the scale of the difficulty.
+
+### The hand
+
 The hand model is built on these measurements:
 
 - Buryanov, A., & Kotiuk, V. (2010). [Proportions of Hand Segments](https://doi.org/10.4067/S0717-95022010000300015). *International Journal of Morphology*. Lengths of the bones.
