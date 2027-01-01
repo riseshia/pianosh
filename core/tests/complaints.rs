@@ -87,6 +87,7 @@ fn converted(lead: crate::score::Lead) -> (crate::score::Lead, Song) {
 fn heard_by_the_band(lead: crate::score::Lead) -> (crate::score::Lead, Song) {
     let (lead, mut song) = converted(lead);
     song.notes = song.heard.take().expect("what the band played");
+    song.left = None;
     (lead, song)
 }
 
@@ -2180,6 +2181,23 @@ fn a_song_that_was_stored_without_what_was_heard_keeps_its_easier_left_hand() {
     let (_, new) = converted(hurried());
     let mut stored = new.clone();
     stored.notes = stored.heard.take().expect("what the band played");
+    stored.left = None;
     let left = |song: &Song| crate::arranged::version(&crate::arranged::session(song), scoregen_core::restyle::EASED).1;
     assert!(left(&new).len() > left(&stored).len());
+}
+
+#[test]
+fn each_hand_plays_what_was_composed_for_it() {
+    let (_, song) = converted(song());
+    let places = |notes: &[scoregen_core::note::Note]| -> scoregen_core::note::Places {
+        notes.iter().map(scoregen_core::note::place).collect()
+    };
+    let (right, left) = crate::arranged::version(&crate::arranged::session(&song), 0);
+    assert_eq!(Some(places(&left)), song.left);
+    assert_eq!(right.len() + left.len(), song.notes.len());
+
+    // Songs that were stored before this was known.
+    let stored = Song { left: None, ..song };
+    let guessed = scoregen_core::restyle::full_hands(&stored.notes, stored.tune.as_ref());
+    assert_eq!(places(&stored.hands().1), places(&guessed.1));
 }

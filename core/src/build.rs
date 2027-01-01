@@ -4,6 +4,7 @@ fn song(name: &str, score: crate::quantize::Quantized) -> crate::session::Song {
         notes: score.notes,
         easier: score.easier,
         heard: None,
+        left: None,
         stops: score.stops,
         bars: score.bars,
         seconds_per_beat: crate::quantize::interval(&score.beats),
@@ -141,20 +142,24 @@ fn composed(
     lead: &crate::lead::Lead<impl crate::lead::Loudness>,
 ) -> Option<crate::session::Song> {
     let over = |left: Vec<crate::note::Note>| Some((crate::right::hand(song, lead, &left)?, left));
-    let (_, heard) = crate::restyle::full_hands(&song.notes, song.tune.as_ref());
+    let heard = song.hands();
     // Each hand needs to know the other one. What the band plays below is near enough to begin with.
-    let (right, _) = over(heard)?;
-    let (right, left) = over(crate::plan::hand(song, lead, &right)?)?;
-    let mut notes = [right, left].concat();
+    let (right, _) = over(heard.1.clone())?;
+    let (mut right, mut left) = over(crate::plan::hand(song, lead, &right)?)?;
     for (from, to) in rests(song) {
         let is_within = |n: &&crate::note::Note| !crate::shorten::is_tune(n) && (from..to).contains(&n.start);
-        notes.retain(|n| !is_within(&n));
-        notes.extend(song.notes.iter().filter(is_within));
+        for (own, heard) in [(&mut right, &heard.0), (&mut left, &heard.1)] {
+            own.retain(|n| !is_within(&n));
+            own.extend(heard.iter().filter(is_within));
+        }
     }
+    let places = left.iter().map(crate::note::place).collect();
+    let mut notes = [right, left].concat();
     notes.sort_by_key(|n| (n.start, n.pitch));
     Some(crate::session::Song {
         notes,
         heard: Some(song.notes.clone()),
+        left: Some(places),
         ..song.clone()
     })
 }
@@ -278,6 +283,10 @@ pub fn short_version(
             .as_ref()
             .map(|versions| versions.each_ref().map(|n| carried(n))),
         heard: full.heard.as_ref().map(|n| carried(n)),
+        left: full
+            .left
+            .as_ref()
+            .map(|_| carried(&full.hands().1).iter().map(crate::note::place).collect()),
         stops,
         notes: carried(&full.notes),
         seconds_per_beat: crate::quantize::interval(&cut.beats),

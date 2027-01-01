@@ -456,6 +456,7 @@ mod tests {
     fn heard(lead: &crate::lead::Lead) -> crate::session::Song {
         let mut song = crate::build::from_lead("", lead, true).unwrap();
         song.notes = song.heard.take().unwrap_or(song.notes);
+        song.left = None;
         song
     }
 

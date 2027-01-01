@@ -117,6 +117,8 @@ The right hand plays tones of the chord under the tune, strong places first, as 
 
 Where the hands that follow the band strike nothing for more than a bar, or have not begun, the composed ones do the same. The bar of the last chord is theirs as well.
 
+A new song also says which notes are for the left hand (`Song::left`), and the score, the finger numbers and the practice view follow it. Without it, the hands are guessed from what is in reach, and two bars with the same keys may get different hands.
+
 A new song keeps the hands that follow the band beside its notes (`Song::heard`), because **A little easier** and **Easy** are made of them. Songs that an earlier version stored do not have them. They open with the Original that is stored, and their easier versions are made of it as before.
 
 ### Models
