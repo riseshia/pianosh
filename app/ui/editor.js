@@ -395,7 +395,9 @@ function drawFooter() {
   $('undo').disabled = !state.arrangements.undoable
   $('redo').disabled = !state.arrangements.redoable
   $('save').disabled = !state.arrangements.unsaved
-  for (const id of ['rename', 'delete']) $(id).disabled = state.arrangements.open == null
+  $('rename').disabled = state.arrangements.open == null
+  $('delete').disabled = state.arrangements.open == null && !isEarlier(open.version)
+  drawOffer()
 }
 async function propose(section) {
   if (proposing) return
@@ -469,11 +471,15 @@ async function store(command, args = {}) {
 }
 
 // The full and the short version and all arrangements made from them are versions of the song in one list. The app keeps
-// what was made from the full and from the short one apart, because they do not have the same bars.
+// what was made from the full and from the short one apart, because they do not have the same bars. Those that the song
+// had before it was written anew are called `full-old` and the like.
 const ORIGINALS = { full: 'version.full', short: 'version.short' }
 const shelves = {}
+const isEarlier = version => !(version in ORIGINALS)
+const kindOf = version => version.split('-')[0]
+const original = version => t(ORIGINALS[kindOf(version)]) + version.slice(kindOf(version).length)
 const nameOf = (version, index) => {
-  if (index == null) return t(ORIGINALS[version])
+  if (index == null) return original(version)
   const { name, number } = shelves[version].all[index]
   return name || t('version.numbered', { n: number })
 }
@@ -486,13 +492,14 @@ function unsaved(name) {
   return text()
 }
 function called(version, { number, name, stage, difficulty }) {
-  const from = version === 'short' ? [t(ORIGINALS.short)] : []
+  const from = kindOf(version) === 'short' ? [t(ORIGINALS.short)] : []
   const about = name ? from : [...from, stage == null ? t('version.mixed') : styleName(stage)]
   return `${name || t('version.numbered', { n: number })}${about.length ? ` (${about.join(', ')})` : ''} · ${t('editor.difficulty', { n: difficulty })}`
 }
 function versions() {
-  const shown = Object.keys(ORIGINALS).filter(version => shelves[version])
-  return [...shown.map(version => ({ version, index: null, text: `${t(ORIGINALS[version])} · ${t('editor.difficulty', { n: shelves[version].originalDifficulty })}` })),
+  const shown = [...Object.keys(ORIGINALS), ...song.earlier.map(e => e.name)].filter(version => shelves[version])
+  const isHidden = version => song.earlier.some(e => e.name === version && e.hidden)
+  return [...shown.filter(version => !isHidden(version)).map(version => ({ version, index: null, text: `${original(version)} · ${t('editor.difficulty', { n: shelves[version].originalDifficulty })}` })),
     ...shown.flatMap(version => shelves[version].all.map((a, index) => ({ version, index, number: a.number, text: called(version, a) }))).sort((a, b) => a.number - b.number)]
 }
 const isUnsaved = v => shelves[v.version].unsaved && shelves[v.version].open === v.index
@@ -551,7 +558,7 @@ function ask(id) {
   dialog.showModal()
   return new Promise(r => dialog.addEventListener('close', () => r(dialog.returnValue), { once: true }))
 }
-for (const id of ['naming', 'leaving']) $(id).querySelector('[type=button]').onclick = () => $(id).close()
+for (const id of ['naming', 'leaving', 'anew', 'deleting']) $(id).querySelector('[type=button]').onclick = () => $(id).close()
 /** Asks for a name: null if the field is empty, undefined if the question is left. */
 async function askName(title, about, field) {
   $('naming-title').textContent = title
@@ -566,7 +573,7 @@ async function saveAsNew() {
   // Whoever presses the keys twice is asked once.
   if (document.querySelector('dialog[open]')) return false
   const { open: index, next } = state.arrangements
-  const name = await askName(t('version.save-new'), t(index == null ? STAYS[open.version] : 'version.open-stays'), versionField(next))
+  const name = await askName(t('version.save-new'), t(index == null && STAYS[open.version] || 'version.open-stays'), versionField(next))
   if (name === undefined) return false
   await store('save_new_arrangement', { name })
   toast(t('version.saved', { name: current() }))
@@ -583,10 +590,69 @@ async function saveVersion() {
 }
 $('save').onclick = () => saveVersion().catch(fail)
 $('save-new').onclick = () => saveAsNew().catch(fail)
-$('delete').onclick = async () => {
-  if (!await window.__TAURI__.dialog.ask(t('version.ask-delete', { name: openName() }), { title: 'pianosh', kind: 'warning' })) return
+async function deleteVersion() {
+  const { open: index, all } = state.arrangements
+  $('deleting-title').textContent = t('version.ask-delete', { name: openName() })
+  $('deleting-about').textContent = index == null && all.length ? t('version.arrangements-stay') : ''
+  if (!await ask('deleting')) return
   hush()
-  change('delete_arrangement').catch(fail)
+  if (!isEarlier(open.version)) return change('delete_arrangement')
+  await call(index == null ? 'delete_earlier' : 'delete_arrangement')
+  openFull()
+}
+$('delete').onclick = () => deleteVersion().catch(fail)
+function openFull() {
+  localStorage.setItem(`version:${open.id}`, 'full')
+  location.replace(`editor.html?id=${open.id}&version=full`)
+}
+
+// Writing the song anew
+function drawOffer() {
+  $('offer').hidden = !state.offer
+  if (state.offer) $('offer').firstElementChild.textContent = t(state.offer.hears ? 'anew.offer-slow' : 'anew.offer')
+}
+async function writeAnew() {
+  const { hears, unsaved, label } = state.offer
+  const names = Object.keys(ORIGINALS).filter(version => version === 'full' || song.short).map(version => original(`${version}-${label}`))
+  const about = [t('anew.keep-about', { names: names.join(t('list.separator')) }), t('anew.overwrite-about'), t('anew.arrangements-stay')]
+  $('anew-about').textContent = [...about, ...unsaved ? [t('anew.unsaved')] : []].join('\n')
+  const answer = await ask('anew')
+  if (!answer) return
+  while (busy) await busy
+  stop()
+  await alter(async () => {
+    document.body.inert = true
+    try {
+      await invoke('write_anew', { id: open.id, keep: answer === 'keep' })
+      $('offer').firstElementChild.textContent = `${t('step.arranging')}…`
+      if (!hears && await isWritten()) return openFull()
+      // It takes long. The list shows how far it is, and asks for the models if they are missing.
+      if (hears) localStorage.setItem('ask', 'yes')
+      location.href = 'index.html'
+    } catch (e) {
+      document.body.inert = false
+      state = await call('state')
+      drawOffer()
+      throw e
+    }
+  })
+}
+/** Waits until the new score is there. False if other songs come first. */
+async function isWritten() {
+  for (;;) {
+    await new Promise(r => setTimeout(r, 400))
+    const now = (await invoke('songs')).find(s => s.id === open.id)
+    if (now.state === 'failed') throw now.error
+    if (now.state !== 'working') return now.state === 'ready'
+  }
+}
+$('write').onclick = () => writeAnew().catch(fail)
+$('decline').onclick = async () => {
+  try {
+    await invoke('decline_offer', { id: open.id })
+    state.offer = null
+    drawOffer()
+  } catch (e) { fail(e) }
 }
 /** The field for the name of a version. The automatic name shows through while it is empty. */
 const versionField = (number, name = '') => ({ value: name, placeholder: t('version.numbered', { n: number }), required: false, pattern: '.*', maxLength: 60 })
@@ -630,9 +696,8 @@ follow()
   listArrangements()
   drawPlay()
   await refresh()
-  if (song.short) {
-    const other = open.version === 'full' ? 'short' : 'full'
-    shelves[other] ??= await invoke('arrangements', { open: { id: open.id, version: other } })
+  for (const version of ['full', ...song.short ? ['short'] : [], ...song.earlier.map(e => e.name)]) {
+    shelves[version] ??= await invoke('arrangements', { open: { id: open.id, version } })
     listArrangements()
   }
 })().catch(fail)
