@@ -250,8 +250,52 @@ fn left_behind(moment: &Moment, state: &State, before: Option<&Trace>) -> ([f64;
     (struck, tips)
 }
 
-/// The best way to play all attacks of a hand, by dynamic programming.
+/// Begin, end and pitches of each attack, whether it is the left hand, and the span. The bits of the numbers can be
+/// compared.
+type Line = (Vec<(u64, u64, Vec<i32>)>, bool, u64);
+
+/// Versions of a song share most of their lines, and a change is often tried on a line that was played before.
+#[derive(Default)]
+struct Played {
+    lines: std::collections::HashMap<Line, std::sync::Arc<std::sync::OnceLock<Vec<Grip>>>>,
+    attacks: usize,
+}
+
+static PLAYED: std::sync::LazyLock<std::sync::Mutex<Played>> = std::sync::LazyLock::new(std::sync::Mutex::default);
+
+impl Played {
+    /// Empty for a new line. Who finds it empty fills it, and others wait for that.
+    fn place(&mut self, line: Line) -> std::sync::Arc<std::sync::OnceLock<Vec<Grip>>> {
+        /// About 40 MB. The app may be open for days.
+        const MOST: usize = 200_000;
+        if self.attacks > MOST {
+            *self = Self::default();
+        }
+        let length = line.0.len();
+        let place = self.lines.entry(line).or_insert_with(|| {
+            self.attacks += length;
+            std::sync::Arc::default()
+        });
+        place.clone()
+    }
+}
+
+/// The best way to play all attacks of a hand.
 pub fn play(attacks: &[crate::hand::Attack], hand: crate::note::Hand, size: crate::hand::Size) -> Vec<Grip> {
+    let line = (
+        attacks
+            .iter()
+            .map(|a| (a.time.to_bits(), a.end.to_bits(), a.pitches.clone()))
+            .collect(),
+        hand == crate::note::Hand::Left,
+        size.span.to_bits(),
+    );
+    let place = PLAYED.lock().unwrap().place(line);
+    place.get_or_init(|| search(attacks, hand, size)).clone()
+}
+
+/// By dynamic programming.
+fn search(attacks: &[crate::hand::Attack], hand: crate::note::Hand, size: crate::hand::Size) -> Vec<Grip> {
     let moments = moments(attacks, hand, size);
     let Some(first) = moments.first() else {
         return vec![];
