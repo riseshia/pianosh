@@ -3,25 +3,6 @@
 //! The judge is the same as for real songs. Here it is also tested itself: it has to find each fault that is put into a
 //! score on purpose, or its silence would mean nothing.
 
-#[path = "../examples/judge/arranged.rs"]
-mod arranged;
-#[path = "../examples/judge/grips.rs"]
-mod grips;
-#[path = "../examples/judge/heard.rs"]
-mod heard;
-#[path = "../examples/judge/judged.rs"]
-mod judged;
-#[path = "../examples/judge/person.rs"]
-mod person;
-#[path = "../examples/judge/score.rs"]
-mod score;
-#[path = "../examples/judge/short.rs"]
-mod short;
-#[path = "../examples/judge/songs.rs"]
-mod songs;
-#[path = "../examples/judge/version.rs"]
-mod version;
-
 type Song = scoregen_core::session::Song;
 
 /// Seconds for a beat.
@@ -38,7 +19,7 @@ const LINE: [(f64, f64, i32); 6] = [
 ];
 
 /// Quiet, loud, quiet, with eight bars each: a singer over C, A minor, F and G, and a bass that plays quarters.
-fn song() -> score::Lead {
+fn song() -> crate::score::Lead {
     let beats: Vec<f64> = (0..4 * BARS).map(|i| i as f64 * BEAT).collect();
     let end = beats.len() as f64 * BEAT;
     let bar = 4.0 * BEAT;
@@ -98,13 +79,13 @@ fn heard(bar: usize, beat: f64, pitch: i32) -> scoregen_core::quantize::Performe
     }
 }
 
-fn converted(lead: score::Lead) -> (score::Lead, Song) {
-    judged::converted(lead).expect("beats and chords")
+fn converted(lead: crate::score::Lead) -> (crate::score::Lead, Song) {
+    crate::judged::converted(lead).expect("beats and chords")
 }
 
-fn judge(lead: score::Lead) -> judged::Judgement {
+fn judge(lead: crate::score::Lead) -> crate::judged::Judgement {
     let (lead, song) = converted(lead);
-    judged::judge(&lead, &song, &judged::Witnesses::default())
+    crate::judged::judge(&lead, &song, &crate::judged::Witnesses::default())
 }
 
 /// What is known and not corrected yet.
@@ -115,25 +96,25 @@ const OPEN: [(&str, &str); 2] = [
 ];
 
 /// One line for each fault of these kinds, or of all kinds.
-fn faults(judgement: &judged::Judgement, kinds: &[&str]) -> Vec<String> {
+fn faults(judgement: &crate::judged::Judgement, kinds: &[&str]) -> Vec<String> {
     let wanted = judgement
         .faults
         .iter()
         .filter(|f| kinds.is_empty() || kinds.contains(&&*f.what))
         .filter(|f| !OPEN.contains(&(&f.version, &f.what)));
-    let text = |f: &score::Fault| format!("{}: {} in bar {}, {}", f.version, f.what, f.bar, f.detail);
+    let text = |f: &crate::score::Fault| format!("{}: {} in bar {}, {}", f.version, f.what, f.bar, f.detail);
     wanted.map(text).collect()
 }
 
-fn assert_none(judgement: &judged::Judgement, kinds: &[&str]) {
+fn assert_none(judgement: &crate::judged::Judgement, kinds: &[&str]) {
     assert_eq!(faults(judgement, kinds), [""; 0]);
 }
 
 /// Notes of a version that start between these beats of a bar.
-fn between(hands: &scoregen_core::arrange::HandPair, bar: usize, from: f64, to: f64) -> score::Notes {
+fn between(hands: &scoregen_core::arrange::HandPair, bar: usize, from: f64, to: f64) -> crate::score::Notes {
     let at = |beat: f64| 4.0 * (bar - 1) as f64 + beat;
     let mut notes = [&hands.0[..], &hands.1].concat();
-    notes.retain(|n| (at(from) - 0.01..at(to) - 0.01).contains(&score::start(n)));
+    notes.retain(|n| (at(from) - 0.01..at(to) - 0.01).contains(&crate::score::start(n)));
     notes
 }
 
@@ -161,14 +142,14 @@ fn nothing_is_played_where_the_band_is_silent() {
         (at(14, 2.45), at(14, 2.72)),
     ];
     let (lead, song) = converted(lead);
-    let session = arranged::session(&song);
-    for (name, stage) in arranged::VERSIONS {
-        let hands = arranged::version(&session, stage);
+    let session = crate::arranged::session(&song);
+    for (name, stage) in crate::arranged::VERSIONS {
+        let hands = crate::arranged::version(&session, stage);
         assert_eq!(between(&hands, 4, 2.0, 4.0), [], "{name}");
         assert_eq!(between(&hands, 10, 2.0, 4.0), [], "{name}");
         assert_eq!(between(&hands, 14, 2.5, 3.0), [], "{name}");
     }
-    let judgement = judged::judge(&lead, &song, &judged::Witnesses::default());
+    let judgement = crate::judged::judge(&lead, &song, &crate::judged::Witnesses::default());
     // Patterns have too few notes to mark a silence of half a beat.
     let own = ["original", "a little easier", "easy"];
     let mut found = faults(&judgement, &SILENCES);
@@ -184,11 +165,11 @@ fn nothing_is_played_after_the_recording_has_died_away() {
     // The fading end looks like a silence of the band.
     lead.stops = vec![((4.0 * 20.0 + 2.0) * BEAT, 4.0 * 21.0 * BEAT)];
     let (lead, song) = converted(lead);
-    let late = song.notes.iter().filter(|n| score::start(n) > 4.0 * 20.0 + 3.0);
+    let late = song.notes.iter().filter(|n| crate::score::start(n) > 4.0 * 20.0 + 3.0);
     assert_eq!(late.count(), 0);
-    let mut judgement = judged::judge(&lead, &song, &judged::Witnesses::default());
+    let mut judgement = crate::judged::judge(&lead, &song, &crate::judged::Witnesses::default());
     judgement.faults.retain(|f| {
-        arranged::VERSIONS[..arranged::FAITHFUL]
+        crate::arranged::VERSIONS[..crate::arranged::FAITHFUL]
             .iter()
             .any(|v| v.0 == f.version)
     });
@@ -215,11 +196,11 @@ fn figures_of_the_band_are_played_where_nobody_sings() {
         lead.fills.extend([heard(10, beat, pitch), heard(10, beat, pitch - 5)]);
     }
     let (lead, song) = converted(lead);
-    let judgement = judged::judge(&lead, &song, &judged::Witnesses::default());
+    let judgement = crate::judged::judge(&lead, &song, &crate::judged::Witnesses::default());
     assert_none(&judgement, &["figure of the band missing", "empty bar"]);
-    let session = arranged::session(&song);
-    for (name, stage) in &arranged::VERSIONS[..arranged::FAITHFUL] {
-        let hands = arranged::version(&session, *stage);
+    let session = crate::arranged::session(&song);
+    for (name, stage) in &crate::arranged::VERSIONS[..crate::arranged::FAITHFUL] {
+        let hands = crate::arranged::version(&session, *stage);
         for (bar, beat, pitch) in [(2, 0.0, 76), (2, 2.0, 84), (10, 2.0, 77), (10, 2.5, 81)] {
             let there = between(&hands, bar, beat, beat + 0.1);
             assert!(there.iter().any(|n| n.pitch == pitch), "{name}: {pitch} in bar {bar}");
@@ -243,8 +224,8 @@ fn a_figure_that_was_heard_once_is_played_each_time_its_line_returns() {
 }
 
 /// The song with other seconds for each of its beats.
-fn at_beats(mut lead: score::Lead, beats: Vec<f64>) -> score::Lead {
-    let moved = |time: f64| score::time(time / BEAT, &beats);
+fn at_beats(mut lead: crate::score::Lead, beats: Vec<f64>) -> crate::score::Lead {
+    let moved = |time: f64| crate::score::time(time / BEAT, &beats);
     for n in lead.vocal.iter_mut().chain(&mut lead.instrumental) {
         (n.0, n.1) = (moved(n.0), moved(n.1));
     }
@@ -321,7 +302,10 @@ fn no_sung_note_is_lost() {
     let count = lead.vocal.len();
     let (lead, song) = converted(lead);
     assert_eq!(song.tune.as_ref().map(|t| t.notes.len()), Some(count));
-    assert_none(&judged::judge(&lead, &song, &judged::Witnesses::default()), &LOST);
+    assert_none(
+        &crate::judged::judge(&lead, &song, &crate::judged::Witnesses::default()),
+        &LOST,
+    );
 }
 
 /// The pitches of a tune of four bars.
@@ -342,7 +326,7 @@ const BAND: [Phrase; 2] = [
 ];
 
 /// Sections of a song by name, with their phrases. The chorus has an upbeat.
-fn song_of(parts: &[(&str, &[Phrase])]) -> score::Lead {
+fn song_of(parts: &[(&str, &[Phrase])]) -> crate::score::Lead {
     let mut lead = song();
     let mut beat = 0.0;
     let mut sections = vec![];
@@ -408,7 +392,7 @@ fn song_of(parts: &[(&str, &[Phrase])]) -> score::Lead {
 }
 
 /// Everything comes twice in a row, the second time with another end.
-fn repeating_song() -> score::Lead {
+fn repeating_song() -> crate::score::Lead {
     let [a, b, c] = VERSE;
     let [d, e, f] = CHORUS;
     let [i, o] = BAND;
@@ -425,7 +409,7 @@ fn repeating_song() -> score::Lead {
 }
 
 /// The bars of the song that its short version has, each part from its first to its last, from 1.
-fn kept_bars(lead: &score::Lead, song: &Song) -> Vec<(usize, usize)> {
+fn kept_bars(lead: &crate::score::Lead, song: &Song) -> Vec<(usize, usize)> {
     let cut = scoregen_core::build::shortened(song, lead).expect("a short version");
     let passages = cut.passages.iter();
     passages
@@ -438,7 +422,7 @@ fn the_short_version_goes_from_the_verse_to_the_last_chorus_and_the_end() {
     let (lead, song) = converted(repeating_song());
     // The end of the introduction, the second verse, and all from a chorus whose halves differ.
     assert_eq!(kept_bars(&lead, &song), [(13, 16), (25, 32), (65, 88)]);
-    let short = short::Short::new(&lead, &song).expect("a short version");
+    let short = crate::short::Short::new(&lead, &song).expect("a short version");
     let found = short.faults();
     let kinds: Vec<_> = found.iter().map(|f| &*f.what).collect();
     // The introduction comes back as the end.
@@ -490,7 +474,7 @@ fn accompaniment(song: &Song, bars: std::ops::Range<i32>) -> Vec<scoregen_core::
 }
 
 /// The band strikes nothing between these times, over one chord.
-fn resting(mut lead: score::Lead, from: f64, to: f64) -> score::Lead {
+fn resting(mut lead: crate::score::Lead, from: f64, to: f64) -> crate::score::Lead {
     let rests = |at: f64| from < at && at < to;
     lead.band.bass.retain(|n| !rests(n.onset));
     lead.band.others.retain(|n| !rests(n.onset));
@@ -569,7 +553,7 @@ fn an_upbeat_stays_with_what_goes_before_a_repeat_that_is_left_out() {
         lead.vocal.sort_by(|a, b| a.0.total_cmp(&b.0));
         let (lead, song) = converted(lead);
         assert_eq!(kept_bars(&lead, &song), [(13, 16), (25, 32), (65, 88)]);
-        let short = short::Short::new(&lead, &song).expect("a short version");
+        let short = crate::short::Short::new(&lead, &song).expect("a short version");
         assert!(short.faults().iter().all(|f| f.what != "cut inside a phrase"));
         let line = short.song.notes.iter().filter(|n| n.velocity == 96);
         line.filter(|n| [62, 63].contains(&n.pitch) && (3 * 96..4 * 96).contains(&n.start))
@@ -619,7 +603,7 @@ fn the_tune_runs_on_from_the_verse_into_the_last_chorus() {
     ] {
         let (lead, song) = converted(running(&bars));
         assert_eq!(kept_bars(&lead, &song), [(1, 16), (33, 56)], "{bars:?}");
-        let short = short::Short::new(&lead, &song).expect("a short version");
+        let short = crate::short::Short::new(&lead, &song).expect("a short version");
         let found = short.faults();
         assert!(
             found.iter().all(|f| f.what == "the same phrase again"),
@@ -637,7 +621,7 @@ fn the_tune_runs_on_from_the_verse_into_the_last_chorus() {
 }
 
 /// The last sung note before a bar, counted from 0, is held for so many beats after the bar line.
-fn held_over(lead: &mut score::Lead, bar: usize, beats: f64) {
+fn held_over(lead: &mut crate::score::Lead, bar: usize, beats: f64) {
     let line = (4 * bar) as f64 * BEAT;
     let end = line + beats * BEAT;
     // Without the upbeat.
@@ -670,7 +654,7 @@ fn a_sung_note_that_is_held_over_a_jump_is_kept() {
     held_over(&mut verse, 32, 10.0);
     for (name, lead) in [("repeat", repeated), ("verse", verse)] {
         let (lead, song) = converted(lead);
-        let short = short::Short::new(&lead, &song).expect("a short version");
+        let short = crate::short::Short::new(&lead, &song).expect("a short version");
         let cut: Vec<_> = short
             .faults()
             .into_iter()
@@ -701,7 +685,7 @@ fn a_last_chord_is_played_though_its_strokes_were_not_heard() {
     lead.instrumental.retain(|n| n.0 < 87.0 * bar - 0.1);
     lead.band.bass = (0..87 * 4).map(|beat| heard(beat, 31)).collect();
     let (lead, song) = converted(lead);
-    let short = short::Short::new(&lead, &song).expect("a short version");
+    let short = crate::short::Short::new(&lead, &song).expect("a short version");
     let found = short.faults();
     assert!(found.iter().all(|f| f.what != "ends away from home"), "{found:?}");
     let last = accompaniment(&song, 87..88);
@@ -746,7 +730,7 @@ fn a_section_may_be_a_verse_or_a_chorus_by_another_name() {
 }
 
 /// The song with silent bars after its end.
-fn with_silence(mut lead: score::Lead, bars: usize) -> score::Lead {
+fn with_silence(mut lead: crate::score::Lead, bars: usize) -> crate::score::Lead {
     let from = lead.beats.len();
     lead.beats.extend((from..from + 4 * bars).map(|i| i as f64 * BEAT));
     lead.downbeats = lead.beats.iter().step_by(4).copied().collect();
@@ -792,7 +776,7 @@ fn a_chorus_that_fades_out_in_a_phrase_closes_with_the_one_before() {
     let (lead, song) = converted(lead);
     // The first chord of the phrase that is left out closes the one before.
     assert_eq!(kept_bars(&lead, &song), [(1, 29)]);
-    let short = short::Short::new(&lead, &song).expect("a short version");
+    let short = crate::short::Short::new(&lead, &song).expect("a short version");
     let found = short.faults();
     assert!(found.iter().all(|f| f.what == "the same phrase again"), "{found:?}");
 }
@@ -836,7 +820,7 @@ fn a_song_that_sounds_only_after_its_chorus_has_no_short_version() {
 }
 
 /// The song with these bars, counted from 0, in another key.
-fn moved(mut lead: score::Lead, bars: std::ops::Range<usize>, semitones: i32) -> score::Lead {
+fn moved(mut lead: crate::score::Lead, bars: std::ops::Range<usize>, semitones: i32) -> crate::score::Lead {
     let bar = 4.0 * BEAT;
     // With the upbeat.
     let is_moved = |at: f64| (bars.start as f64 * bar - BEAT - 0.1..bars.end as f64 * bar - BEAT - 0.1).contains(&at);
@@ -889,7 +873,7 @@ fn a_chorus_in_another_key_does_not_follow_the_verse() {
         ("chorus", &[d, e]),
         ("outro", &[o]),
     ]);
-    let bars = |lead: score::Lead| {
+    let bars = |lead: crate::score::Lead| {
         let (lead, song) = converted(lead);
         kept_bars(&lead, &song)
     };
@@ -908,7 +892,7 @@ fn the_first_chorus_closes_a_short_version_if_no_other_fits() {
     let (lead, song) = converted(moved(repeating_song(), 64..88, 3));
     // The interlude begins with a chord to end on.
     assert_eq!(kept_bars(&lead, &song), [(13, 49)]);
-    let short = short::Short::new(&lead, &song).expect("a short version");
+    let short = crate::short::Short::new(&lead, &song).expect("a short version");
     let found = short.faults();
     assert!(found.iter().all(|f| f.what == "the same phrase again"), "{found:?}");
     let last = accompaniment(&short.song, 36..37);
@@ -924,7 +908,7 @@ fn a_chord_that_closes_the_first_chorus_is_not_louder_than_it() {
     lead.backing[48 * 4..56 * 4].fill(0.1);
     let (lead, song) = converted(lead);
     assert_eq!(kept_bars(&lead, &song), [(13, 49)]);
-    let short = short::Short::new(&lead, &song).expect("a short version");
+    let short = crate::short::Short::new(&lead, &song).expect("a short version");
     let found = short.faults();
     assert!(found.iter().all(|f| f.what == "the same phrase again"), "{found:?}");
 }
@@ -988,7 +972,7 @@ fn a_tune_in_the_left_hand_is_kept() {
     let original = scoregen_core::restyle::full_hands(&song.notes, Some(&tune));
     let is_left = |n: &&scoregen_core::note::Note| tune.notes.iter().any(|t| (t.start, t.pitch) == (n.start, n.pitch));
     assert!(original.1.iter().any(|n| is_left(&n)));
-    for (name, stage) in &arranged::VERSIONS[arranged::FAITHFUL..] {
+    for (name, stage) in &crate::arranged::VERSIONS[crate::arranged::FAITHFUL..] {
         let (right, left) = &original;
         let hands = scoregen_core::restyle::restyle(
             (right, left),
@@ -999,8 +983,8 @@ fn a_tune_in_the_left_hand_is_kept() {
             Some(&[(0, BARS)]),
             &song.harmony,
         );
-        let score = score::Score::new(name, &lead, &song, &hands);
-        let lost = arranged::lost_tune(&score, &original);
+        let score = crate::score::Score::new(name, &lead, &song, &hands);
+        let lost = crate::arranged::lost_tune(&score, &original);
         assert!(lost.is_empty(), "{name}: {} bars", lost.len());
     }
 }
@@ -1021,7 +1005,10 @@ fn one_stroke_of_an_instrument_is_not_played_twice() {
         }
         lead.band.others.extend(strokes.iter().map(|s| heard(11, s.0, s.1)));
         let (lead, song) = converted(lead);
-        assert_none(&judged::judge(&lead, &song, &judged::Witnesses::default()), &LOST);
+        assert_none(
+            &crate::judged::judge(&lead, &song, &crate::judged::Witnesses::default()),
+            &LOST,
+        );
         let tune = song.notes.iter().filter(|n| n.velocity == 96 && n.pitch == 76);
         let own = tune.filter(|n| (40 * 24..44 * 24).contains(&n.start));
         own.map(|n| n.start - 40 * 24).collect()
@@ -1041,7 +1028,7 @@ fn one_stroke_of_an_instrument_is_not_played_twice() {
 }
 
 /// The band strikes its last chord four bars before the end. One instrument runs up over it with these waits, and rings on.
-fn with_free_ending(mut lead: score::Lead, waits: &[f64]) -> (score::Lead, Vec<i32>) {
+fn with_free_ending(mut lead: crate::score::Lead, waits: &[f64]) -> (crate::score::Lead, Vec<i32>) {
     let bar = lead.beats.len() / 4 - 3;
     let closes = 4.0 * (bar - 1) as f64 * BEAT;
     lead.instrumental.retain(|n| n.0 < closes);
@@ -1107,9 +1094,9 @@ fn a_run_over_the_last_chord_broadens_and_the_band_does_not_go_on() {
         let held = notes.iter().filter(|n| n.start == closes && n.pitch < 58);
         assert!(held.clone().count() > 0 && held.clone().all(|n| n.start + n.duration >= end));
     }
-    let session = arranged::session(&song);
-    for (name, stage) in arranged::VERSIONS {
-        let hands = arranged::version(&session, stage);
+    let session = crate::arranged::session(&song);
+    for (name, stage) in crate::arranged::VERSIONS {
+        let hands = crate::arranged::version(&session, stage);
         let later = hands.1.iter().filter(|n| n.start > closes).count();
         assert_eq!(later, 0, "the left hand of {name}");
         let played = hands.0.iter().filter(|n| n.start > closes).count();
@@ -1159,7 +1146,9 @@ fn a_short_version_closes_with_the_last_chord_and_without_the_run_over_it() {
     };
     assert_eq!(before(&short, last.start - 96), before(&full, from));
     assert_eq!(short.slowing, []);
-    let found = short::Short::new(&lead, &full).expect("a short version").faults();
+    let found = crate::short::Short::new(&lead, &full)
+        .expect("a short version")
+        .faults();
     assert!(found.iter().all(|f| f.what == "the same phrase again"), "{found:?}");
 }
 
@@ -1245,9 +1234,9 @@ fn no_tone_of_the_old_chord_is_held_into_the_next_under_a_sung_note() {
     lead.band.others.clear();
     let tones = lead.chords.iter().map(|c| c.tones.clone()).collect::<Vec<_>>();
     let (_, song) = converted(lead);
-    let session = arranged::session(&song);
-    for (name, stage) in arranged::VERSIONS {
-        let (right, left) = arranged::version(&session, stage);
+    let session = crate::arranged::session(&song);
+    for (name, stage) in crate::arranged::VERSIONS {
+        let (right, left) = crate::arranged::version(&session, stage);
         let mut goes_on = 0;
         for n in right
             .iter()
@@ -1281,10 +1270,10 @@ fn under_a_held_note(pitch: i32) -> Vec<(&'static str, usize, Vec<i32>)> {
     lead.vocal = sung.map(|(a, b, p)| (a * BEAT, b * BEAT - 0.02, p)).collect();
     lead.band.others.clear();
     let (_, song) = converted(lead);
-    let session = arranged::session(&song);
+    let session = crate::arranged::session(&song);
     let mut found = vec![];
-    for (name, stage) in &arranged::VERSIONS[..arranged::FAITHFUL] {
-        let (right, _) = arranged::version(&session, *stage);
+    for (name, stage) in &crate::arranged::VERSIONS[..crate::arranged::FAITHFUL] {
+        let (right, _) = crate::arranged::version(&session, *stage);
         for bar in (1..BARS).step_by(2) {
             let start = 96 * bar as i32;
             let struck = right.iter().filter(|n| (start..start + 72).contains(&n.start));
@@ -1374,7 +1363,7 @@ fn the_accompaniment_does_not_cover_the_singer() {
 }
 
 /// A loud passage with chords in every eighth, which is hard to play.
-fn hurried() -> score::Lead {
+fn hurried() -> crate::score::Lead {
     let beats = (0..4 * BARS).map(|i| i as f64 * 0.3).collect();
     let mut lead = at_beats(song(), beats);
     lead.bass_onsets = (0..8 * BARS).map(|i| i as f64 * 0.15).collect();
@@ -1483,8 +1472,8 @@ fn the_left_hand_does_not_do_more_than_a_pianist_would() {
     // A bass in sixteenths.
     lead.bass_onsets = (0..16 * BARS).map(|i| i as f64 * 0.075).collect();
     let (lead, song) = converted(lead);
-    let hands = arranged::version(&arranged::session(&song), 0);
-    let bustle = score::Score::new("original", &lead, &song, &hands).bustle();
+    let hands = crate::arranged::version(&crate::arranged::session(&song), 0);
+    let bustle = crate::score::Score::new("original", &lead, &song, &hands).bustle();
     assert!(bustle.iter().all(|b| *b <= MOST), "{bustle:?}");
     // Loud passages are busier than quiet ones, also in a fast song.
     assert!(bustle[1] > bustle[0] && bustle[1] > bustle[2], "{bustle:?}");
@@ -1506,11 +1495,11 @@ fn chords_that_change_within_a_bar_are_followed() {
         lead.chords.sort_by(|a, b| a.start.total_cmp(&b.start));
     }
     let (lead, song) = converted(lead);
-    let judgement = judged::judge(&lead, &song, &judged::Witnesses::default());
+    let judgement = crate::judged::judge(&lead, &song, &crate::judged::Witnesses::default());
     assert_none(&judgement, &["tones that the song does not have"]);
-    let session = arranged::session(&song);
-    for (name, stage) in arranged::VERSIONS {
-        let hands = arranged::version(&session, stage);
+    let session = crate::arranged::session(&song);
+    for (name, stage) in crate::arranged::VERSIONS {
+        let hands = crate::arranged::version(&session, stage);
         // From A minor to G. The others stay in G.
         for bar in (2..=BARS).step_by(4) {
             let lowest = between(&hands, bar, 2.0, 2.1).iter().map(|n| n.pitch).min();
@@ -1550,7 +1539,7 @@ fn a_chord_on_the_last_beat_does_not_ring_into_the_one_before() {
     let (lead, song) = converted(lead);
     let short = scoregen_core::build::short_version(&song, &lead).expect("a short version");
     for song in [song, short] {
-        let excerpt = arranged::session(&song).excerpt(1, 4, None);
+        let excerpt = crate::arranged::session(&song).excerpt(1, 4, None);
         let expected: Vec<i32> = (0..4).flat_map(|bar| [96 * bar, 96 * bar + 72]).collect();
         assert_eq!(excerpt.pedal, expected, "{}", song.name);
     }
@@ -1576,7 +1565,7 @@ fn sections_with_the_same_melody_change_together_whatever_they_are_called() {
     lead.sections[2].2 = "outro".to_string();
     // What makes the sections differ is only how loud they are.
     let (_, song) = converted(lead);
-    let mut session = arranged::session(&song);
+    let mut session = crate::arranged::session(&song);
     assert_eq!(session.state().sections[0].same, [1, 2]);
     let before = session.hands(None);
     session.set_stage(scoregen_core::restyle::EASY, Some(0), true);
@@ -1588,7 +1577,7 @@ fn sections_with_the_same_melody_change_together_whatever_they_are_called() {
 #[test]
 fn only_the_chosen_bars_are_played() {
     let (_, song) = converted(song());
-    let excerpt = arranged::session(&song).excerpt(9, 1, None);
+    let excerpt = crate::arranged::session(&song).excerpt(9, 1, None);
     let all = between(&(song.notes.clone(), vec![]), 10, 0.0, 4.0);
     assert_eq!(excerpt.bars.len(), 1);
     assert_eq!(excerpt.right.len() + excerpt.left.len(), all.len());
@@ -1599,8 +1588,8 @@ mod the_judge {
 
     fn note(bar: usize, beat: f64, beats: f64, pitch: i32) -> scoregen_core::note::Note {
         scoregen_core::note::Note {
-            start: ((4.0 * (bar - 1) as f64 + beat) * super::score::TICKS) as i32,
-            duration: (beats * super::score::TICKS) as i32,
+            start: ((4.0 * (bar - 1) as f64 + beat) * crate::score::TICKS) as i32,
+            duration: (beats * crate::score::TICKS) as i32,
             pitch,
             velocity: 60,
             onset: 0.0,
@@ -1608,11 +1597,11 @@ mod the_judge {
     }
 
     /// The faults of a song after its analysis or its notes were changed behind the back of the other.
-    fn found(change: impl FnOnce(&mut super::score::Lead, &mut super::Song)) -> Vec<String> {
+    fn found(change: impl FnOnce(&mut crate::score::Lead, &mut super::Song)) -> Vec<String> {
         let (mut lead, mut song) = super::converted(super::song());
         change(&mut lead, &mut song);
         super::faults(
-            &super::judged::judge(&lead, &song, &super::judged::Witnesses::default()),
+            &crate::judged::judge(&lead, &song, &crate::judged::Witnesses::default()),
             &[],
         )
     }
@@ -1623,7 +1612,7 @@ mod the_judge {
 
     #[test]
     fn finds_what_is_wrong_with_the_original() {
-        let silence = |lead: &mut super::score::Lead| lead.stops.push((14.0 * super::BEAT, 16.0 * super::BEAT));
+        let silence = |lead: &mut crate::score::Lead| lead.stops.push((14.0 * super::BEAT, 16.0 * super::BEAT));
         assert_finds(
             &found(|lead, _| silence(lead)),
             "original: plays into a silence in bar 4",
@@ -1694,7 +1683,7 @@ mod the_judge {
             let (lead, mut song) = super::converted(lead);
             change(&mut song);
             let kinds = [&super::LOST[..], &["another speed"]].concat();
-            let judgement = super::judged::judge(&lead, &song, &super::judged::Witnesses::default());
+            let judgement = crate::judged::judge(&lead, &song, &crate::judged::Witnesses::default());
             super::faults(&judgement, &kinds)
         };
         assert_eq!(found(&|_| ()), [""; 0]);
@@ -1712,37 +1701,37 @@ mod the_judge {
     #[test]
     fn finds_what_is_wrong_with_an_easier_version() {
         let (lead, song) = super::converted(super::song());
-        let session = super::arranged::session(&song);
-        let original = super::arranged::version(&session, 0);
-        let texts = |faults: Vec<super::score::Fault>| -> Vec<String> {
+        let session = crate::arranged::session(&song);
+        let original = crate::arranged::version(&session, 0);
+        let texts = |faults: Vec<crate::score::Fault>| -> Vec<String> {
             faults.iter().map(|f| format!("{} in bar {}", f.what, f.bar)).collect()
         };
-        let of = |hands: &scoregen_core::arrange::HandPair| super::score::Score::new("", &lead, &song, hands);
+        let of = |hands: &scoregen_core::arrange::HandPair| crate::score::Score::new("", &lead, &song, hands);
 
-        assert!(super::arranged::lost_tune(&of(&original), &original).is_empty());
+        assert!(crate::arranged::lost_tune(&of(&original), &original).is_empty());
         let mut hands = original.clone();
         hands.0.retain(|n| n.start != 9 * 96 + 24);
         assert_eq!(
-            texts(super::arranged::lost_tune(&of(&hands), &original)),
+            texts(crate::arranged::lost_tune(&of(&hands), &original)),
             ["sung note lost in bar 10"]
         );
         let mut hands = original.clone();
         let moved = hands.0.iter_mut().find(|n| n.start == 9 * 96 + 24 && n.velocity == 96);
         moved.expect("the last note of the line").start += 6;
         assert_eq!(
-            texts(super::arranged::lost_tune(&of(&hands), &original)),
+            texts(crate::arranged::lost_tune(&of(&hands), &original)),
             ["sung note moved in bar 10"]
         );
 
         let mut hands = original.clone();
         let one = hands.1.iter().position(|n| n.start >= 12 * 96).expect("a bass");
         hands.1.remove(one);
-        let apart = super::arranged::changed_apart(&of(&hands), &original, &hands);
+        let apart = crate::arranged::changed_apart(&of(&hands), &original, &hands);
         assert_eq!(texts(apart), ["changed unlike the same bar in bar 13"]);
 
         let mut hands = original.clone();
         hands.1.retain(|n| n.start % 96 == 0);
-        let rhythm = |hands| super::arranged::lost_rhythm(&of(hands), &original, hands);
+        let rhythm = |hands| crate::arranged::lost_rhythm(&of(hands), &original, hands);
         assert!(rhythm(&original).is_empty());
         let held = rhythm(&hands);
         assert_eq!(held.len(), super::BARS);
@@ -1753,7 +1742,7 @@ mod the_judge {
 
         let mut hands = original.clone();
         hands.1.push(note(2, 1.0, 1.0, 49));
-        let strange = super::arranged::strange_tones(&of(&hands), &original);
+        let strange = crate::arranged::strange_tones(&of(&hands), &original);
         assert_eq!(texts(strange), ["tones that the song does not have in bar 2"]);
 
         let mut hands = original.clone();
@@ -1764,7 +1753,7 @@ mod the_judge {
             .extend((0..8).map(|i| note(8, 3.0 + f64::from(i) / 8.0, 0.125, 90)));
         hands.0.push(note(12, 3.75, 0.25, 40));
         hands.0.push(note(12, 3.875, 0.125, 100));
-        let unplayable = texts(super::arranged::unplayable(&of(&hands), &hands, &song));
+        let unplayable = texts(crate::arranged::unplayable(&of(&hands), &hands, &song));
         for wanted in [
             "out of reach in bar 3",
             "struck again too fast in bar 8",
@@ -1777,18 +1766,18 @@ mod the_judge {
         }
 
         let names = ["original", "a little easier", "easy"];
-        let slight = super::arranged::not_easier(&names, &[0.9, 0.7, 0.7], &of(&original));
+        let slight = crate::arranged::not_easier(&names, &[0.9, 0.7, 0.7], &of(&original));
         assert_eq!(slight.len(), 1);
         assert_eq!(slight[0].version, "easy");
         // Below this there is nothing left to do.
-        assert!(super::arranged::not_easier(&names, &[0.6, 0.6, 0.6], &of(&original)).is_empty());
+        assert!(crate::arranged::not_easier(&names, &[0.6, 0.6, 0.6], &of(&original)).is_empty());
     }
 
     #[test]
     fn finds_what_was_never_heard() {
         let (mut lead, song) = super::converted(super::song());
         const STEP: f64 = 0.01;
-        let mut voice = super::heard::Voice {
+        let mut voice = crate::heard::Voice {
             step: STEP,
             pitch: vec![None; 5000],
             level: vec![0.0; 5000],
@@ -1808,10 +1797,10 @@ mod the_judge {
         // Too short for a note, and only a murmur.
         sing(22.2 * super::BEAT, 22.3 * super::BEAT, 70.0);
         let person = [(14.2, 82)];
-        let judge = |lead: &super::score::Lead, person: &[(f64, i32)], voice: &_| {
+        let judge = |lead: &crate::score::Lead, person: &[(f64, i32)], voice: &_| {
             let hands = (song.notes.clone(), vec![]);
-            let score = super::score::Score::new("original", lead, &song, &hands);
-            let heard = super::heard::faults(&score, voice, person);
+            let score = crate::score::Score::new("original", lead, &song, &hands);
+            let heard = crate::heard::faults(&score, voice, person);
             let faults = heard.faults;
             let texts: Vec<_> = faults.iter().map(|f| format!("{} in bar {}", f.what, f.bar)).collect();
             (texts, heard.confirmed)
@@ -1844,9 +1833,9 @@ mod the_judge {
         );
         // Of a tune that is only found in part, the rest has no faults.
         let hands = (song.notes.clone(), vec![]);
-        let share = |lead: &super::score::Lead| {
-            let score = super::score::Score::new("original", lead, &song, &hands);
-            super::heard::faults(&score, &voice, &[]).found.unwrap()
+        let share = |lead: &crate::score::Lead| {
+            let score = crate::score::Score::new("original", lead, &song, &hands);
+            crate::heard::faults(&score, &voice, &[]).found.unwrap()
         };
         let all = share(&lead);
         lead.vocal.truncate(48);
@@ -1854,7 +1843,7 @@ mod the_judge {
     }
 
     /// Over 48 bars, two of which are never the same. The chords change every bar, or never.
-    fn wandering_song(changes: bool, seed: usize) -> super::score::Lead {
+    fn wandering_song(changes: bool, seed: usize) -> crate::score::Lead {
         let mut random = seed;
         let mut next = |below: usize| {
             random = (random * 1_103_515_245 + 12_345) % (1 << 31);
@@ -1894,9 +1883,9 @@ mod the_judge {
     /// The tune, of which each fifth note is missing, over broken chords in eighths. `when` says at what second a beat
     /// is played, if at all. The beats of the notes are the truth.
     fn played(
-        lead: &super::score::Lead,
+        lead: &crate::score::Lead,
         when: &dyn Fn(f64) -> Option<f64>,
-    ) -> (super::person::Played, Vec<(f64, i32)>) {
+    ) -> (crate::person::Played, Vec<(f64, i32)>) {
         let tune = lead.vocal.iter().enumerate().filter(|(i, _)| i % 5 != 4);
         let tune = tune.map(|(_, n)| (n.0 / super::BEAT, n.2));
         let below = lead.chords.iter().flat_map(|c| {
@@ -1940,7 +1929,7 @@ mod the_judge {
             let lead = wandering_song(changes, 7);
             for (name, when) in ways {
                 let (notes, truth) = played(&lead, when);
-                let found = super::person::on_beats(&notes, &lead);
+                let found = crate::person::on_beats(&notes, &lead);
                 assert!(found.is_sure(), "{name}: {}", found.certainty);
                 assert!(found.notes.len() * 10 >= truth.len() * 9, "{name}");
                 let is_right = |n: &&(f64, i32)| truth.iter().any(|t| t.1 == n.1 && (t.0 - n.0).abs() < 0.15);
@@ -1958,15 +1947,15 @@ mod the_judge {
     fn another_song_is_not_taken_for_this_one() {
         let other = |changes: bool| played(&wandering_song(changes, 8), &|b| Some(b * super::BEAT)).0;
         for changes in [true, false] {
-            let found = super::person::on_beats(&other(changes), &wandering_song(changes, 7));
+            let found = crate::person::on_beats(&other(changes), &wandering_song(changes, 7));
             assert!(!found.is_sure(), "{}", found.certainty);
         }
         let (lead, song) = super::converted(super::song());
-        let witnesses = super::judged::Witnesses {
+        let witnesses = crate::judged::Witnesses {
             voice: None,
             person: Some(other(true)),
         };
-        let judgement = super::judged::judge(&lead, &song, &witnesses);
+        let judgement = crate::judged::judge(&lead, &song, &witnesses);
         assert_finds(
             &super::faults(&judgement, &[]),
             "heard: a person's notes find no place in the song",
@@ -1977,10 +1966,10 @@ mod the_judge {
     #[test]
     fn finds_what_is_wrong_with_a_short_version() {
         let (lead, song) = super::converted(super::repeating_song());
-        let short = || super::short::Short::new(&lead, &song).expect("a short version");
+        let short = || crate::short::Short::new(&lead, &song).expect("a short version");
         let whats =
-            |short: &super::short::Short| -> Vec<String> { short.faults().into_iter().map(|f| f.what).collect() };
-        let finds = |short: &super::short::Short, what: &str| {
+            |short: &crate::short::Short| -> Vec<String> { short.faults().into_iter().map(|f| f.what).collect() };
+        let finds = |short: &crate::short::Short, what: &str| {
             let found = whats(short);
             assert!(found.iter().any(|f| f == what), "{what}: {found:?}");
         };
@@ -2052,22 +2041,22 @@ mod the_judge {
         let (mut lead, song) = super::converted(super::song());
         lead.voice.fill(0.0);
         lead.backing.fill(0.0);
-        let judgement = super::judged::judge(&lead, &song, &super::judged::Witnesses::default());
+        let judgement = crate::judged::judge(&lead, &song, &crate::judged::Witnesses::default());
         assert_finds(&super::faults(&judgement, &[]), "heard: a part is silent");
     }
 
     #[test]
     fn finds_bars_that_are_not_full() {
         let (lead, song) = super::converted(super::song());
-        let session = super::arranged::session(&song);
+        let session = crate::arranged::session(&song);
         let (xml, _) = session.musicxml(0, super::BARS, None, None, false);
-        let hands = super::arranged::version(&session, 0);
-        let score = super::score::Score::new("", &lead, &song, &hands);
-        assert!(super::arranged::wrong_lengths(&score, &xml).is_empty());
+        let hands = crate::arranged::version(&session, 0);
+        let score = crate::score::Score::new("", &lead, &song, &hands);
+        assert!(crate::arranged::wrong_lengths(&score, &xml).is_empty());
         let short = xml.replacen("<duration>24</duration>", "<duration>12</duration>", 1);
         assert_ne!(short, xml);
-        assert_eq!(super::arranged::wrong_lengths(&score, &short).len(), 1);
-        assert_eq!(super::arranged::wrong_lengths(&score, "").len(), super::BARS);
+        assert_eq!(crate::arranged::wrong_lengths(&score, &short).len(), 1);
+        assert_eq!(crate::arranged::wrong_lengths(&score, "").len(), super::BARS);
     }
 
     #[test]
@@ -2080,7 +2069,7 @@ mod the_judge {
         };
         let judge = |flags: &[&str]| {
             let all = [&[folder.to_str().unwrap()], flags].concat();
-            super::songs::all(&all.iter().map(|a| (*a).to_string()).collect::<Vec<_>>())
+            crate::songs::all(&all.iter().map(|a| (*a).to_string()).collect::<Vec<_>>())
         };
         let store = || std::fs::read_to_string(folder.join("baseline.jsonl")).unwrap();
         let healthy = serde_json::json!(super::song());
@@ -2119,7 +2108,7 @@ mod the_judge {
         let grip = vec![touch(0, 0), touch(8, 4)];
         scoregen_core::pose::poses_of(std::slice::from_ref(&grip), 20.0);
         let path = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("grips.json");
-        super::grips::keep(&path).unwrap();
+        crate::grips::keep(&path).unwrap();
         // For hands of which nothing is known yet, to see what comes back.
         let text = std::fs::read_to_string(&path).unwrap().replace("[2000,", "[99,");
         let poses = |span: i32| {
@@ -2128,17 +2117,17 @@ mod the_judge {
             own.next().map(|(_, poses)| format!("{poses:?}"))
         };
         std::fs::write(&path, text.replacen('"', "\"another model ", 1)).unwrap();
-        super::grips::recall(&path);
+        crate::grips::recall(&path);
         assert_eq!(poses(99), None);
         std::fs::write(&path, text).unwrap();
-        super::grips::recall(&path);
+        crate::grips::recall(&path);
         assert!(poses(99).is_some());
         assert_eq!(poses(99), poses(2000));
     }
 
     #[test]
     fn knows_by_what_an_analysis_was_made() {
-        let mark = |text: &str| super::version::mark("src/a.rs", text.as_bytes());
+        let mark = |text: &str| crate::version::mark("src/a.rs", text.as_bytes());
         let code = mark("fn a() {\n    b();\n}\n");
         assert_eq!(
             code,

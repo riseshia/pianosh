@@ -250,6 +250,8 @@ Songs and settings are stored in the app data folder (`%APPDATA%\dev.pianosh.app
 
 ## Tests
 
+The tests of `core` are one program (`core/tests/main.rs`), because they share the grips of the hand, which take most of the time to find.
+
 | Location | Purpose |
 |---|---|
 | `core/tests/golden/` | Regression data generated from synthetic songs |

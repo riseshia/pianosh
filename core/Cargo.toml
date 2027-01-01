@@ -3,6 +3,11 @@ name = "scoregen-core"
 edition.workspace = true
 license.workspace = true
 version.workspace = true
+autotests = false
+
+[[test]]
+name = "all"
+path = "tests/main.rs"
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
