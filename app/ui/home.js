@@ -15,7 +15,7 @@ for (const id of ['sure', 'convert']) $(id).querySelector('[type=button]').oncli
 
 // Asked once for what the user has just done. Whoever declines finds a button beside the song.
 const mayAsk = () => localStorage.setItem('ask', 'yes')
-const gigabytes = bytes => (bytes / 1e9).toFixed(1)
+const gigabytes = bytes => (bytes / 1e9).toFixed(bytes < 1e8 ? 3 : 1)
 const agreement = async () => { $('size').textContent = t('agreement.size', { size: gigabytes((await invoke('model')).left) }); $('agreement').returnValue = ''; $('agreement').showModal() }
 $('agreement').onclose = () => { if ($('agreement').returnValue) act('agree_to_download') }
 $('agreement').querySelectorAll('a').forEach(a => { a.onclick = e => { e.preventDefault(); window.__TAURI__.opener.openUrl(a.href).catch(complain) } })

@@ -1,4 +1,4 @@
-//! Prints what each part hears: hear <library> <models> <audio> <piano|beats|kind|parts|onsets|resampled|rests|band|song|lead> [cpu]
+//! Prints what each part hears: hear <library> <models> <audio> <piano|beats|bars|recording|kind|parts|onsets|resampled|rests|band|song|lead> [cpu]
 
 /// The judge of the scores checks with it whether an analysis is up to date.
 #[path = "../../core/examples/judge/version.rs"]
@@ -14,6 +14,7 @@ macro_rules! contents {
 fn stamp() -> version::Stamp {
     let files = contents![
         "src/audio.rs",
+        "src/bars.rs",
         "src/bass.rs",
         "src/beats.rs",
         "src/instruments.rs",
@@ -24,6 +25,9 @@ fn stamp() -> version::Stamp {
         "src/song.rs",
         "src/spectrum.rs",
         "src/tokens.rs",
+        "graphs/bars.onnx",
+        "graphs/bars_encoder_5.onnx",
+        "graphs/bars_encoder_card_5.onnx",
         "graphs/beats.onnx",
         "graphs/instruments.onnx",
         "graphs/piano.onnx",
@@ -76,6 +80,19 @@ fn main() -> Result<(), scoregen_core::message::Message> {
             let evidence = scoregen_listen::beats::listen(&models, &sound)?;
             serde_json::json!([evidence.beats, evidence.downbeats])
         }
+        "bars" => {
+            let heard = scoregen_listen::bars::listen(&models, &sound)?;
+            serde_json::json!([
+                heard.beats,
+                heard.downbeats,
+                heard.late,
+                heard.lengths,
+                heard.left,
+                heard.units
+            ])
+        }
+        // All that the score of a piano recording is made from.
+        "recording" => serde_json::json!(scoregen_listen::transcribe(&models, &sound)?),
         "kind" => {
             let mut separator = scoregen_listen::instruments::Separator::new(&models)?;
             let ready = scoregen_listen::instruments::ready(&sound);

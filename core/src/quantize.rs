@@ -16,6 +16,9 @@ pub struct Transcription {
     pub notes: Vec<PerformedNote>,
     pub beat_logits: Vec<f64>,
     pub downbeat_logits: Vec<f64>,
+    /// Beats and bars that were found already. Without them they are sought in the logits.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub counted: Option<crate::beats::Counted>,
 }
 
 #[derive(Debug, serde::Serialize)]
@@ -207,7 +210,10 @@ pub fn quantize(input: &Transcription) -> Option<Quantized> {
     let mut notes = input.notes.clone();
     notes.sort_by(|a, b| a.onset.total_cmp(&b.onset));
     let strikes: Vec<_> = notes.iter().map(|n| n.onset).collect();
-    let grids = crate::beats::candidate_grids(&input.beat_logits, &input.downbeat_logits, &strikes);
+    let grids = match input.counted.as_ref().and_then(|c| c.grid(&strikes)) {
+        Some(counted) => vec![counted],
+        None => crate::beats::candidate_grids(&input.beat_logits, &input.downbeat_logits, &strikes).into(),
+    };
     let mut groups: Vec<Vec<PerformedNote>> = vec![];
     for n in notes {
         if let Some(g) = groups.last_mut()

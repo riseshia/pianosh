@@ -9,7 +9,7 @@ struct File {
     sha256: &'static str,
 }
 
-const FILES: [File; 5] = [
+const FILES: [File; 6] = [
     File {
         name: "transkun.pt",
         source: "https://raw.githubusercontent.com/Yujia-Yan/Transkun/c5cb8370e17b4a1650b5971ba87ee4b0d208e5b6/transkun/pretrained/2.0.pt",
@@ -36,6 +36,12 @@ const FILES: [File; 5] = [
         sha256: "b235f68091a5f5b644000f2b5acb57d1e70432aca2b34ab1b9cf27236e1f4274",
     },
     File {
+        name: "bars.safetensors",
+        source: "https://huggingface.co/anime-song/SheetSage2-Refined/resolve/5e9c494941b8c0bb322d9f17f365a6f886d5e562/heads/beat-v7u.safetensors",
+        bytes: 7_974_664,
+        sha256: "52e60b821924a3100ffd523c12d5851dd445f1f92356da4ed6c969daf5f3ab07",
+    },
+    File {
         name: "mert2.safetensors",
         source: "https://huggingface.co/m-a-p/MERT-v2-FullSong/resolve/ef3b0e441d17b9f6ecd3b031d8d6d2d8f25fc683/model.safetensors",
         bytes: 2_529_812_848,
@@ -45,6 +51,8 @@ const FILES: [File; 5] = [
 const PIECE: usize = 1 << 20;
 /// Lies beside the files, so that whoever deletes them is asked again.
 const AGREEMENT: &str = "agreed";
+/// Another one whenever an author is added whose terms the user has to accept.
+const TERMS: &str = "m-a-p, anime-song";
 /// Held while files are fetched or deleted, for the app may be open twice.
 const LOCK: &str = "lock";
 /// A server that says nothing for so long is given up.
@@ -110,11 +118,11 @@ fn prepare(folder: &std::path::Path) -> Result<(), scoregen_core::message::Messa
 
 pub fn agree(folder: &std::path::Path) -> Result<(), scoregen_core::message::Message> {
     prepare(folder)?;
-    std::fs::write(folder.join(AGREEMENT), "").map_err(|e| scoregen_core::message::Message::with("error.save", e))
+    std::fs::write(folder.join(AGREEMENT), TERMS).map_err(|e| scoregen_core::message::Message::with("error.save", e))
 }
 
 pub fn agreed(folder: &std::path::Path) -> bool {
-    folder.join(AGREEMENT).exists()
+    std::fs::read_to_string(folder.join(AGREEMENT)).is_ok_and(|terms| terms == TERMS)
 }
 
 pub fn folder(folder: &std::path::Path) -> Result<&std::path::Path, scoregen_core::message::Message> {
@@ -511,6 +519,18 @@ mod tests {
             let halt = waiting.join().unwrap().unwrap_err();
             assert!(matches!(halt, crate::analysis::Halt::Failed(m) if m == "song.cancelled".into()));
         });
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn whoever_agreed_to_other_terms_is_asked_again() {
+        let folder = folder("terms");
+        assert!(!super::agreed(&folder));
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join(super::AGREEMENT), "").unwrap();
+        assert!(!super::agreed(&folder));
+        super::agree(&folder).unwrap();
+        assert!(super::agreed(&folder));
         std::fs::remove_dir_all(folder).unwrap();
     }
 

@@ -197,6 +197,7 @@ fn one_beat_cannot_be_extrapolated() {
         }],
         beat_logits: vec![0.0; 50],
         downbeat_logits: vec![0.0; 50],
+        counted: None,
     };
     assert!(scoregen_core::build::from_transcription("single", &input).is_none());
 }

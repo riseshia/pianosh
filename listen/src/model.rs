@@ -10,6 +10,8 @@ pub struct Models {
     #[cfg(target_os = "macos")]
     metal: Result<usize, scoregen_core::message::Message>,
     task: std::sync::Arc<crate::task::Task>,
+    /// What is used in place of something learned: its name in the graphs, and the values.
+    instead: Option<(&'static str, std::sync::Arc<ort::value::DynValue>)>,
 }
 
 macro_rules! graphs {
@@ -20,6 +22,9 @@ macro_rules! graphs {
 
 /// What the networks calculate. They hold nothing learned, only its places in the files that the authors publish.
 const GRAPHS: &[(&str, &[u8])] = graphs![
+    "bars",
+    "bars_encoder_5",
+    "bars_encoder_card_5",
     "beats",
     "instruments",
     "piano",
@@ -120,6 +125,7 @@ impl Models {
             #[cfg(target_os = "macos")]
             metal,
             task: std::sync::Arc::default(),
+            instead: None,
         })
     }
 
@@ -129,6 +135,31 @@ impl Models {
             task: task.clone(),
             ..self.clone()
         }
+    }
+
+    /// The same with other values in place of something learned.
+    pub(crate) fn instead(&self, name: &'static str, values: ort::value::DynValue) -> Self {
+        Self {
+            instead: Some((name, std::sync::Arc::new(values))),
+            ..self.clone()
+        }
+    }
+
+    /// Numbers that lie in a file of an author from this byte on.
+    pub(crate) fn learned(
+        &self,
+        file: &str,
+        place: u64,
+        count: usize,
+    ) -> Result<Vec<f32>, scoregen_core::message::Message> {
+        use std::io::{Read, Seek};
+
+        let mut bytes = vec![0; 4 * count];
+        let mut file = std::fs::File::open(std::path::Path::new(&self.weights).join(file)).map_err(words)?;
+        file.seek(std::io::SeekFrom::Start(place)).map_err(words)?;
+        file.read_exact(&mut bytes).map_err(words)?;
+        let (numbers, _) = bytes.as_chunks();
+        Ok(numbers.iter().map(|n| f32::from_le_bytes(*n)).collect())
     }
 
     pub(crate) fn task(&self) -> &crate::task::Task {
@@ -141,10 +172,13 @@ impl Models {
     }
 
     fn builder(&self) -> Result<ort::session::builder::SessionBuilder, scoregen_core::message::Message> {
-        let builder = ort::session::Session::builder(&self.environment)
+        let mut builder = ort::session::Session::builder(&self.environment)
             .map_err(words)?
             .with_config_entry("session.model_external_initializers_file_folder_path", &self.weights)
             .map_err(words)?;
+        if let Some((name, values)) = &self.instead {
+            builder = builder.with_external_initializer(name, values.clone()).map_err(words)?;
+        }
         self.task.loads(&builder)?;
         Ok(builder)
     }

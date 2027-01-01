@@ -1,11 +1,11 @@
 //! Melody, chords, beats and sections of a song, heard by SheetSage2.
 
-const RATE: u32 = 24000;
+pub(crate) const RATE: u32 = 24000;
 const FFT: usize = 2048;
 const HOP: usize = 240;
 const BANDS: usize = 128;
 /// Seconds heard at once.
-const WINDOW: f64 = 300.0;
+pub(crate) const WINDOW: f64 = 300.0;
 /// A later window begins with this much of what is already written down, and the last of it is heard once more.
 const OVERLAP: f64 = 200.0;
 const LOOKAHEAD: f64 = 100.0;
@@ -14,7 +14,7 @@ const MOST_TOKENS: usize = 5120;
 /// More than are written about one moment. With less room, the model ends its answer wherever the song is.
 const MOMENT: usize = 32;
 /// As many as the model was cut into.
-pub const ENCODER_PARTS: usize = 6;
+const ENCODER_PARTS: usize = 6;
 /// The memory of one token: keys and values of six layers with eight heads.
 const KEPT: [usize; 3] = [12, 8, 64];
 const LEAST_NOTE: f64 = 0.04;
@@ -417,39 +417,38 @@ pub fn listen(
     for sample in &mut sound.channels[0] {
         *sample *= volume;
     }
-    // The graphs for cards are not exact enough on Metal, which runs the others.
-    let song = if cfg!(target_os = "macos") {
-        write_down(models, &sound, false, &mut report)?
-    } else {
-        // A card may lack the memory for this, or not know how to do a part of it.
-        let song = write_down(models, &sound, true, &mut report);
-        let again = || write_down(models, &sound, false, &mut report);
-        models.task().or_on_processor(song, again)?
-    };
+    let song = preferring_card(models, |on_card| write_down(models, &sound, on_card, &mut report))?;
     Ok(sheet(&song, sound.seconds()))
 }
 
-/// What the decoder looks up for each window.
+/// What the encoder hears in each window, given by where it starts. `last` is the kind of the last part, which decides
+/// what is made of it.
 ///
 /// The whole encoder takes gigabytes, more than many cards have to spare. So it comes in parts, and each is gone before
 /// the next is loaded.
-fn encode(
+pub(crate) fn encode(
     models: &crate::model::Models,
     sound: &crate::audio::Sound,
-    plan: &[Window],
+    starts: &[f64],
+    last: &str,
     on_card: bool,
 ) -> Result<Vec<ort::value::DynValue>, scoregen_core::message::Message> {
-    let mel = |w: &Window| {
+    let mel = |start: &f64| {
         models.task().check()?;
-        crate::model::tensor(&[1, FRAMES, BANDS], spectrogram(&sound.channels[0], w.start))
+        crate::model::tensor(&[1, FRAMES, BANDS], spectrogram(&sound.channels[0], *start))
     };
-    let mut states = plan
+    let mut states = starts
         .iter()
-        .map(|w| Ok(vec![mel(w)?]))
+        .map(|start| Ok(vec![mel(start)?]))
         .collect::<Result<Vec<_>, scoregen_core::message::Message>>()?;
     for part in 0..ENCODER_PARTS {
+        let kind = if part + 1 == ENCODER_PARTS {
+            last
+        } else {
+            "song_encoder"
+        };
         let mut network = if on_card {
-            models.only_on_card(&format!("song_encoder_card_{part}"))?
+            models.only_on_card(&format!("{kind}_card_{part}"))?
         } else {
             // Elsewhere the card has just failed.
             let device = if cfg!(target_os = "macos") {
@@ -457,7 +456,7 @@ fn encode(
             } else {
                 crate::model::Device::Processor
             };
-            models.open(&format!("song_encoder_{part}"), device)?
+            models.open(&format!("{kind}_{part}"), device)?
         };
         for state in &mut states {
             *state = match state.as_slice() {
@@ -470,6 +469,20 @@ fn encode(
     Ok(states.into_iter().flatten().collect())
 }
 
+/// Does on a card what `work` does when it is told so, and elsewhere where there is none that can.
+pub(crate) fn preferring_card<T>(
+    models: &crate::model::Models,
+    mut work: impl FnMut(bool) -> Result<T, scoregen_core::message::Message>,
+) -> Result<T, scoregen_core::message::Message> {
+    // The graphs for cards are not exact enough on Metal, which runs the others.
+    if cfg!(target_os = "macos") {
+        return work(false);
+    }
+    // A card may lack the memory for this, or not know how to do a part of it.
+    let on_card = work(true);
+    models.task().or_on_processor(on_card, || work(false))
+}
+
 fn write_down(
     models: &crate::model::Models,
     sound: &crate::audio::Sound,
@@ -477,7 +490,10 @@ fn write_down(
     report: &mut dyn FnMut(f64),
 ) -> Result<Vec<Placed>, scoregen_core::message::Message> {
     let duration = sound.seconds();
-    let hear = |plan: &[Window]| encode(models, sound, plan, on_card);
+    let hear = |plan: &[Window]| {
+        let starts: Vec<_> = plan.iter().map(|w| w.start).collect();
+        encode(models, sound, &starts, "song_encoder", on_card)
+    };
     let write = |window: &Window, memory, prefix: &[u32]| {
         let mut decoder = if on_card {
             Decoder::on_card(models, &memory)?

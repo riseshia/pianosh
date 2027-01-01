@@ -17,10 +17,12 @@ fn song(name: &str, score: crate::quantize::Quantized) -> crate::session::Song {
 }
 
 pub fn from_transcription(name: &str, input: &crate::quantize::Transcription) -> Option<crate::session::Song> {
-    Some(song(
-        name,
-        crate::quantize::in_common_time(crate::quantize::quantize(input)?),
-    ))
+    let score = crate::quantize::in_common_time(crate::quantize::quantize(input)?);
+    let paces = if input.counted.is_some() { paces(&score) } else { vec![] };
+    Some(crate::session::Song {
+        paces,
+        ..song(name, score)
+    })
 }
 
 /// Where the song goes on at clearly another tempo, with its share of the normal one.

@@ -13,6 +13,63 @@ pub struct Grid {
     pub unheard: usize,
 }
 
+/// Beats and the first ones of the bars, in seconds, as a network counted them. The bars may have any length.
+#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+pub struct Counted {
+    pub beats: Vec<f64>,
+    pub downbeats: Vec<f64>,
+}
+
+impl Counted {
+    /// The beats from the first to the last strike.
+    pub(crate) fn grid(&self, strikes: &[f64]) -> Option<Grid> {
+        /// A strike this much before a beat belongs to it.
+        const EARLY: f64 = 0.05;
+        let (first, last) = (strikes.first()? + EARLY, *strikes.last()?);
+        let begin = self.beats.partition_point(|b| *b <= first).saturating_sub(1);
+        let end = (self.beats.partition_point(|b| *b <= last) + 1).min(self.beats.len());
+        let mut beats = self.beats.get(begin..end).filter(|b| b.len() > 1)?.to_vec();
+        let mut before = 0;
+        while beats[0] > first {
+            beats.insert(0, 2.0 * beats[0] - beats[1]);
+            before += 1;
+        }
+        let nearest = |time: f64| {
+            let after = self.beats.partition_point(|b| *b < time);
+            let is_earlier = |i: &usize| {
+                self.beats
+                    .get(*i)
+                    .is_none_or(|b| b - time > time - self.beats[i.saturating_sub(1)])
+            };
+            after - usize::from(after > 0 && is_earlier(&after))
+        };
+        let lines: Vec<usize> = self
+            .downbeats
+            .iter()
+            .map(|d| nearest(*d))
+            .filter(|i| (begin..end).contains(i))
+            .map(|i| i - begin + before)
+            .collect();
+        let mut bar_lengths: Vec<i32> = lines.windows(2).map(|w| (w[1] - w[0]) as i32).collect();
+        let mut counts = std::collections::BTreeMap::new();
+        bar_lengths.iter().for_each(|l| *counts.entry(*l).or_insert(0) += 1);
+        let meter = counts.into_iter().max_by_key(|(l, count)| (*count, *l))?.0;
+        // The last bar may have been cut off.
+        bar_lengths.push(*bar_lengths.last()?);
+        let mut upbeat = lines[0] as i32;
+        while upbeat > 0 {
+            bar_lengths.insert(0, upbeat.min(meter));
+            upbeat -= meter;
+        }
+        Some(Grid {
+            beats,
+            bar_lengths,
+            meter,
+            unheard: 0,
+        })
+    }
+}
+
 /// What it costs to play one beat longer or shorter than the one before, by the change as a power of two. In steady
 /// playing small changes are cheap and sudden ones are not believed. In free playing any beat may linger.
 const STEADY: fn(f64) -> f64 = |change| 300.0 * change.powi(2);
@@ -242,6 +299,28 @@ pub fn candidate_grids(logits: &[f64], downbeats: &[f64], strikes: &[f64]) -> [G
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn counted_bars_keep_their_lengths() {
+        let beats: Vec<f64> = (0..20).map(|i| 0.9 + 0.5 * f64::from(i)).collect();
+        let downbeats = [2, 6, 9, 12].map(|i| beats[i]).to_vec();
+        let grid = super::Counted { beats, downbeats }
+            .grid(&[0.5, 1.4, 8.0])
+            .expect("bars");
+        // One beat more before the first, for a strike that comes before it.
+        assert!((grid.beats[0] - 0.4).abs() < 1e-9);
+        assert_eq!(grid.bar_lengths, [3, 4, 3, 3, 3]);
+        assert_eq!(grid.meter, 3);
+    }
+
+    #[test]
+    fn one_bar_line_makes_no_bars() {
+        let counted = super::Counted {
+            beats: vec![0.0, 0.5, 1.0],
+            downbeats: vec![0.0],
+        };
+        assert!(counted.grid(&[0.0, 1.0]).is_none());
+    }
     const LENGTH: usize = 25;
 
     /// Beats half a second apart, and how clearly each is the first of a bar.

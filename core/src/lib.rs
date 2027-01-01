@@ -2,6 +2,7 @@
 
 pub mod arrange;
 pub mod balance;
+pub mod bars;
 pub mod beats;
 pub mod build;
 pub mod compose;

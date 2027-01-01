@@ -12,6 +12,7 @@ The links in the License column lead to the full texts.
 | [POP909](https://github.com/music-x-lab/POP909-Dataset), © 2020 Music X Lab (`core/assets/patterns.json`) | Figures of the left hand | [MIT](licenses/POP909.txt) |
 | [Transkun](https://github.com/Yujia-Yan/Transkun), © 2021 Yujia Yan (graphs `listen/graphs/piano*.onnx`) | Hears the notes of a piano | [MIT](licenses/Transkun.txt) |
 | [Beat This!](https://github.com/CPJKU/beat_this) (graph `listen/graphs/beats.onnx`) | Hears the beats of a piano | [MIT](licenses/BeatThis.txt) |
+| [SheetSage2-Refined](https://github.com/anime-song/SheetSage2-Refined), © 2026 anime-song (graph `listen/graphs/bars.onnx`; the search in `core/src/bars.rs` follows its `bar_tracker.py`) | Finds the bars of a piano recording | [MIT](licenses/SheetSage2-Refined.txt) |
 | [HTDemucs](https://github.com/facebookresearch/demucs) (graph `listen/graphs/instruments.onnx`) | Tells the instruments apart | [MIT](licenses/Demucs.txt) |
 
 ## Only in the released app
@@ -47,6 +48,7 @@ before the first analysis.
 | [HTDemucs](https://github.com/facebookresearch/demucs) | 84 MB | [MIT](licenses/Demucs.txt) |
 | [SheetSage2](https://huggingface.co/m-a-p/SheetSage2) by m-a-p | 229 MB | [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/), not for commercial use |
 | [MERT-v2-FullSong](https://huggingface.co/m-a-p/MERT-v2-FullSong) by m-a-p | 2.5 GB | [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/), not for commercial use |
+| [SheetSage2-Refined](https://huggingface.co/anime-song/SheetSage2-Refined) by anime-song, `beat-v7u` | 8 MB | [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/), not for commercial use |
 
-The last two hear melody, chords and sections of songs. Their graphs (`listen/graphs/song_*.onnx`) contain none of their
-weights.
+SheetSage2 and MERT-v2-FullSong hear melody, chords and sections of songs, and with SheetSage2-Refined the bars of piano
+recordings. Their graphs (`listen/graphs/song_*.onnx` and `listen/graphs/bars*.onnx`) contain none of their weights.

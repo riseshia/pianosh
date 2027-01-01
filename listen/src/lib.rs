@@ -1,6 +1,7 @@
 //! Hear what is played and sung in a recording.
 
 pub mod audio;
+pub mod bars;
 pub mod bass;
 pub mod beats;
 pub mod device;
@@ -30,10 +31,14 @@ pub fn transcribe(
     sound: &audio::Sound,
 ) -> Result<scoregen_core::quantize::Transcription, scoregen_core::message::Message> {
     let evidence = beats::listen(models, sound)?;
+    let notes = piano::listen(models, sound, &piano::ALL)?;
+    let strikes: Vec<_> = notes.iter().map(|n| n.onset).collect();
+    let counted = scoregen_core::bars::count(&bars::listen(models, sound)?, &strikes);
     Ok(scoregen_core::quantize::Transcription {
-        notes: piano::listen(models, sound, &piano::ALL)?,
+        notes,
         beat_logits: evidence.beats,
         downbeat_logits: evidence.downbeats,
+        counted,
     })
 }
 
