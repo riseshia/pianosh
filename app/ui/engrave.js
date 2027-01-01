@@ -1,4 +1,5 @@
 // Draw MusicXML with Verovio.
+import { lineStarts } from './lines.js'
 import { t } from './text.js'
 
 let toolkit
@@ -85,17 +86,29 @@ function markChanges(svg) {
   svg.querySelectorAll('g.chord, g.beam').forEach(e => { if ([...e.querySelectorAll('g.note')].every(n => n.classList.contains('changed'))) e.classList.add('changed') })
 }
 const LINES = 6, WIDTH = 2100, SIDE = 150
-/** Turns the page after every sixth line. Verovio only fills pages as far as they go. */
-function turnPages() {
-  const svg = text => new DOMParser().parseFromString(text, 'image/svg+xml')
+const svg = text => new DOMParser().parseFromString(text, 'image/svg+xml')
+/** How wide each bar is before Verovio stretches it to fill a line. */
+function barWidths() {
+  toolkit.setOptions({ breaks: 'none' })
+  toolkit.redoLayout()
+  return [...svg(toolkit.renderToSVG(1)).querySelectorAll('g.measure')].map(measure => {
+    const [, from, to] = measure.querySelector('.staff > path').getAttribute('d').match(/^M(\S+) \S+ L(\S+)/)
+    return to - from
+  })
+}
+/** Begins sections with a line and turns the page after every sixth line. Verovio only fills pages as far as they go. */
+function breakLines() {
   const pages = Array.from({ length: toolkit.getPageCount() }, (_, i) => [...svg(toolkit.renderToSVG(i + 1)).querySelectorAll('g.system')])
   // Lines with many ledger lines may be too high for six of them.
   const most = Math.min(LINES, ...pages.slice(0, -1).map(systems => systems.length))
   const mei = new DOMParser().parseFromString(toolkit.getMEI(), 'text/xml')
-  const byId = new Map([...mei.querySelectorAll('measure')].map(e => [e.getAttributeNS(XML, 'id'), e]))
-  pages.flat().forEach((system, i) => {
-    let first = i && byId.get(system.querySelector('g.measure').id)
-    if (!first) return
+  const bars = [...mei.querySelectorAll('measure')], numbers = new Map(bars.map((e, i) => [e.getAttributeNS(XML, 'id'), i]))
+  const usual = pages.flat().map(system => numbers.get(system.querySelector('g.measure').id))
+  const sections = bars.flatMap((e, i) => e.querySelector('reh') ? [i] : [])
+  const starts = sections.length ? lineStarts(barWidths(), usual, sections) : usual
+  starts.forEach((bar, i) => {
+    if (!i) return
+    let first = bars[bar]
     // A new meter belongs to the line it begins.
     while (first.previousElementSibling?.localName === 'scoreDef') first = first.previousElementSibling
     first.parentNode.insertBefore(mei.createElementNS(MEI, i % most ? 'sb' : 'pb'), first)
@@ -107,10 +120,12 @@ function turnPages() {
 /** A4 pages of a whole score. */
 export function sheets(musicxml, gaps, title) {
   load({ pageWidth: WIDTH, pageHeight: 2970, pageMarginLeft: SIDE, pageMarginRight: SIDE, pageMarginTop: 100, pageMarginBottom: 100, scale: 100, unit: 7, justifyVertically: true, bottomMarginHeader: 2 }, musicxml, gaps)
-  turnPages()
+  breakLines()
   const pages = Array.from({ length: toolkit.getPageCount() }, (_, i) => {
     const svg = new DOMParser().parseFromString(page(i + 1), 'image/svg+xml')
     markChanges(svg)
+    // Verovio lets a letter touch the stem in the tempo mark below it.
+    svg.querySelectorAll('.reh').forEach(e => e.setAttribute('transform', 'translate(0 -70)'))
     // The PDF writer loses the place of nested text, and takes letters a font lacks from any other, so each script is
     // a text of its own.
     const write = (words, x, y, size, share) => {

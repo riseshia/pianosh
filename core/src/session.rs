@@ -131,10 +131,22 @@ pub struct Preview {
 }
 
 /// What a score can show besides the notes.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
 pub struct Extras {
     pub finger_numbers: bool,
     pub chord_names: bool,
+    pub section_letters: bool,
+}
+
+/// Before somebody chooses.
+impl Default for Extras {
+    fn default() -> Self {
+        Self {
+            finger_numbers: false,
+            chord_names: false,
+            section_letters: true,
+        }
+    }
 }
 
 /// Notes to compare with: these stages of all sections, or the current ones, with the preview.
@@ -172,6 +184,8 @@ pub struct Uneven {
 
 #[derive(Debug, PartialEq, serde::Deserialize, serde::Serialize)]
 pub struct SectionState {
+    /// The same for sections with the same phrase.
+    pub letter: String,
     pub first: usize,
     pub end: usize,
     pub stage: usize,
@@ -215,6 +229,8 @@ pub struct Session {
     signatures: Vec<i32>,
     /// Those that the song has no chords for are guessed from the notes, which is not good enough to print them.
     heard_chords: crate::restyle::Harmony,
+    /// Otherwise they are eight bars each, wherever the music begins anew.
+    knows_sections: bool,
     /// For each section, all that have its phrase, itself included.
     phrases: Vec<Vec<usize>>,
     parts: Vec<(usize, usize)>,
@@ -269,7 +285,8 @@ impl Session {
     pub fn with_stages(mut song: crate::session::Song, size: crate::hand::Size) -> Self {
         assert!(!song.bars.is_empty(), "a song needs bars");
         let count = song.bars.len();
-        if song.sections.is_empty() {
+        let knows_sections = !song.sections.is_empty();
+        if !knows_sections {
             let eight = |first| crate::phrases::Section {
                 first,
                 stop: (first + 8).min(count),
@@ -312,6 +329,7 @@ impl Session {
             stage_difficulties: vec![],
             signatures,
             heard_chords,
+            knows_sections,
             pools,
             passages,
             proposals: (0..sections).map(|_| vec![]).collect(),
@@ -838,7 +856,9 @@ impl Session {
         let clock = crate::sound::Clock::new(&self.song.tempos(), self.song.seconds_per_beat, self.song.swing);
         let end = self.song.bars.last().map_or(0, |b| crate::restyle::bar_end(*b));
         let hands = self.hands(None);
+        let letters = crate::phrases::letters(&self.phrases);
         let section = |(s, section): (usize, &crate::phrases::Section)| crate::session::SectionState {
+            letter: letters[s].clone(),
             first: section.first,
             end: section.stop,
             stage: self.levels[s],
@@ -934,7 +954,14 @@ impl Session {
             .into_iter()
             .filter(|p| start < *p && *p < end)
             .map(|p| f64::from(p - start) / f64::from(TICKS));
+        let sections: Vec<_> = if extras.section_letters && self.knows_sections {
+            let firsts = self.song.sections.iter().map(|s| s.first);
+            firsts.zip(crate::phrases::letters(&self.phrases)).collect()
+        } else {
+            vec![]
+        };
         let score = crate::score::Score {
+            sections: &sections,
             title: &self.song.name,
             right: &right,
             left: &left,

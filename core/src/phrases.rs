@@ -35,6 +35,21 @@ pub fn same_phrases(sections: &[Section], bars: &[crate::note::Bar], tune: &[cra
     labels.into_iter().map(|i| groups[i].clone()).collect()
 }
 
+/// A letter for each melody, in the order in which they come. After Z it goes on with A2.
+pub fn letters(phrases: &[Vec<usize>]) -> Vec<String> {
+    let firsts: Vec<usize> = (0..phrases.len()).filter(|i| phrases[*i].first() == Some(i)).collect();
+    let letter = |group: &Vec<usize>| {
+        let n = firsts.iter().position(|f| group.first() == Some(f)).unwrap_or_default();
+        let round = if n < 26 {
+            String::new()
+        } else {
+            (n / 26 + 1).to_string()
+        };
+        format!("{}{round}", char::from(b'A' + (n % 26) as u8))
+    };
+    phrases.iter().map(letter).collect()
+}
+
 fn likeness(short: &[Events], long: &[Events]) -> f64 {
     if short.len() > long.len() {
         return likeness(long, short);
@@ -65,4 +80,16 @@ fn likeness(short: &[Events], long: &[Events]) -> f64 {
         }
     }
     best
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn sections_with_the_same_melody_have_the_same_letter() {
+        let mut phrases = vec![vec![0, 2], vec![1], vec![0, 2]];
+        phrases.extend((3..28).map(|i| vec![i]));
+        let letters = super::letters(&phrases);
+        assert_eq!(letters[..4], ["A", "B", "A", "C"]);
+        assert_eq!(letters[26..], ["Z", "A2"]);
+    }
 }

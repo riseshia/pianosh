@@ -73,6 +73,8 @@ pub struct Score<'a> {
     pub fingers_for: Option<crate::hand::Size>,
     /// The chords to write above the staff.
     pub chords: &'a [crate::restyle::Change],
+    /// Bars to mark as the start of a section, with what stands in the box.
+    pub sections: &'a [(usize, String)],
 }
 
 pub const CHANGED: &str = "#D9540B";
@@ -623,6 +625,10 @@ impl Score<'_> {
     fn write_directions(&self, out: &mut String, index: usize) {
         let bar = self.bars[index];
         let inside = |position: &i32| (bar.start..bar.start + bar.beats * TICKS).contains(position);
+        for (_, letter) in self.sections.iter().filter(|(first, _)| *first == index) {
+            let mark = format!("<rehearsal enclosure=\"square\">{letter}</rehearsal>");
+            out.push_str(&direction("above", &mark, 0, 1, None));
+        }
         let tempo = 60.0 / self.seconds_per_beat;
         let begins = (index == 0 && self.paces.first().is_none_or(|p| p.0 > 0)).then_some((0, 1.0));
         for (position, share) in begins.iter().chain(self.paces).filter(|(p, _)| inside(p)) {

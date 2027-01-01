@@ -535,3 +535,31 @@ fn chords_are_named_where_they_were_heard_and_change() {
     }
     assert_eq!(left_out, without);
 }
+
+#[test]
+fn sections_that_were_heard_have_the_letters_of_the_map() {
+    let mut song = recordings().swap_remove(0).song;
+    let marks = |song: &scoregen_core::session::Song, section_letters| {
+        let session = scoregen_core::session::Session::with_stages(song.clone(), HAND);
+        let extras = scoregen_core::session::Extras {
+            section_letters,
+            ..Default::default()
+        };
+        let xml = session.musicxml(0, song.bars.len(), None, None, extras).0;
+        let measures = xml.split("<measure ").skip(1).enumerate();
+        let marked = measures.filter_map(|(bar, measure)| {
+            let (_, rest) = measure.split_once("<rehearsal enclosure=\"square\">")?;
+            Some((bar, rest.split('<').next()?.to_string()))
+        });
+        let sections = session.state().sections;
+        let map: Vec<_> = sections.into_iter().map(|s| (s.first, s.letter)).collect();
+        (marked.collect::<Vec<_>>(), map)
+    };
+    let (marked, map) = marks(&song, true);
+    assert!(!marked.is_empty() && marked == map);
+    assert!(marks(&song, false).0.is_empty());
+    // The map then shows eight bars each, which are no sections of the music.
+    song.sections.clear();
+    let (marked, map) = marks(&song, true);
+    assert!(marked.is_empty() && !map.is_empty());
+}

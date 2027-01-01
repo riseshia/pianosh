@@ -187,6 +187,10 @@ If the player wants them, `core/src/finger_numbers.rs` prints the fingers of thi
 
 `core/src/chord_names.rs` names the chords that the chord model heard, in the key of the bar. At nine in ten chord changes the lowest note of pianists who play the song is the root or the bass of the name. Without heard chords, as in piano recordings, the app guesses chords from the notes for its accompaniment. That guess is not printed: made from one pianist's notes, it fits the lowest note of another at only 73% of its changes, and it has the root of the heard chord at only two thirds.
 
+### Section letters
+
+Where the section model found sections, the score has the letters of the map in the editor. `app/ui/lines.js` then chooses the lines so that as many sections as possible begin with one, without lines of one or two bars and with at most a tenth more lines than Verovio makes. On 13 songs, 99 of 112 sections after the first begin with a line instead of 28, with 5% more lines. A line for each phrase is not tried, since musicians misread more with it (see `core/src/layout.rs`). Piano recordings have no sections: the map shows eight bars each, which are only for choosing.
+
 ### Making a song easier
 
 `core/src/ease.rs` makes the **A little easier** and **Easy** arrangements with the same model. **A little easier** aims at an effort 0.1 below that of the song, within 0.6 and 0.75 of the limits. **Easy** aims at 0.6, and goes down to 0.5 only if it would otherwise be hardly easier than **A little easier**, because a low aim costs rhythm. Each changes only what is above that, and the same way in every bar with that rhythm. The tune and the first bass note of each bar stay.
@@ -251,7 +255,7 @@ Songs and settings are stored in the app data folder (`%APPDATA%\dev.pianosh.app
 | `songs/<id>/analysis.json` | Generated score |
 | `songs/<id>/full.json`, `short.json` | Saved arrangements of the full and the shortened song, and the changes that are not saved yet |
 | `songs/hand.json` | Hand span |
-| `songs/finger-numbers.json`, `songs/chord-names.json` | Whether scores have finger numbers and chord names |
+| `songs/finger-numbers.json`, `songs/chord-names.json`, `songs/section-letters.json` | Whether scores have finger numbers, chord names and section letters |
 | `update.json` | When the app last looked for a new version, and what it found |
 | `window.json` | Position and size of the window, and whether it was maximized |
 | `models/` | Downloaded weights of the models |

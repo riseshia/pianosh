@@ -85,6 +85,10 @@ To see which fingers to use, tick **Show finger numbers in the score** in the se
 
 To see names such as C, Am or G/B above the score, tick **Show chord names above the score** in the settings. A name is written where the chord changes and holds until the next one. The app hears the chords in the song, so a few may be wrong. Piano recordings have no names, and neither have songs converted with a version that did not store the chords yet. For those songs, click **Convert again**, which deletes their saved versions. Files that you save have the names too.
 
+### Section letters
+
+A letter in a box marks where a section begins in the score, as in the bar at the top of the window. Sections with the same letter have the same melody. Where it fits, a new line begins with the section. Piano recordings have no such letters. To leave them out of the score and the files that you save, clear **Show section letters in the score** in the settings.
+
 ## Add a song
 
 1. Drop an audio file on the song list, or click the drop area and choose a file.

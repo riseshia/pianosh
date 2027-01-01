@@ -37,12 +37,7 @@ const sectionAt = bar => state.sections.findIndex(s => s.first <= bar && bar < s
 const numberOf = bar => bar + state.firstNumber
 const rangeOf = s => ({ first: Math.max(numberOf(s.first), 1), end: Math.max(numberOf(s.end - 1), 1) })
 const barsOf = s => t('editor.bars', rangeOf(s))
-/** A letter for each melody, in the order in which they come. After Z it goes on with A2. */
-function letterOf(section) {
-  const firsts = state.sections.flatMap((s, i) => s.same.some(other => other < i) ? [] : [i])
-  const n = firsts.indexOf(Math.min(section, ...state.sections[section].same))
-  return String.fromCharCode(65 + n % 26) + (n < 26 ? '' : Math.floor(n / 26) + 1)
-}
+const letterOf = section => state.sections[section].letter
 const ABOUT = {
   0: 'about.original', 8: 'about.easier', 10: 'about.easy',
   5: 'about.held', 6: 'about.oompah', 7: 'about.broken',

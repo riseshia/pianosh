@@ -175,13 +175,17 @@ pub struct Library {
 pub enum Extra {
     FingerNumbers,
     ChordNames,
+    SectionLetters,
 }
 
 impl Extra {
+    const ALL: [Self; 3] = [Self::FingerNumbers, Self::ChordNames, Self::SectionLetters];
+
     fn file(self) -> &'static str {
         match self {
             Self::FingerNumbers => "finger-numbers.json",
             Self::ChordNames => "chord-names.json",
+            Self::SectionLetters => "section-letters.json",
         }
     }
 
@@ -189,6 +193,7 @@ impl Extra {
         match self {
             Self::FingerNumbers => &mut extras.finger_numbers,
             Self::ChordNames => &mut extras.chord_names,
+            Self::SectionLetters => &mut extras.section_letters,
         }
     }
 }
@@ -270,7 +275,7 @@ impl Library {
             .and_then(|text| serde_json::from_str(&text).ok())
             .unwrap_or_default();
         let mut extras = scoregen_core::session::Extras::default();
-        for extra in [Extra::FingerNumbers, Extra::ChordNames] {
+        for extra in Extra::ALL {
             if let Some(shown) = std::fs::read_to_string(folder.join(extra.file()))
                 .ok()
                 .and_then(|text| serde_json::from_str(&text).ok())
@@ -1051,9 +1056,10 @@ mod tests {
         assert_eq!(library.extras(), wanted);
         let again = folder.join("again/songs");
         std::fs::create_dir_all(&again).unwrap();
-        for extra in [super::Extra::FingerNumbers, super::Extra::ChordNames] {
-            library.show_extra(extra, true).unwrap();
-            *extra.of(&mut wanted) = true;
+        for extra in super::Extra::ALL {
+            let shown = !*extra.of(&mut wanted);
+            library.show_extra(extra, shown).unwrap();
+            *extra.of(&mut wanted) = shown;
             assert_eq!(library.extras(), wanted);
             std::fs::copy(folder.join("songs").join(extra.file()), again.join(extra.file())).unwrap();
         }
