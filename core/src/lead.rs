@@ -119,6 +119,49 @@ impl<T: Loudness> Lead<T> {
         self.beats = beats;
         self
     }
+
+    /// The model sometimes calls a diminished chord minor, and the fifth of that would be played against the tune. Where
+    /// nobody plays it, but the tune has the tone below it more than once, that one is the fifth.
+    #[must_use]
+    pub fn with_played_fifths(mut self) -> Self {
+        /// A single one may only lead to another tone.
+        const SUNG: usize = 2;
+        /// Seconds. Notes this close together are one stroke, and one this early belongs to the chord.
+        const TOGETHER: f64 = 0.05;
+        let mut tune: Vec<(f64, i32)> = self
+            .vocal
+            .iter()
+            .chain(&self.instrumental)
+            .map(|n| (n.0, n.2))
+            .collect();
+        tune.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let band = self.band.bass.iter().chain(&self.band.others).chain(&self.fills);
+        let band: Vec<(f64, i32)> = band.map(|n| (n.onset, n.pitch)).collect();
+        let same = |a: &ChordSpan, b: &ChordSpan| (&a.tones, a.bass) == (&b.tones, b.bass);
+        for chords in self.chords.chunk_by_mut(same) {
+            let &[root, third, fifth, ..] = &chords[0].tones[..] else {
+                continue;
+            };
+            let is_minor = (third - root).rem_euclid(12) == 3 && (fifth - root).rem_euclid(12) == 7;
+            if !is_minor || chords[0].bass == fifth {
+                continue;
+            }
+            let (start, end) = (chords[0].start - TOGETHER, chords[chords.len() - 1].end - TOGETHER);
+            let strokes = |notes: &[(f64, i32)], tone: i32| {
+                let times = notes.iter().filter(|n| start <= n.0 && n.0 < end);
+                let times: Vec<_> = times.filter(|n| n.1.rem_euclid(12) == tone).map(|n| n.0).collect();
+                times.chunk_by(|a, b| b - a < TOGETHER).count()
+            };
+            let lower = (fifth - 1).rem_euclid(12);
+            let is_played = strokes(&tune, fifth) + strokes(&band, fifth) > 0;
+            if !is_played && strokes(&tune, lower) >= SUNG {
+                for chord in chords {
+                    chord.tones[2] = lower;
+                }
+            }
+        }
+        self
+    }
 }
 
 fn accidentals(name: &str) -> i32 {
@@ -194,6 +237,54 @@ pub fn loudness<T: Loudness>(beats: &[f64], times: &[f64], rms: &[T]) -> Vec<T> 
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_minor_chord_whose_fifth_only_the_model_knows_is_diminished() {
+        let chord = |start: f64| crate::lead::ChordSpan {
+            start,
+            end: start + 1.0,
+            tones: vec![11, 2, 6],
+            bass: 11,
+        };
+        let fifths = |tune: &[(f64, i32)], band: &[(f64, i32)]| {
+            let strike = |&(onset, pitch): &(f64, i32)| crate::quantize::PerformedNote {
+                onset,
+                offset: onset + 0.2,
+                pitch,
+                velocity: 80,
+            };
+            let lead = crate::lead::Lead::<f64> {
+                vocal: vec![],
+                instrumental: tune.iter().map(|&(start, pitch)| (start, start + 0.2, pitch)).collect(),
+                chords: vec![chord(0.0), chord(1.0)],
+                beats: vec![],
+                downbeats: vec![],
+                sections: vec![],
+                bass_onsets: vec![],
+                loudness: vec![],
+                voice: vec![],
+                backing: vec![],
+                fills: vec![],
+                stops: vec![],
+                band: crate::lead::Band {
+                    others: band.iter().map(strike).collect(),
+                    ..Default::default()
+                },
+            };
+            let chords = lead.with_played_fifths().chords;
+            chords.iter().map(|c| c.tones[2]).collect::<Vec<_>>()
+        };
+        // Both chords are one, whichever of them the tone is in.
+        assert_eq!(fifths(&[(0.0, 71), (1.2, 53), (1.6, 65)], &[]), [5, 5]);
+        // Two notes together are one stroke, and one stroke may only lead on.
+        assert_eq!(fifths(&[(1.2, 53), (1.22, 65)], &[]), [6, 6]);
+        // The band alone may be on its way to the next chord.
+        assert_eq!(fifths(&[(0.0, 71)], &[(1.2, 53), (1.6, 53), (1.8, 53)]), [6, 6]);
+        // Somebody plays the fifth of the chord.
+        assert_eq!(fifths(&[(1.2, 53), (1.6, 65)], &[(0.0, 42)]), [6, 6]);
+        // What the next chord brings does not count.
+        assert_eq!(fifths(&[(1.2, 53), (1.97, 65)], &[]), [6, 6]);
+    }
+
     #[test]
     fn a_pickup_counted_twice_as_fast_gets_the_speed_of_the_song() {
         let doubled = [0.0, 0.2, 0.45, 0.7, 0.95, 1.2];

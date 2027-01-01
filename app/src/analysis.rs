@@ -224,7 +224,7 @@ impl Listener {
         })?;
         lead.band = band;
         report("step.arranging".into());
-        let mut lead = lead.with_steady_start();
+        let mut lead = lead.with_steady_start().with_played_fifths();
         if !request.vocal {
             lead.vocal.clear();
         }
