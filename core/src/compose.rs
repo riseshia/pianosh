@@ -205,7 +205,7 @@ pub fn sung_tune(
 }
 
 /// What the right hand can play of the fills between the lines of the tune.
-fn fills(
+pub(crate) fn fills(
     lead: &crate::lead::Lead<impl crate::lead::Loudness>,
     beats: &[f64],
     line: &[crate::note::Note],
@@ -860,7 +860,7 @@ fn plain_gaps(notes: &mut Notes, gaps: &[Gap], fills: &[crate::note::Note], song
 }
 
 /// Plays the accompaniment as far below the tune as the band is below the singer.
-fn balance<T: crate::lead::Loudness>(
+pub(crate) fn balance<T: crate::lead::Loudness>(
     notes: &mut [crate::note::Note],
     lead: &crate::lead::Lead<T>,
     bars: &[crate::note::Bar],

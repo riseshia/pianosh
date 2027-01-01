@@ -31,6 +31,7 @@ pub mod pose;
 pub mod propose;
 pub mod quantize;
 pub mod restyle;
+pub mod right;
 pub mod score;
 pub mod session;
 pub mod shorten;

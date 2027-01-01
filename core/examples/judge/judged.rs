@@ -15,10 +15,22 @@ pub struct Judgement {
     pub bustle: Vec<(String, Vec<f64>)>,
 }
 
-/// The one place that makes a score of an analysis, as the app does it.
+/// The one place that makes a score of an analysis, as the app does it unless COMPOSED is set.
 pub fn converted(lead: crate::score::Lead) -> Option<(crate::score::Lead, scoregen_core::session::Song)> {
     let lead = lead.with_steady_start().with_played_fifths().with_sung_thirds();
-    let song = scoregen_core::build::from_lead("", &lead, true)?;
+    let mut song = scoregen_core::build::from_lead("", &lead, true)?;
+    if std::env::var_os("COMPOSED").is_some() {
+        let composed = |notes: &[scoregen_core::note::Note]| {
+            let (_, left) = scoregen_core::restyle::full_hands(notes, song.tune.as_ref());
+            Some([scoregen_core::right::hand(&song, &lead, &left)?, left].concat())
+        };
+        let easier = match &song.easier {
+            Some([little, easy]) => Some([composed(little)?, composed(easy)?]),
+            None => None,
+        };
+        song.notes = composed(&song.notes)?;
+        song.easier = easier;
+    }
     Some((lead, song))
 }
 

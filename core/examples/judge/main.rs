@@ -7,6 +7,8 @@
 //! is worse or better than in its baseline. It ends with 1 if something is worse, and with 2 if an analysis was not made
 //! by the `listen` that is here now, unless `--old` allows that. `--accept` makes the present state the baseline.
 //!
+//! With COMPOSED set, it judges what the app does not use yet: the right hand of `right` over the left hand of the app.
+//!
 //! It works on half of the cores unless `-j` says how many. How hands hold the grips is kept in `target/grips.json`.
 //!
 //! `lead` and `piano` files are written by the example `hear` of `scoregen-listen`, for a song and for an arrangement of
