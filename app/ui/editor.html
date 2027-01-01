@@ -13,7 +13,10 @@
   <button id="redo" class="icon" data-title="editor.redo" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4v4h-5a6 6 0 0 0 0 12h6v-2.4h-6a3.6 3.6 0 0 1 0-7.2h5v4l6-5.200z"/></svg></button>
   <button id="more" class="icon" data-title="editor.more" popovertarget="menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10h4v4H4zM10 10h4v4h-4zM16 10h4v4h-4z"/></svg></button>
 </header>
-<nav id="map"></nav>
+<div id="top">
+  <div id="offer" hidden><span role="status"></span><button id="write" data-text="anew.write"></button><button id="decline" data-text="update.close"></button></div>
+  <nav id="map"></nav>
+</div>
 <main id="score"></main>
 <aside>
   <div id="side"></div>
@@ -47,6 +50,20 @@
     <h2 id="leaving-title" data-text="version.ask-save"></h2>
     <p class="note" data-text="version.ask-save-about"></p>
     <div class="buttons"><button type="button" data-text="common.cancel"></button><button value="drop" data-text="version.drop"></button><button class="main" value="save" data-text="common.save" autofocus></button></div>
+  </form>
+</dialog>
+<dialog id="anew" aria-labelledby="anew-title">
+  <form method="dialog">
+    <h2 id="anew-title" data-text="anew.title"></h2>
+    <p id="anew-about" class="note"></p>
+    <div class="buttons"><button type="button" data-text="common.cancel"></button><button value="overwrite" data-text="anew.overwrite"></button><button class="main" value="keep" data-text="anew.keep" autofocus></button></div>
+  </form>
+</dialog>
+<dialog id="deleting" aria-labelledby="deleting-title">
+  <form method="dialog">
+    <h2 id="deleting-title"></h2>
+    <p id="deleting-about" class="note"></p>
+    <div class="buttons"><button type="button" data-text="common.cancel" autofocus></button><button class="main" value="delete" data-text="version.delete"></button></div>
   </form>
 </dialog>
 <audio id="player"></audio>

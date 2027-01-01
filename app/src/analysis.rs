@@ -40,6 +40,11 @@ pub struct Request<'a> {
     pub task: &'a std::sync::Arc<scoregen_listen::task::Task>,
 }
 
+const HEARD_PIANO: &str = "heard-piano.json";
+const HEARD_SONG: &str = "heard-song.json";
+const HEARD_BAND: &str = "heard-band.json";
+const HEARD_RESTS: &str = "heard-rests.json";
+
 const RUNTIME: &str = if cfg!(windows) {
     "onnxruntime.dll"
 } else if cfg!(target_os = "macos") {
@@ -63,6 +68,23 @@ fn name(kind: scoregen_listen::Kind) -> &'static str {
         scoregen_listen::Kind::Instrumental => "instrumental",
         scoregen_listen::Kind::Band => "band",
     }
+}
+
+/// The number of the way in which a score of this kind is written now.
+pub fn way(kind: Option<&str>) -> u32 {
+    match kind.and_then(crate::analysis::kind) {
+        Some(scoregen_listen::Kind::Piano) => scoregen_core::build::TRANSCRIBING,
+        _ => scoregen_core::build::ARRANGING,
+    }
+}
+
+/// Whether a song of this kind can be written anew without hearing it again.
+pub fn is_heard(song: &std::path::Path, kind: Option<&str>) -> bool {
+    let needed: &[&str] = match kind.and_then(crate::analysis::kind) {
+        Some(scoregen_listen::Kind::Piano) => &[HEARD_PIANO],
+        _ => &[HEARD_SONG, HEARD_BAND, HEARD_RESTS],
+    };
+    needed.iter().all(|file| song.join(file).exists())
 }
 
 /// What was heard is kept, because hearing takes minutes and arranging it another way does not.
@@ -229,7 +251,7 @@ impl Listener {
         let shapeless = "error.no-beat";
         if kind == scoregen_listen::Kind::Piano {
             let mut heard: scoregen_core::quantize::Transcription =
-                once(&request.audio.with_file_name("heard-piano.json"), || {
+                once(&request.audio.with_file_name(HEARD_PIANO), || {
                     let models = self.models(request.task, &report)?;
                     report("step.transcribing".into());
                     Ok(scoregen_listen::transcribe(&models, &sound()?)?)
@@ -248,13 +270,13 @@ impl Listener {
         }
         // Not kept in a file, for they are large and only needed again if the analysis stops before the next step ends.
         let mut parts = None;
-        let mut lead: scoregen_core::lead::Lead<f32> = once(&request.audio.with_file_name("heard-song.json"), || {
+        let mut lead: scoregen_core::lead::Lead<f32> = once(&request.audio.with_file_name(HEARD_SONG), || {
             let (lead, found) = self.lead(&sound()?, request.task, &report)?;
             parts = Some(found);
             Ok(lead)
         })?;
         // Kept apart from the song, for songs that were heard before the parts were.
-        let band: scoregen_core::lead::Band = once(&request.audio.with_file_name("heard-band.json"), || {
+        let band: scoregen_core::lead::Band = once(&request.audio.with_file_name(HEARD_BAND), || {
             let models = self.models(request.task, &report)?;
             report("step.band".into());
             let parts = match parts {
@@ -263,7 +285,7 @@ impl Listener {
             };
             Ok(scoregen_listen::band(&models, &parts)?)
         })?;
-        lead.fills = once(&request.audio.with_file_name("heard-rests.json"), || {
+        lead.fills = once(&request.audio.with_file_name(HEARD_RESTS), || {
             Ok(scoregen_listen::passages(
                 &self.models(request.task, &report)?,
                 &sound()?,

@@ -61,6 +61,8 @@ async function refresh() {
   }
   if (songs.some(isUnderWay)) timer = setTimeout(() => refresh().catch(complain), 1000)
 }
+/** Also while it could not be written anew. */
+const hasScore = s => s.ready && !isUnderWay(s)
 const isUnderWay = s => s.state === 'waiting' || s.state === 'working'
 const say = (id, text) => { if ($(id).textContent !== text) $(id).textContent = text }
 
@@ -149,7 +151,7 @@ $('remove').onclick = async () => {
   if (await isSure(t('list.ask-remove', { n: list.length }), t('list.remove-about'), t('song.remove'))) await withEach(list, s => invoke('remove_song', { id: s.id }))
 }
 $('again').onclick = async () => {
-  const list = songs.filter(s => chosen.has(s.id) && s.state === 'ready'), others = chosen.size - list.length
+  const list = songs.filter(s => chosen.has(s.id) && hasScore(s)), others = chosen.size - list.length
   if (!list.length) return complain(t('list.none-to-convert'))
   const about = [t('list.arrangements-lost'), ...others ? [t('list.passed-over', { n: others })] : []].join('\n')
   if (!await isSure(t('list.ask-again', { n: list.length }), about, t('song.again'))) return
@@ -185,22 +187,23 @@ function draw(songs) {
   const held = document.activeElement.closest('.song'), place = [...$('songs').children].indexOf(held), control = controls(held).indexOf(document.activeElement)
   const rows = songs.map(s => {
     const about = s.kind ? `${t(kinds[s.kind])}${s.kind === 'band' && !s.vocal ? ` ${t('song.without-vocal')}` : ''} · ${t(s.kind === 'piano' ? 'song.transcribed' : 'song.arranged')}` : t('song.new')
-    const line = { ready: about, waiting: `${about} · ${t('song.waiting')}`, working: s.task?.stopping ? t('song.cancelling') : `${told(s.step)}…${minutes(s) ? ` ${t('song.minutes', { n: minutes(s) })}` : ''}${s.task?.on_processor ? ` · ${t('device.slow')}` : ''}`, cancelled: `${about} · ${t('song.cancelled')}`, unagreed: t('song.needs-model'), failed: t('song.failed', { detail: told(s.error) }) }[s.state]
+    const sign = s.outdated ? ` · ${t('anew.sign')}` : ''
+    const line = { ready: about + sign, waiting: `${about} · ${t('song.waiting')}`, working: s.task?.stopping ? t('song.cancelling') : `${told(s.step)}…${minutes(s) ? ` ${t('song.minutes', { n: minutes(s) })}` : ''}${s.task?.on_processor ? ` · ${t('device.slow')}` : ''}`, cancelled: `${about} · ${t('song.cancelled')}`, unagreed: t('song.needs-model'), failed: t('song.failed', { detail: told(s.error) }) }[s.state]
     const what = element('div', { className: 'what' }, element('b', { textContent: s.title }), element('span', { className: s.state === 'failed' ? 'bad small' : 'soft small', textContent: line }))
     if (choosing) {
       const box = element('input', { type: 'checkbox', value: s.id, checked: chosen.has(s.id), onchange: () => { chosen[box.checked ? 'add' : 'delete'](s.id); count() } })
       return element('label', { className: 'song' }, box, what)
     }
     const row = element('div', { className: 'song' }, what)
-    if (s.state === 'ready') {
-      const last = s.short && localStorage.getItem(`version:${s.id}`) || 'full'
+    if (hasScore(s)) {
+      const last = ['full', ...s.short ? ['short'] : [], ...s.earlier.map(e => e.name)].find(version => version === localStorage.getItem(`version:${s.id}`)) ?? 'full'
       row.append(element('a', { className: 'button main', href: `editor.html?id=${s.id}&version=${last}`, textContent: t('song.open') }))
       row.append(element('button', { textContent: t('song.again'), title: t('song.again-about'), onclick: () => convert(s) }))
     }
     if (s.state === 'unagreed') row.append(element('button', { className: 'main', textContent: t('song.get-model'), onclick: () => agreement().catch(complain) }))
-    if (s.state === 'failed') row.append(element('button', { textContent: t('song.retry'), onclick: () => act('retry', { id: s.id }) }))
+    if (s.state === 'failed' && !s.ready) row.append(element('button', { textContent: t('song.retry'), onclick: () => act('retry', { id: s.id }) }))
     if (s.state === 'cancelled') row.append(element('button', { className: 'main', textContent: t('song.start'), onclick: () => { mayAsk(); act('retry', { id: s.id }) } }))
-    if (isUnderWay(s)) row.append(element('button', { textContent: t('common.cancel'), ariaLabel: t('song.cancel-named', s), disabled: s.task?.stopping ?? false, onclick: () => act('cancel', { id: s.id }) }))
+    if (isUnderWay(s) || s.state === 'unagreed' && s.ready) row.append(element('button', { textContent: t('common.cancel'), ariaLabel: t('song.cancel-named', s), disabled: s.task?.stopping ?? false, onclick: () => act('cancel', { id: s.id }) }))
     row.append(element('button', { textContent: t('song.remove'), ariaLabel: t('song.remove-named', s), onclick: () => remove(s) }))
     return row
   })

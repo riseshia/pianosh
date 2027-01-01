@@ -108,6 +108,31 @@ struct Arrangement {
 }
 
 impl Saved {
+    fn saved_levels(&self) -> Vec<usize> {
+        let open = self.open.and_then(|i| self.arrangements.as_ref()?.get(i));
+        open.map_or_else(|| vec![0; self.levels.len()], |a| a.levels.clone())
+    }
+
+    /// Whether there are choices that are in no arrangement.
+    pub fn is_unsaved(&self) -> bool {
+        // Before there were arrangements, choices were saved as they were made.
+        self.arrangements.is_some() && self.levels != self.saved_levels()
+    }
+
+    /// Only the arrangements, with one of them open, if there are any.
+    pub fn without_original(mut self) -> Option<Self> {
+        let Some(arrangements) = &self.arrangements else {
+            return self.levels.iter().any(|level| *level != 0).then_some(self);
+        };
+        if arrangements.is_empty() {
+            return None;
+        }
+        self.open = self.open.filter(|i| *i < arrangements.len()).or(Some(0));
+        self.levels = self.saved_levels();
+        self.latest = None;
+        Some(self)
+    }
+
     /// The highest number that an arrangement has.
     pub fn highest_number(&self) -> usize {
         self.arrangements.iter().flatten().map(|a| a.number).max().unwrap_or(0)
