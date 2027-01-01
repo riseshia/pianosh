@@ -149,6 +149,21 @@ fn analyse_as(library: Library, id: &str, kind: &str, vocal: bool) -> Result<(),
 }
 
 #[tauri::command(async)]
+fn write_anew(library: Library, id: &str, keep: bool) -> Result<(), scoregen_core::message::Message> {
+    library.write_anew(id, keep)
+}
+
+#[tauri::command(async)]
+fn decline_offer(library: Library, id: &str) -> Result<(), scoregen_core::message::Message> {
+    library.decline(id)
+}
+
+#[tauri::command(async)]
+fn delete_earlier(library: Library, open: Open) -> Result<(), scoregen_core::message::Message> {
+    library.delete_earlier(&open.id, &open.version)
+}
+
+#[tauri::command(async)]
 fn set_title(library: Library, id: &str, title: String) -> Result<(), scoregen_core::message::Message> {
     library.set_title(id, title)
 }
@@ -171,12 +186,12 @@ fn remove_song(library: Library, id: &str) -> Result<(), scoregen_core::message:
 #[tauri::command(async)]
 fn state(library: Library, open: Open) -> Changed {
     // Kept at once, because the first proposals were made just now.
-    library.change(&open.id, open.version, |_| Ok(()))
+    library.change(&open.id, &open.version, |_| Ok(()))
 }
 
 #[tauri::command(async)]
 fn set_stage(library: Library, open: Open, stage: usize, section: Option<usize>, everywhere: bool) -> Changed {
-    library.change(&open.id, open.version, |session| {
+    library.change(&open.id, &open.version, |session| {
         if !session.has(section, stage) {
             return Err(NO_STAGE.into());
         }
@@ -187,7 +202,7 @@ fn set_stage(library: Library, open: Open, stage: usize, section: Option<usize>,
 
 #[tauri::command(async)]
 fn propose(library: Library, open: Open, section: usize, wanted: Option<usize>) -> Changed {
-    library.change(&open.id, open.version, |session| {
+    library.change(&open.id, &open.version, |session| {
         if !session.has(Some(section), 0) || wanted.is_some_and(|w| w > 2) {
             return Err(NO_STAGE.into());
         }
@@ -199,7 +214,7 @@ fn propose(library: Library, open: Open, section: usize, wanted: Option<usize>) 
 
 #[tauri::command(async)]
 fn match_others(library: Library, open: Open) -> Changed {
-    library.change(&open.id, open.version, |session| {
+    library.change(&open.id, &open.version, |session| {
         session.match_others();
         Ok(())
     })
@@ -207,7 +222,7 @@ fn match_others(library: Library, open: Open) -> Changed {
 
 #[tauri::command(async)]
 fn undo(library: Library, open: Open) -> Changed {
-    library.change(&open.id, open.version, |session| {
+    library.change(&open.id, &open.version, |session| {
         session.undo();
         Ok(())
     })
@@ -215,7 +230,7 @@ fn undo(library: Library, open: Open) -> Changed {
 
 #[tauri::command(async)]
 fn redo(library: Library, open: Open) -> Changed {
-    library.change(&open.id, open.version, |session| {
+    library.change(&open.id, &open.version, |session| {
         session.redo();
         Ok(())
     })
@@ -226,12 +241,12 @@ fn arrangements(
     library: Library,
     open: Open,
 ) -> Result<scoregen_core::session::Arrangements, scoregen_core::message::Message> {
-    library.with(&open.id, open.version, |session| Ok(session.arrangements()))
+    library.with(&open.id, &open.version, |session| Ok(session.arrangements()))
 }
 
 #[tauri::command(async)]
 fn open_arrangement(library: Library, open: Open, index: Option<usize>) -> Changed {
-    library.change(&open.id, open.version, |session| {
+    library.change(&open.id, &open.version, |session| {
         session.open(index);
         Ok(())
     })
@@ -239,7 +254,7 @@ fn open_arrangement(library: Library, open: Open, index: Option<usize>) -> Chang
 
 #[tauri::command(async)]
 fn save_arrangement(library: Library, open: Open) -> Changed {
-    library.change(&open.id, open.version, |session| {
+    library.change(&open.id, &open.version, |session| {
         session.save();
         Ok(())
     })
@@ -247,7 +262,7 @@ fn save_arrangement(library: Library, open: Open) -> Changed {
 
 #[tauri::command(async)]
 fn save_new_arrangement(library: Library, open: Open, name: Option<String>) -> Changed {
-    library.change(&open.id, open.version, |session| {
+    library.change(&open.id, &open.version, |session| {
         session.save_as_new(name);
         Ok(())
     })
@@ -255,7 +270,7 @@ fn save_new_arrangement(library: Library, open: Open, name: Option<String>) -> C
 
 #[tauri::command(async)]
 fn rename_arrangement(library: Library, open: Open, name: Option<String>) -> Changed {
-    library.change(&open.id, open.version, |session| {
+    library.change(&open.id, &open.version, |session| {
         session.rename(name);
         Ok(())
     })
@@ -263,10 +278,7 @@ fn rename_arrangement(library: Library, open: Open, name: Option<String>) -> Cha
 
 #[tauri::command(async)]
 fn delete_arrangement(library: Library, open: Open) -> Changed {
-    library.change(&open.id, open.version, |session| {
-        session.delete();
-        Ok(())
-    })
+    library.delete_arrangement(&open.id, &open.version)
 }
 
 #[tauri::command(async)]
@@ -276,7 +288,7 @@ fn score(
     passage: Passage,
     against: Option<scoregen_core::session::Against>,
 ) -> Result<Written, scoregen_core::message::Message> {
-    library.with(&open.id, open.version, |session| {
+    library.with(&open.id, &open.version, |session| {
         passage.check(session)?;
         if against.as_ref().is_some_and(|a| !session.has_all(a)) {
             return Err(NO_STAGE.into());
@@ -298,7 +310,7 @@ fn sound(
     open: Open,
     passage: Passage,
 ) -> Result<tauri::ipc::Response, scoregen_core::message::Message> {
-    let notes = library.with(&open.id, open.version, |session| {
+    let notes = library.with(&open.id, &open.version, |session| {
         passage.check(session)?;
         Ok(session.sounding(&session.excerpt(passage.first, passage.count, passage.preview)))
     })?;
@@ -307,7 +319,7 @@ fn sound(
 
 #[tauri::command(async)]
 fn file_name(library: Library, open: Open, arrangement: &str) -> Result<String, scoregen_core::message::Message> {
-    library.with(&open.id, open.version, |session| Ok(session.file_name(arrangement)))
+    library.with(&open.id, &open.version, |session| Ok(session.file_name(arrangement)))
 }
 
 fn write(path: &std::path::Path, bytes: &[u8]) -> Result<(), scoregen_core::message::Message> {
@@ -320,7 +332,7 @@ fn save_musicxml(
     open: Open,
     path: std::path::PathBuf,
 ) -> Result<(), scoregen_core::message::Message> {
-    let text = library.with(&open.id, open.version, |session| {
+    let text = library.with(&open.id, &open.version, |session| {
         let bars = session.song().bars.len();
         Ok(session.musicxml(0, bars, None, None, library.finger_numbers()).0)
     })?;
@@ -383,6 +395,9 @@ fn main() {
             open_update_page,
             add_song,
             analyse_as,
+            write_anew,
+            decline_offer,
+            delete_earlier,
             set_title,
             cancel,
             retry,
