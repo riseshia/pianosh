@@ -172,7 +172,7 @@ A song in which no chorus follows a verse has no short version.
 |---|---|---|
 | Heard | The pitch of the separated voice, and a person's piano version | A sung note that is missing, wrong or in another octave |
 | Converted | The analysis | A figure of the band is missing, a silence is played through, the singer is covered |
-| Arranged | The original score | A sung note is lost, a grip is out of reach, a repeated bar is changed differently, an easier version is not easier |
+| Arranged | The original score | A sung note is lost, a grip is out of reach, a repeated bar is changed differently, an easier version is not easier, the left hand of the Original jumps over an octave within half a second more than 20 times a minute |
 | Shown | The written bars | A bar is not full |
 | Shortened | The full song | A phrase comes twice, a jump cuts a phrase or a sung note, the end does not come to rest, or is louder than what goes before though the recording goes on |
 

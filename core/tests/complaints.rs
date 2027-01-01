@@ -1678,6 +1678,18 @@ mod the_judge {
         assert_finds(&figure, "original: figure of the band missing in bar 10");
         let empty = found(|_, song| song.notes.retain(|n| !(5 * 96 - 48..6 * 96).contains(&n.start)));
         assert_finds(&empty, "original: empty bar in bar 6");
+        let hopping = |wide: i32| {
+            found(|_, song| {
+                song.notes.retain(|n| n.velocity == 96);
+                let left: Vec<_> = (0..23 * 8)
+                    .map(|i| note(1, f64::from(i) / 2.0, 0.5, 36 + i % 2 * wide))
+                    .collect();
+                song.left = Some(left.iter().map(scoregen_core::note::place).collect());
+                song.notes.extend(left);
+            })
+        };
+        assert_finds(&hopping(14), "original: jumps more than a pianist");
+        assert!(!hopping(12).iter().any(|f| f.contains("jumps more")));
         let end = found(|_, song| song.notes.retain(|n| n.start < 22 * 96));
         assert_finds(&end, "original: empty bars at the end in bar 23");
         let covered = found(|_, song| {

@@ -145,6 +145,9 @@ pub fn judge(lead: &crate::score::Lead, song: &scoregen_core::session::Song, wit
         .insert("rhythm of the bass kept".to_string(), first.bass_rhythm());
     judgement.faults.extend(first.lost_tune());
     judgement.faults.extend(first.empty_bars());
+    judgement
+        .faults
+        .extend(crate::arranged::jumps(&first, &original.1, song));
     judgement.faults.extend(first.wrong_pace(&played, recorded));
     let mut efforts = vec![];
     let heard = song.heard.as_ref().unwrap_or(&song.notes);

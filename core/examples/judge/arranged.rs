@@ -237,6 +237,41 @@ pub fn unplayable(
         .collect()
 }
 
+/// A left hand that jumps over an octave at speed more often than pianists do. Once is playable, and so is each jump by
+/// itself: `unplayable` finds the others.
+pub fn jumps(
+    score: &crate::score::Score<'_>,
+    left: &[scoregen_core::note::Note],
+    song: &scoregen_core::session::Song,
+) -> Vec<crate::score::Fault> {
+    /// In seconds. With more time the eye can go first.
+    const FAST: f64 = 0.5;
+    /// A minute. In twelve songs, the versions of pianists have 30 on average, but those are not for amateurs.
+    const MOST: f64 = 20.0;
+    let strokes = scoregen_core::note::group_by_start(left);
+    // Twice the middle of the hand.
+    let middle = |grip: &[scoregen_core::note::Note]| grip[0].pitch + grip[grip.len() - 1].pitch;
+    let fast: Vec<i32> = strokes
+        .windows(2)
+        .filter(|w| beat(w[1].0 - w[0].0) * song.seconds_per_beat < FAST)
+        .filter(|w| (middle(&w[1].1) - middle(&w[0].1)).abs() > 2 * 12)
+        .map(|w| w[1].0)
+        .collect();
+    let [first, .., last] = &strokes[..] else {
+        return vec![];
+    };
+    let minutes = beat(last.0 - first.0) * song.seconds_per_beat / 60.0;
+    let often = fast.len() as f64 / minutes;
+    if often <= MOST {
+        return vec![];
+    }
+    let detail = format!("{often:.0} a minute");
+    vec![crate::score::Fault {
+        bar: 0,
+        ..score.fault("jumps more than a pianist", 0.0, often, detail)
+    }]
+}
+
 /// Notes of the tune that ring on over the next step of it, and what rings into a silence of the band.
 pub fn blurred(
     score: &crate::score::Score<'_>,
