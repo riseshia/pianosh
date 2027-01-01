@@ -2068,7 +2068,7 @@ mod the_judge {
     fn finds_bars_that_are_not_full() {
         let (lead, song) = super::converted(super::song());
         let session = crate::arranged::session(&song);
-        let (xml, _) = session.musicxml(0, super::BARS, None, None, false);
+        let (xml, _) = session.musicxml(0, super::BARS, None, None, Default::default());
         let hands = crate::arranged::version(&session, 0);
         let score = crate::score::Score::new("", &lead, &song, &hands);
         assert!(crate::arranged::wrong_lengths(&score, &xml).is_empty());

@@ -21,7 +21,7 @@ impl Name {
 pub type Names = std::collections::BTreeMap<(i32, i32), crate::spelling::Name>;
 
 /// Position on the line of fifths (F -1, C 0, G 1, ...) of the spelling closest to a center.
-fn fifths_in(pitch: i32, center: f64) -> i32 {
+pub(crate) fn fifths_in(pitch: i32, center: f64) -> i32 {
     (-15..20)
         .filter(|f| (f * 7_i32).rem_euclid(12) == pitch % 12)
         .fold(None, |best: Option<i32>, f| match best {
@@ -37,7 +37,21 @@ pub fn alter_in_key(step: char, sharps: i32) -> i32 {
     (sharps - position + 6).div_euclid(7)
 }
 
-fn name(pitch: i32, fifths: i32) -> crate::spelling::Name {
+/// Where the names of a key lie on the line of fifths.
+pub(crate) fn center(sharps: i32) -> f64 {
+    f64::from(sharps + 2)
+}
+
+/// The same key of the piano without double sharps and flats.
+pub(crate) fn with_one_sign(fifths: i32) -> i32 {
+    match fifths {
+        ..-8 => fifths + 12,
+        13.. => fifths - 12,
+        _ => fifths,
+    }
+}
+
+pub(crate) fn name(pitch: i32, fifths: i32) -> crate::spelling::Name {
     let alter = (fifths + 1).div_euclid(7);
     crate::spelling::Name {
         step: STEPS_BY_FIFTHS[(fifths + 1).rem_euclid(7) as usize],
@@ -57,7 +71,7 @@ pub fn spell(notes: &[crate::note::Note], bars: &[crate::note::Bar], signatures:
     let first_from = |position: i32| ordered.partition_point(|n| n.start < position);
     let mut names = crate::spelling::Names::new();
     for (bar, &sharps) in bars.iter().zip(signatures) {
-        let center = f64::from(sharps + 2);
+        let center = crate::spelling::center(sharps);
         let scale = sharps - 1..sharps + 6;
         for n in &ordered[first_from(bar.start)..first_from(bar.start + bar.beats * TICKS)] {
             let mut fifths = fifths_in(n.pitch, center);

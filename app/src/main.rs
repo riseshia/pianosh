@@ -77,13 +77,17 @@ fn set_hand(library: Library, size: scoregen_core::hand::Size) -> Result<(), sco
 }
 
 #[tauri::command]
-fn finger_numbers(library: Library) -> bool {
-    library.finger_numbers()
+fn extras(library: Library) -> scoregen_core::session::Extras {
+    library.extras()
 }
 
 #[tauri::command(async)]
-fn set_finger_numbers(library: Library, shown: bool) -> Result<(), scoregen_core::message::Message> {
-    library.set_finger_numbers(shown)
+fn show_extra(
+    library: Library,
+    extra: crate::library::Extra,
+    shown: bool,
+) -> Result<(), scoregen_core::message::Message> {
+    library.show_extra(extra, shown)
 }
 
 #[tauri::command(async)]
@@ -286,7 +290,7 @@ fn score(
             passage.count,
             passage.preview,
             against.as_ref(),
-            library.finger_numbers(),
+            library.extras(),
         );
         Ok(Written { musicxml, gaps })
     })
@@ -322,7 +326,7 @@ fn save_musicxml(
 ) -> Result<(), scoregen_core::message::Message> {
     let text = library.with(&open.id, open.version, |session| {
         let bars = session.song().bars.len();
-        Ok(session.musicxml(0, bars, None, None, library.finger_numbers()).0)
+        Ok(session.musicxml(0, bars, None, None, library.extras()).0)
     })?;
     write(&path, text.as_bytes())
 }
@@ -371,8 +375,8 @@ fn main() {
             device,
             hand,
             set_hand,
-            finger_numbers,
-            set_finger_numbers,
+            extras,
+            show_extra,
             open_model_folder,
             delete_model,
             app_version,

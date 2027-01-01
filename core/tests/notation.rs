@@ -53,6 +53,7 @@ fn compared(
         swings: false,
         against,
         fingers_for: None,
+        chords: &[],
     }
     .to_musicxml()
 }
@@ -292,6 +293,7 @@ fn finger_numbers_add_nothing_else() {
             swings: false,
             against: None,
             fingers_for,
+            chords: &[],
         };
         score.to_musicxml()
     };
@@ -340,6 +342,7 @@ fn an_upbeat_has_the_meter_of_the_song_and_is_not_counted() {
             swings: false,
             against: None,
             fingers_for: None,
+            chords: &[],
         }
         .to_musicxml();
         let inside = |text: &str, tag: &str, end: &str| {

@@ -183,6 +183,10 @@ cargo run --release -p scoregen-core --example hand
 
 If the player wants them, `core/src/finger_numbers.rs` prints the fingers of this model for the hand span in the settings. It follows printed music, where a number says where the hand goes and the rest follows from it. The first note, and the first after a rest of a beat, get one. After that, a note gets one only if another finger lies over its key than readers would expect from the notes before: where the thumb passes under, where the hand moves or opens, or where a key is struck again with another finger. A chord gets none if it is no wider than a fifth, or if the thumb and the little finger take its outer keys. A move that was there in the last four bars gets none either.
 
+### Chord names
+
+`core/src/chord_names.rs` names the chords that the chord model heard, in the key of the bar. At nine in ten chord changes the lowest note of pianists who play the song is the root or the bass of the name. Without heard chords, as in piano recordings, the app guesses chords from the notes for its accompaniment. That guess is not printed: made from one pianist's notes, it fits the lowest note of another at only 73% of its changes, and it has the root of the heard chord at only two thirds.
+
 ### Making a song easier
 
 `core/src/ease.rs` makes the **A little easier** and **Easy** arrangements with the same model. **A little easier** aims at an effort 0.1 below that of the song, within 0.6 and 0.75 of the limits. **Easy** aims at 0.6, and goes down to 0.5 only if it would otherwise be hardly easier than **A little easier**, because a low aim costs rhythm. Each changes only what is above that, and the same way in every bar with that rhythm. The tune and the first bass note of each bar stay.
@@ -247,7 +251,7 @@ Songs and settings are stored in the app data folder (`%APPDATA%\dev.pianosh.app
 | `songs/<id>/analysis.json` | Generated score |
 | `songs/<id>/full.json`, `short.json` | Saved arrangements of the full and the shortened song, and the changes that are not saved yet |
 | `songs/hand.json` | Hand span |
-| `songs/finger-numbers.json` | Whether scores have finger numbers |
+| `songs/finger-numbers.json`, `songs/chord-names.json` | Whether scores have finger numbers and chord names |
 | `update.json` | When the app last looked for a new version, and what it found |
 | `window.json` | Position and size of the window, and whether it was maximized |
 | `models/` | Downloaded weights of the models |

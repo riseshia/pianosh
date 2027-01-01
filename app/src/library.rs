@@ -166,11 +166,34 @@ pub struct Library {
     sessions: std::sync::Mutex<Sessions>,
     listener: crate::analysis::Listener,
     hand: std::sync::Mutex<scoregen_core::hand::Size>,
-    finger_numbers: std::sync::atomic::AtomicBool,
+    extras: std::sync::Mutex<scoregen_core::session::Extras>,
+}
+
+/// One of `Extras`.
+#[derive(Clone, Copy, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Extra {
+    FingerNumbers,
+    ChordNames,
+}
+
+impl Extra {
+    fn file(self) -> &'static str {
+        match self {
+            Self::FingerNumbers => "finger-numbers.json",
+            Self::ChordNames => "chord-names.json",
+        }
+    }
+
+    fn of(self, extras: &mut scoregen_core::session::Extras) -> &mut bool {
+        match self {
+            Self::FingerNumbers => &mut extras.finger_numbers,
+            Self::ChordNames => &mut extras.chord_names,
+        }
+    }
 }
 
 const HAND: &str = "hand.json";
-const FINGER_NUMBERS: &str = "finger-numbers.json";
 const FELL_BACK: &str = "fell-back.json";
 /// At the end of the name of a folder that is being deleted, for the app may be closed before that is done.
 const REMOVED: &str = ".removed";
@@ -246,7 +269,15 @@ impl Library {
             .ok()
             .and_then(|text| serde_json::from_str(&text).ok())
             .unwrap_or_default();
-        let finger_numbers = std::fs::read_to_string(folder.join(FINGER_NUMBERS)).is_ok_and(|text| text == "true");
+        let mut extras = scoregen_core::session::Extras::default();
+        for extra in [Extra::FingerNumbers, Extra::ChordNames] {
+            if let Some(shown) = std::fs::read_to_string(folder.join(extra.file()))
+                .ok()
+                .and_then(|text| serde_json::from_str(&text).ok())
+            {
+                *extra.of(&mut extras) = shown;
+            }
+        }
         let library = std::sync::Arc::new(Self {
             folder,
             _only: only,
@@ -255,7 +286,7 @@ impl Library {
             sessions: std::sync::Mutex::default(),
             listener,
             hand: hand.into(),
-            finger_numbers: finger_numbers.into(),
+            extras: extras.into(),
         });
         // One worker, because two analyses at once would not fit on a graphics card.
         let worker = library.clone();
@@ -659,14 +690,14 @@ impl Library {
         Ok(())
     }
 
-    /// Whether scores have finger numbers.
-    pub fn finger_numbers(&self) -> bool {
-        self.finger_numbers.load(std::sync::atomic::Ordering::Relaxed)
+    /// What scores show besides the notes.
+    pub fn extras(&self) -> scoregen_core::session::Extras {
+        *lock(&self.extras)
     }
 
-    pub fn set_finger_numbers(&self, shown: bool) -> Result<(), scoregen_core::message::Message> {
-        write(&self.folder.join(FINGER_NUMBERS), &shown)?;
-        self.finger_numbers.store(shown, std::sync::atomic::Ordering::Relaxed);
+    pub fn show_extra(&self, extra: Extra, shown: bool) -> Result<(), scoregen_core::message::Message> {
+        write(&self.folder.join(extra.file()), &shown)?;
+        *extra.of(&mut lock(&self.extras)) = shown;
         Ok(())
     }
 
@@ -1013,18 +1044,21 @@ mod tests {
     }
 
     #[test]
-    fn finger_numbers_are_off_until_they_are_wanted() {
-        let (folder, _held) = begin("fingers");
+    fn scores_show_only_the_extras_that_are_wanted() {
+        let (folder, _held) = begin("extras");
         let library = open(&folder);
-        assert!(!library.finger_numbers());
-        library.set_finger_numbers(true).unwrap();
-        assert!(library.finger_numbers());
-        let kept = std::fs::read_to_string(folder.join("songs").join(super::FINGER_NUMBERS)).unwrap();
-        // As another start of the app finds it.
+        let mut wanted = scoregen_core::session::Extras::default();
+        assert_eq!(library.extras(), wanted);
         let again = folder.join("again/songs");
         std::fs::create_dir_all(&again).unwrap();
-        std::fs::write(again.join(super::FINGER_NUMBERS), kept).unwrap();
-        assert!(open(&folder.join("again")).finger_numbers());
+        for extra in [super::Extra::FingerNumbers, super::Extra::ChordNames] {
+            library.show_extra(extra, true).unwrap();
+            *extra.of(&mut wanted) = true;
+            assert_eq!(library.extras(), wanted);
+            std::fs::copy(folder.join("songs").join(extra.file()), again.join(extra.file())).unwrap();
+        }
+        // Another start of the app finds them.
+        assert_eq!(open(&folder.join("again")).extras(), wanted);
         std::fs::remove_dir_all(folder).unwrap();
     }
 
@@ -1129,7 +1163,7 @@ mod tests {
         library.change(&id, version, choose).unwrap();
         library.set_title(&id, "A & B".into()).unwrap();
         let look = |session: &mut scoregen_core::session::Session| {
-            let xml = session.musicxml(0, 1, None, None, false).0;
+            let xml = session.musicxml(0, 1, None, None, Default::default()).0;
             assert!(xml.contains("<work-title>A &amp; B</work-title>"));
             let shelf = session.arrangements();
             Ok((session.state().sections[0].stage, shelf.unsaved, shelf.undoable))

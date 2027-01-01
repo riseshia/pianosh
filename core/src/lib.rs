@@ -5,6 +5,7 @@ pub mod balance;
 pub mod bars;
 pub mod beats;
 pub mod build;
+pub mod chord_names;
 pub mod compose;
 pub mod difficulty;
 pub mod ease;

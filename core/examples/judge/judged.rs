@@ -180,7 +180,7 @@ pub fn judge(lead: &crate::score::Lead, song: &scoregen_core::session::Song, wit
             efforts.push(crate::arranged::effort(song, &hands));
             judgement.numbers.insert(format!("effort of {name}"), efforts[i]);
         }
-        let (xml, _) = session.musicxml(0, song.bars.len(), Some(shown), None, false);
+        let (xml, _) = session.musicxml(0, song.bars.len(), Some(shown), None, Default::default());
         faults.extend(crate::arranged::wrong_lengths(&score, &xml));
     }
     let names = crate::arranged::VERSIONS.map(|v| v.0);

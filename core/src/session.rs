@@ -130,6 +130,13 @@ pub struct Preview {
     pub everywhere: bool,
 }
 
+/// What a score can show besides the notes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize)]
+pub struct Extras {
+    pub finger_numbers: bool,
+    pub chord_names: bool,
+}
+
 /// Notes to compare with: these stages of all sections, or the current ones, with the preview.
 #[derive(Clone, Debug, serde::Deserialize)]
 pub struct Against {
@@ -206,6 +213,8 @@ pub struct Session {
     stages: Vec<crate::arrange::HandPair>,
     stage_difficulties: Vec<Vec<f64>>,
     signatures: Vec<i32>,
+    /// Those that the song has no chords for are guessed from the notes, which is not good enough to print them.
+    heard_chords: crate::restyle::Harmony,
     /// For each section, all that have its phrase, itself included.
     phrases: Vec<Vec<usize>>,
     parts: Vec<(usize, usize)>,
@@ -288,6 +297,7 @@ impl Session {
         let pools = crate::threads::at_once(passages.len(), |s| {
             crate::propose::Pool::new(&passages[s], song.seconds_per_beat)
         });
+        let heard_chords = song.harmony.clone();
         if song.harmony.is_empty() {
             let guessed = song.bars.iter();
             song.harmony = guessed
@@ -301,6 +311,7 @@ impl Session {
             stages,
             stage_difficulties: vec![],
             signatures,
+            heard_chords,
             pools,
             passages,
             proposals: (0..sections).map(|_| vec![]).collect(),
@@ -911,7 +922,7 @@ impl Session {
         count: usize,
         preview: Option<crate::session::Preview>,
         against: Option<&crate::session::Against>,
-        with_fingers: bool,
+        extras: crate::session::Extras,
     ) -> (String, Vec<f64>) {
         let (right, left) = self.hands(preview);
         let against = against.map(|a| self.hands_at(a.levels.as_ref().unwrap_or(&self.levels), a.preview));
@@ -936,7 +947,8 @@ impl Session {
             pedal: &crate::pedal::pedal_changes(&right, &left, bars, &self.song.harmony),
             // Easier hands may have no sixteenths left to swing.
             against: against.as_ref(),
-            fingers_for: with_fingers.then_some(self.size),
+            chords: if extras.chord_names { &self.heard_chords } else { &[] },
+            fingers_for: extras.finger_numbers.then_some(self.size),
             swings: self.song.swing > crate::swing::STRAIGHT
                 && right.iter().chain(&left).any(|n| n.start % (TICKS / 2) != 0),
         };

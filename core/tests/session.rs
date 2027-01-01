@@ -494,3 +494,44 @@ fn what_an_earlier_version_stored_can_be_opened() {
     let excerpt = session.excerpt(0, session.song().bars.len(), None);
     assert!(!excerpt.pedal.is_empty() && !session.sounding(&excerpt).is_empty());
 }
+
+#[test]
+fn chords_are_named_where_they_were_heard_and_change() {
+    let mut song = recordings().swap_remove(0).song;
+    let written = |song: &scoregen_core::session::Song, chord_names| {
+        let session = scoregen_core::session::Session::with_stages(song.clone(), HAND);
+        let extras = scoregen_core::session::Extras {
+            chord_names,
+            ..Default::default()
+        };
+        session.musicxml(0, song.bars.len(), None, None, extras).0
+    };
+    // What is guessed from the notes is not printed.
+    assert!(song.harmony.is_empty() && !written(&song, true).contains("<harmony"));
+    let change = |start: i32, end: i32, chord: [i32; 3], bass| scoregen_core::restyle::Change {
+        start,
+        end,
+        bass,
+        chord: chord.to_vec(),
+    };
+    let (c, g) = ([0, 4, 7], [7, 11, 2]);
+    song.harmony = vec![
+        change(0, 96, c, 0),
+        change(96, 144, c, 0),
+        change(144, 192, g, 11),
+        change(192, 240, c, 0),
+        // Nothing was heard before the next.
+        change(264, 288, c, 0),
+    ];
+    let (without, with) = (written(&song, false), written(&song, true));
+    let names: Vec<_> = with.split("<harmony").skip(1).collect();
+    assert_eq!(names.len(), 4);
+    assert!(names[1].contains("<root-step>G</root-step>") && names[1].contains("<bass-step>B</bass-step>"));
+    assert_eq!(names[1].split("<offset>").nth(1).unwrap().split('<').next(), Some("48"));
+    // Nothing else is changed by them.
+    let mut left_out = with.clone();
+    while let Some((before, rest)) = left_out.split_once("<harmony") {
+        left_out = [before, rest.split_once("</harmony>").unwrap().1].concat();
+    }
+    assert_eq!(left_out, without);
+}

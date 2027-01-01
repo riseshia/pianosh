@@ -71,6 +71,8 @@ pub struct Score<'a> {
     pub against: Option<&'a crate::arrange::HandPair>,
     /// The hand to print finger numbers for, if they are wanted.
     pub fingers_for: Option<crate::hand::Size>,
+    /// The chords to write above the staff.
+    pub chords: &'a [crate::restyle::Change],
 }
 
 pub const CHANGED: &str = "#D9540B";
@@ -560,6 +562,7 @@ impl Score<'_> {
             let _ = write!(out, "<measure number=\"{number}\"{implicit}>");
             self.write_attributes(&mut out, index);
             self.write_directions(&mut out, index);
+            self.write_chords(&mut out, index);
             self.write_voices(&mut out, index, &voices, &names, &fingers);
             self.write_barline(&mut out, index);
             out.push_str("</measure>\n");
@@ -670,6 +673,42 @@ impl Score<'_> {
                     out.push_str(&direction("above", &mark, position - bar.start, 1, None));
                 }
             }
+        }
+    }
+
+    /// A name stays in force until the next, so a chord that goes on has none.
+    fn write_chords(&self, out: &mut String, index: usize) {
+        use std::fmt::Write;
+        let bar = self.bars[index];
+        let letter = |out: &mut String, part: &str, (step, alter): (char, i32)| {
+            let _ = write!(out, "<{part}><{part}-step>{step}</{part}-step>");
+            if alter != 0 {
+                let _ = write!(out, "<{part}-alter>{alter}</{part}-alter>");
+            }
+            let _ = write!(out, "</{part}>");
+        };
+        for (i, now) in self.chords.iter().enumerate() {
+            let goes_on = |before: &crate::restyle::Change| {
+                before.end == now.start && (&before.chord, before.bass) == (&now.chord, now.bass)
+            };
+            if !(bar.start..crate::restyle::bar_end(bar)).contains(&now.start) || i > 0 && goes_on(&self.chords[i - 1])
+            {
+                continue;
+            }
+            let Some(name) = crate::chord_names::chord_name(&now.chord, now.bass, self.signatures[index]) else {
+                continue;
+            };
+            out.push_str("<harmony placement=\"above\">");
+            letter(out, "root", name.root);
+            let _ = write!(out, "<kind text=\"{}\">{}</kind>", name.kind, name.musicxml_kind);
+            if let Some(bass) = name.bass {
+                letter(out, "bass", bass);
+            }
+            let _ = write!(
+                out,
+                "<offset>{}</offset><staff>1</staff></harmony>",
+                now.start - bar.start
+            );
         }
     }
 
