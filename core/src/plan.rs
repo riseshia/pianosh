@@ -1,7 +1,7 @@
 //! The left hand of a composed piano version, planned phrase by phrase before any upper tone is chosen.
 //!
-//! Each phrase says a rhythm of two bars that the band has, over a line of low notes. It has one high point, and
-//! breathes at its end. Only then are the tones above the low notes found.
+//! Each section says one idea of two bars over and over, a rhythm and a motion that the band has, over a line of low
+//! notes. Loudness only changes how many keys a stroke has. Only then are the tones above the low notes found.
 
 /// Everything here is counted in eighths.
 const EIGHTH: i32 = crate::note::TICKS / 2;
@@ -16,14 +16,94 @@ struct Phrase {
     peak: usize,
     /// Whether the next one is louder, so that there is no time to breathe.
     leads_on: bool,
-    answer: std::ops::Range<i32>,
+}
+
+/// A stroke of the two bars that a section repeats.
+struct Place {
+    at: usize,
+    role: Role,
+    /// How high the band is there.
+    height: Option<f64>,
+}
+
+type Bar = std::collections::BTreeSet<usize>;
+
+/// The rhythm of two bars.
+struct Idea {
+    bars: [Bar; 2],
+    /// Places where the chord often changes. They are never given up.
+    low: Bar,
+    /// How strong each place is in the two bars.
+    strengths: [Vec<f64>; 2],
+    /// The bars of the song that begin two such bars.
+    pairs: Vec<usize>,
+    loudness: f64,
+}
+
+impl Idea {
+    /// The same with one place more, one less or one moved in each bar. What is louder rather gets more.
+    fn others(&self, is_louder: bool) -> impl Iterator<Item = [Bar; 2]> {
+        // Which of the strongest free places comes in, and whether the weakest one goes.
+        let [more, moved, far, less, even_more] = [
+            (Some(0), false),
+            (Some(0), true),
+            (Some(1), true),
+            (None, true),
+            (Some(1), false),
+        ];
+        let changes = if is_louder {
+            [more, moved, far, less, even_more]
+        } else {
+            [less, moved, far, more, even_more]
+        };
+        changes.into_iter().filter_map(|(new, goes)| {
+            let change = |half: usize| self.changed(&self.bars[half], &strongest(&self.strengths[half]), new, goes);
+            Some([change(0)?, change(1)?])
+        })
+    }
+
+    fn changed(&self, bar: &Bar, strongest: &[usize], new: Option<usize>, goes: bool) -> Option<Bar> {
+        const STROKES: std::ops::RangeInclusive<usize> = 3..=6;
+        let mut wider = bar.clone();
+        if let Some(i) = new {
+            wider.insert(*strongest.iter().filter(|p| !bar.contains(p)).nth(i)?);
+        }
+        if !goes {
+            return (wider.len() <= *STROKES.end()).then_some(wider);
+        }
+        let weakest = strongest
+            .iter()
+            .rev()
+            .filter(|p| bar.contains(p) && !self.low.contains(p));
+        let mut others = weakest.map(|p| wider.iter().copied().filter(|q| q != p).collect::<Bar>());
+        others.find(|other| {
+            let has_hole = self.low.iter().any(|i| is_alone(*i, other, strongest.len()));
+            !has_hole && (new.is_some() || STROKES.contains(&other.len()))
+        })
+    }
+}
+
+fn strongest(strength: &[f64]) -> Vec<usize> {
+    let mut places: Vec<usize> = (0..strength.len()).collect();
+    places.sort_by(|a, b| strength[*b].total_cmp(&strength[*a]));
+    places
+}
+
+/// Whether nothing follows for two beats, which leaves a hole after a low note.
+fn is_alone(place: usize, bar: &Bar, length: usize) -> bool {
+    bar.range(place + 1..).next().unwrap_or(&length) - place >= 4
 }
 
 #[derive(Clone, Copy, PartialEq)]
 enum Role {
     Low,
-    Upper,
-    Answer,
+    /// Goes down without a new chord.
+    Again,
+    Upper {
+        rises: bool,
+    },
+    /// Leads to this low note.
+    Walk(i32),
 }
 
 struct Stroke {
@@ -56,17 +136,19 @@ struct Planner<'a> {
     band: Vec<f64>,
     /// How high it plays there, where the left hand could be.
     heights: Vec<Option<f64>>,
+    /// The seven tones that the chords have most.
+    scale: Vec<i32>,
     right: &'a [crate::note::Note],
 }
 
-/// The cheapest way through the choices, one of each, as far as ten ways at a time can tell. Of the ways that lead to
+/// The cheapest way through the choices, one of each, as far as a few ways at a time can tell. Of the ways that lead to
 /// the same state, only the cheapest goes on.
 fn cheapest<T: Clone, S: PartialEq>(
     choices: &[Vec<T>],
     cost: impl Fn(&[&T], &T) -> f64,
     state: impl Fn(&[&T], &T) -> S,
 ) -> Vec<T> {
-    const WAYS: usize = 10;
+    const WAYS: usize = 14;
     let mut ways: Vec<(f64, Vec<&T>)> = vec![(0.0, vec![])];
     for own in choices {
         let mut longer = vec![];
@@ -96,13 +178,6 @@ fn above(low: i32) -> f64 {
     f64::from(low + if low < 40 { 19 } else { 15 })
 }
 
-fn correlation(a: &[f64], b: &[f64]) -> f64 {
-    let around = |v: &[f64]| -> Vec<f64> { v.iter().map(|x| x - mean(v.iter().copied())).collect() };
-    let product = |a: &[f64], b: &[f64]| a.iter().zip(b).map(|(a, b)| a * b).sum::<f64>();
-    let (a, b) = (around(a), around(b));
-    product(&a, &b) / (product(&a, &a) * product(&b, &b)).sqrt().max(1e-9)
-}
-
 impl<'a> Planner<'a> {
     fn new(
         song: &'a crate::session::Song,
@@ -127,6 +202,14 @@ impl<'a> Planner<'a> {
         }
         let loudness: Vec<f64> = lead.loudness.iter().map(|l| (*l).into()).collect();
         let in_bar = |b: &crate::note::Bar| crate::right::level(&loudness, b.start..crate::restyle::bar_end(*b));
+        let mut scale: Vec<i32> = (0..12).collect();
+        let sounds = |tone: &i32| -> i32 {
+            let ends = song.harmony.iter().skip(1).map(|c| c.start).chain([end * EIGHTH]);
+            let spans = song.harmony.iter().zip(ends).filter(|(c, _)| c.chord.contains(tone));
+            spans.map(|(c, end)| end - c.start).sum()
+        };
+        scale.sort_by_cached_key(|tone| -sounds(tone));
+        scale.truncate(7);
         let height = |h: &Vec<f64>| (!h.is_empty()).then(|| mean(h.iter().copied()));
         Some(Self {
             song,
@@ -142,6 +225,7 @@ impl<'a> Planner<'a> {
             loudness: song.bars.iter().map(in_bar).collect(),
             band,
             heights: heights.iter().map(height).collect(),
+            scale,
             right,
         })
     }
@@ -199,7 +283,6 @@ impl<'a> Planner<'a> {
                     energy: energies[i],
                     peak: self.peak(&bars),
                     leads_on: is_last && energies.get(i + 1).is_some_and(|e| *e > energies[i]),
-                    answer: self.rest(&bars),
                     bars,
                 });
             }
@@ -215,63 +298,145 @@ impl<'a> Planner<'a> {
         peak.unwrap_or(bars.start)
     }
 
-    /// The longest rest of the tune before the last bar, where the left hand can answer, or nothing.
-    fn rest(&self, bars: &std::ops::Range<usize>) -> std::ops::Range<i32> {
-        let (from, last) = (self.bar(bars.start).start, self.bar(bars.end - 1));
-        let to = if bars.len() > 3 { last.start } else { last.end };
-        let sung = self.tune.iter().map(|n| (n.start + EIGHTH / 2) / EIGHTH);
-        let ends = [from]
-            .into_iter()
-            .chain(sung.filter(|t| from < *t && *t < to))
-            .chain([to]);
-        let ends: Vec<i32> = ends.collect();
-        let rest = ends.windows(2).rev().max_by_key(|w| w[1] - w[0]);
-        let rest = rest.map_or(from..from, |w| w[0] + 1..w[1]);
-        let most = if self.is_fast { 6 } else { 4 };
-        rest.start..if rest.len() < 3 {
-            rest.start
-        } else {
-            rest.end.min(rest.start + most)
-        }
-    }
-
-    /// The strongest strokes in the two bars of the band that are most like the others over the same tune, and how high
-    /// the band is at each place.
-    fn idea(&self, phrases: &[Phrase], tune: usize, strokes: usize) -> (Vec<usize>, Vec<Option<f64>>) {
-        let between = if self.is_fast { 0.72 } else { 0.9 };
-        let own = phrases.iter().filter(|p| p.tune == tune);
-        let pairs = own.flat_map(|p| p.bars.clone().step_by(2).filter(|b| b + 1 < p.bars.end));
-        let pairs = pairs.map(|b| self.bar(b).start as usize..self.bar(b + 1).end as usize);
-        let pairs: Vec<_> = pairs.filter(|p| p.len() == 2 * self.meter).collect();
+    /// How strongly the band plays at each place of two bars, on average over those that begin with these.
+    fn strength(&self, bars: impl Iterator<Item = usize>) -> Vec<f64> {
         let scaled = |values: &[f64]| -> Vec<f64> {
             let most = values.iter().copied().fold(1e-9, f64::max);
             values.iter().map(|v| v / most).collect()
         };
-        let heard: Vec<Vec<f64>> = pairs.iter().map(|p| scaled(&self.band[p.clone()])).collect();
-        let all: Vec<f64> = (0..2 * self.meter).map(|i| heard.iter().map(|h| h[i]).sum()).collect();
-        let all = scaled(&all);
-        let likeness = |own: &Vec<f64>| correlation(own, &all);
-        let typical = heard.iter().rev().max_by(|a, b| likeness(a).total_cmp(&likeness(b)));
-        let strength = |i: usize| {
-            let strength = all[i] + 0.6 * typical.map_or(0.0, |t| t[i]);
-            if i % 2 == 0 { strength } else { strength * between }
-        };
-        let strongest = |first: usize| -> Vec<usize> {
-            let mut places: Vec<usize> = (first + 1..first + self.meter).collect();
-            places.sort_by(|a, b| strength(*b).total_cmp(&strength(*a)));
-            places.truncate(strokes - 1);
-            places.push(first);
-            places
-        };
-        let (first, mut second) = (strongest(0), strongest(self.meter));
-        let again: Vec<usize> = first.iter().map(|i| i + self.meter).collect();
-        // Nearly the same is meant to be the same.
-        if second.iter().filter(|i| !again.contains(i)).count() < 2 {
-            second = again;
+        let mut all = vec![0.0; 2 * self.meter];
+        for bar in bars {
+            let first = self.bar(bar).start as usize;
+            let own = scaled(&self.band[first..first + all.len()]);
+            all.iter_mut().zip(own).for_each(|(a, b)| *a += b);
         }
-        let heights = |i: usize| pairs.iter().filter_map(move |p| self.heights[p.start + i]);
-        let height = |i: usize| heights(i).next().map(|_| mean(heights(i)));
-        ([first, second].concat(), (0..2 * self.meter).map(height).collect())
+        scaled(&all)
+    }
+
+    /// Whether this bar and the next one are as long as most.
+    fn is_pair(&self, bar: usize) -> bool {
+        bar + 1 < self.song.bars.len() && [bar, bar + 1].iter().all(|b| self.bar(*b).len() == self.meter)
+    }
+
+    /// The rhythm that the phrases over the same tune repeat at one energy. It leans to what the whole song has.
+    fn idea(&self, phrases: &[Phrase], (tune, energy): (usize, usize), usual: f64) -> Idea {
+        const LEAN: f64 = 0.35;
+        let meter = self.meter;
+        let count = (usual + [-1.2, 0.0, 0.6][energy]).round().clamp(3.0, 6.0) as usize;
+        let between = if self.is_fast { 0.72 } else { 0.9 };
+        let own = || phrases.iter().filter(|p| p.tune == tune);
+        let pairs = own().flat_map(|p| p.bars.clone().step_by(2).filter(|b| b + 1 < p.bars.end));
+        let pairs: Vec<usize> = pairs.filter(|b| self.is_pair(*b)).collect();
+        let here = self.strength(pairs.iter().copied());
+        let song = self.strength((0..self.song.bars.len()).filter(|b| self.is_pair(*b)));
+        let strength = |i: usize| {
+            let all = here[i] + LEAN * (song[i % meter] + song[i % meter + meter]) / 2.0;
+            if i % 2 == 0 { all } else { all * between }
+        };
+        let bars = own().flat_map(|p| p.bars.clone()).map(|b| self.bar(b));
+        let bars: Vec<_> = bars.filter(|b| b.len() == meter).collect();
+        let changes = |i: usize| bars.iter().filter(|b| self.is_new(b.start + i as i32)).count();
+        let is_low = |i: &usize| *i == 0 || !bars.is_empty() && 3 * changes(*i) >= bars.len();
+        let low: Bar = (0..meter).filter(is_low).collect();
+        let bar = |strength: &Vec<f64>| -> Bar {
+            let others = strongest(strength).into_iter().filter(|i| !low.contains(i));
+            let others = others.take(count.saturating_sub(low.len()).max(1));
+            let places: Bar = low.iter().copied().chain(others).collect();
+            let holes = low.iter().filter(|i| is_alone(**i, &places, meter)).map(|i| i + 2);
+            places.iter().copied().chain(holes).collect()
+        };
+        let mut strengths = [0, meter].map(|half| (half..half + meter).map(strength).collect());
+        // Nearly the same is meant to be the same.
+        if bar(&strengths[0]).symmetric_difference(&bar(&strengths[1])).count() <= 2 {
+            let both: Vec<f64> = (0..meter).map(|i| strength(i) + strength(i + meter)).collect();
+            strengths = [both.clone(), both];
+        }
+        let loud = phrases.iter().filter(|p| (p.tune, p.energy) == (tune, energy));
+        Idea {
+            bars: strengths.each_ref().map(bar),
+            loudness: mean(loud.flat_map(|p| p.bars.clone()).map(|b| self.loudness[b])),
+            low,
+            strengths,
+            pairs,
+        }
+    }
+
+    /// What each tune repeats at each energy. Sections side by side that have another tune get another rhythm.
+    fn ideas(&self, phrases: &[Phrase], usual: f64) -> std::collections::BTreeMap<(usize, usize), Vec<Place>> {
+        let order: Vec<(usize, usize)> = phrases.iter().map(|p| (p.tune, p.energy)).collect();
+        let is_beside = |a, b| order.windows(2).any(|w| w == [a, b] || w == [b, a]);
+        let mut ideas = std::collections::BTreeMap::<(usize, usize), Idea>::new();
+        for &own in &order {
+            if ideas.contains_key(&own) {
+                continue;
+            }
+            let mut idea = self.idea(phrases, own, usual);
+            let beside = ideas
+                .iter()
+                .filter(|(other, _)| other.0 != own.0 && is_beside(own, **other));
+            let clashing = |bars: &[Bar; 2]| {
+                let same = beside
+                    .clone()
+                    .filter(|(_, other)| bars.iter().any(|b| other.bars.contains(b)));
+                let loudness = same.map(|(other, idea)| (other.1, idea.loudness));
+                loudness.max_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)))
+            };
+            if let Some(loudest) = clashing(&idea.bars) {
+                let mut others = idea.others((own.1, idea.loudness) >= loudest);
+                let other = others.find(|bars| clashing(bars).is_none());
+                drop(others);
+                idea.bars = other.unwrap_or(idea.bars);
+            }
+            ideas.insert(own, idea);
+        }
+        ideas.into_iter().map(|(key, idea)| (key, self.places(&idea))).collect()
+    }
+
+    /// With the motion. It is the same in both bars if their rhythm is.
+    fn places(&self, idea: &Idea) -> Vec<Place> {
+        let is_one = idea.bars[0] == idea.bars[1];
+        let mut found: Vec<Place> = vec![];
+        for (half, places) in idea.bars.iter().enumerate() {
+            for i in places {
+                let halves = if is_one { 0..2 } else { half..half + 1 };
+                let first = idea.pairs.iter().map(|b| self.bar(*b).start as usize + i);
+                let heard = first.flat_map(|t| halves.clone().filter_map(move |h| self.heights[t + h * self.meter]));
+                let height = heard.clone().next().map(|_| mean(heard));
+                let role = if idea.low.contains(i) {
+                    Role::Again
+                } else {
+                    Role::Upper {
+                        rises: Self::rises(&found, height),
+                    }
+                };
+                found.push(Place {
+                    at: i + half * self.meter,
+                    role,
+                    height,
+                });
+            }
+        }
+        found
+    }
+
+    /// Whether the idea goes up after these places: after a low note, and then as the band does or back again.
+    fn rises(before: &[Place], height: Option<f64>) -> bool {
+        /// Less is not heard as a movement.
+        const STEP: f64 = 1.5;
+        let ways = before.iter().rev().map_while(|p| match p.role {
+            Role::Upper { rises } => Some(rises),
+            _ => None,
+        });
+        let ways: Vec<bool> = ways.collect();
+        let Some(&last) = ways.first() else { return true };
+        let step = height.zip(before[before.len() - 1].height).map_or(0.0, |(a, b)| a - b);
+        let rises = if step.abs() > STEP { step > 0.0 } else { !last };
+        // Three in a row lead too far away.
+        if ways.len() > 1 && ways[..2] == [rises; 2] {
+            !rises
+        } else {
+            rises
+        }
     }
 
     /// The bass of each chord, in the octave in which the notes make a line. It is found phrase by phrase, so that the
@@ -333,67 +498,60 @@ impl<'a> Planner<'a> {
     fn strokes(&self, phrases: &[Phrase], usual: f64) -> (Vec<Stroke>, Vec<Option<usize>>) {
         let lows = self.lows(phrases);
         let mut strokes = std::collections::BTreeMap::<i32, (Role, usize, Option<f64>)>::new();
+        let ideas = self.ideas(phrases, usual);
         let mut energies = vec![None; self.song.bars.len()];
         for phrase in phrases {
-            let count = (usual + [-1.2, 0.0, 0.6][phrase.energy]).round().clamp(3.0, 6.0);
-            let (idea, heights) = self.idea(phrases, phrase.tune, count as usize);
+            let idea = &ideas[&(phrase.tune, phrase.energy)];
             for bar in phrase.bars.clone() {
                 let around = self.bar(bar);
                 let half = (bar - phrase.bars.start) % 2 * self.meter;
-                let closes = bar + 1 == phrase.bars.end && phrase.bars.len() > 2 && !phrase.leads_on;
-                let breathes = closes && phrase.energy < 2 && self.is_open(bar);
+                let closes = bar + 1 == phrase.bars.end && phrase.bars.len() > 2;
+                let breathes = closes && !phrase.leads_on && phrase.energy < 2 && self.is_open(bar);
                 if !breathes {
                     energies[bar] = Some(phrase.energy);
                 }
-                let mut places: Vec<i32> = (0..self.meter as i32)
-                    .filter(|i| idea.contains(&(*i as usize + half)))
+                let mut upper: std::collections::BTreeMap<i32, &Place> = idea
+                    .iter()
+                    .filter(|p| (half..half + around.len().min(self.meter)).contains(&p.at))
+                    .map(|p| (around.start + (p.at - half) as i32, p))
                     .collect();
                 if breathes {
-                    places.retain(|i| *i != 1);
-                    places.truncate(2);
-                } else if closes {
-                    places.retain(|i| *i < around.len() as i32 - 2);
+                    let first = upper
+                        .iter()
+                        .find(|(at, p)| **at >= around.start + 2 && p.role != Role::Again);
+                    let first = first.map(|(at, _)| *at);
+                    upper.retain(|at, _| *at == around.start || Some(*at) == first);
                 }
+                let begins = self.begins(&lows, &around, &upper.keys().copied().collect::<Vec<_>>());
                 let fullest = match phrase.peak.abs_diff(bar) {
                     0 => 3,
                     1..=2 if phrase.energy > 0 => 2,
                     _ => 1,
                 };
-                let height = |at: i32| heights.get((at - around.start) as usize + half).copied().flatten();
-                let begins: std::collections::BTreeSet<i32> =
-                    lows.range(around.clone()).map(|l| *l.0).chain([around.start]).collect();
-                let all = places
-                    .into_iter()
-                    .map(|i| around.start + i)
-                    .filter(|t| around.contains(t));
-                let all: std::collections::BTreeSet<i32> = all.chain(begins.iter().copied()).collect();
-                for &at in &all {
-                    if !begins.contains(&at) {
-                        let most = if (at - around.start) % 2 == 0 { 3 } else { 2 };
-                        let tones = fullest.min(most).max(1 + usize::from(breathes));
-                        strokes.insert(at, (Role::Upper, tones, height(at)));
-                        continue;
-                    }
-                    strokes.insert(at, (Role::Low, fullest.max(2) - 1, None));
-                    let next = *all.range(at + 1..).next().unwrap_or(&around.end);
-                    // A low note alone for two beats leaves a hole, and so does a quick chord without its tones.
-                    let is_bare = next == around.end || begins.contains(&next);
-                    if next - at >= 4 || next - at >= 2 && is_bare {
-                        let after = at
-                            + if next - at >= 4 || self.is_fast && next - at > 2 {
-                                2
-                            } else {
-                                1
-                            };
-                        let is_full = phrase.energy > 0 || self.is_fast || breathes || begins.len() > 1;
-                        let tones = if is_full { 2 } else { 1 };
-                        strokes.insert(after, (Role::Upper, tones, height(after)));
-                    }
+                for (at, place) in &upper {
+                    let most = if (at - around.start) % 2 == 0 { 3 } else { 2 };
+                    let tones = fullest.min(most).max(1 + usize::from(breathes));
+                    strokes.insert(
+                        *at,
+                        (place.role, tones, place.height.filter(|_| place.role != Role::Again)),
+                    );
                 }
-            }
-            for at in phrase.answer.clone().step_by(if self.is_fast { 2 } else { 1 }) {
-                if strokes.get(&at).is_none_or(|s| s.0 != Role::Low) {
-                    strokes.insert(at, (Role::Answer, 1, None));
+                strokes.extend(
+                    begins
+                        .into_iter()
+                        .map(|at| (at, (Role::Low, if fullest == 3 { 2 } else { 1 }, None))),
+                );
+                if breathes && upper.len() < 2 {
+                    let after = around.start + if self.is_fast { 4 } else { 2 };
+                    strokes.entry(after).or_insert((Role::Upper { rises: true }, 2, None));
+                }
+                let before = around.end - 2;
+                if closes
+                    && !breathes
+                    && !lows.contains_key(&before)
+                    && let Some(next) = lows.get(&around.end)
+                {
+                    strokes.insert(before, (Role::Walk(*next), 1, None));
                 }
             }
         }
@@ -423,9 +581,28 @@ impl<'a> Planner<'a> {
         (found, energies)
     }
 
+    /// Where the low notes of a bar are struck: with the next stroke of the idea if it is hardly later than the chord.
+    fn begins(
+        &self,
+        lows: &std::collections::BTreeMap<i32, i32>,
+        bar: &std::ops::Range<i32>,
+        places: &[i32],
+    ) -> Vec<i32> {
+        let mut chords: Vec<i32> = lows.range(bar.clone()).map(|l| *l.0).collect();
+        if chords.first() != Some(&bar.start) {
+            chords.insert(0, bar.start);
+        }
+        let ends = chords.iter().skip(1).copied().chain([bar.end]);
+        let struck = chords.iter().zip(ends).map(|(&at, end)| {
+            let is_near = |t: &&i32| (at..=at + 1).contains(*t) && **t < end && (**t == at || **t < end - 1);
+            places.iter().find(is_near).copied().unwrap_or(at)
+        });
+        struck.collect()
+    }
+
     /// Gives more to bars that suddenly have far less than those around them that are as loud. Says whether there were
     /// any.
-    fn level(&self, strokes: &mut Vec<Stroke>, keys: &[Vec<i32>], energies: &[Option<usize>]) -> bool {
+    fn level(&self, strokes: &mut [Stroke], keys: &[Vec<i32>], energies: &[Option<usize>]) -> bool {
         const LEAST: f64 = 2.0 / 3.0;
         let mut struck = vec![0; energies.len()];
         for (stroke, grip) in strokes.iter().zip(keys) {
@@ -446,35 +623,12 @@ impl<'a> Planner<'a> {
                 continue;
             }
             let (from, to) = (self.bar(bar).start, self.bar(bar).end);
-            let own = |s: &Stroke| (from..to).contains(&s.at);
-            let mut fuller: Vec<&mut Stroke> = strokes.iter_mut().filter(|s| own(s) && s.role == Role::Upper).collect();
+            let is_upper = |s: &&mut Stroke| (from..to).contains(&s.at) && matches!(s.role, Role::Upper { .. });
+            let mut fuller: Vec<&mut Stroke> = strokes.iter_mut().filter(is_upper).collect();
             fuller.retain(|s| s.tones < 3);
             fuller.sort_by_key(|s| (s.tones, (s.at - from) % 2));
             is_changed |= !fuller.is_empty();
-            if !fuller.is_empty() {
-                fuller.into_iter().take(missing).for_each(|s| s.tones += 1);
-            } else if let Some(i) = (0..strokes.len())
-                .filter(|i| own(&strokes[*i]))
-                .max_by_key(|i| strokes[*i].length())
-                && strokes[i].length() > 1
-            {
-                let Stroke { at, next, low, .. } = strokes[i];
-                strokes[i].next = at + (next - at) / 2;
-                let role = Role::Upper;
-                let around = above(low);
-                strokes.insert(
-                    i + 1,
-                    Stroke {
-                        at: strokes[i].next,
-                        next,
-                        role,
-                        low,
-                        tones: 2,
-                        around,
-                    },
-                );
-                is_changed = true;
-            }
+            fuller.into_iter().take(missing).for_each(|s| s.tones += 1);
         }
         is_changed
     }
@@ -488,31 +642,55 @@ impl<'a> Planner<'a> {
         let (taken, beside) = (self.over(at, next.min(at + 8)), self.over(at, next.min(at + 2)));
         let is_free = |grip: &Vec<i32>| grip.iter().all(|p| !taken.contains(p));
         let roof = self.roof(at).min(HIGHEST);
+        let rubs = |p: i32| beside.iter().any(|q| [1, 11].contains(&(p - q).rem_euclid(12)));
+        let chord = self.song.chord(at * EIGHTH).map_or(&[][..], |c| &c.chord);
+        let tones = (low + 3..=roof.min(low + 28)).filter(|p| chord.contains(&(p % 12)));
+        let (rubbing, clear): (Vec<i32>, Vec<i32>) = tones.partition(|p| rubs(*p));
         let mut by_count = vec![vec![vec![if low < 40 { low } else { low - 12 }]], vec![vec![low]]];
-        if stroke.role == Role::Low {
-            if stroke.tones > 1 && low + 12 <= roof && low <= 43 {
-                by_count.push(vec![vec![low, low + 12]]);
+        match stroke.role {
+            Role::Low => {
+                if stroke.tones > 1 && low + 12 <= roof && low <= 43 {
+                    by_count.push(vec![vec![low, low + 12]]);
+                }
+                // A long one keeps a tone above it.
+                if next - at >= 6 || next - at >= 4 && stroke.tones > 1 {
+                    let over = clear
+                        .iter()
+                        .filter(|p| (7..=12).contains(&(*p - low)) && (**p >= 48 || *p - low == 12));
+                    by_count.push(over.map(|p| vec![low, *p]).collect());
+                }
             }
-        } else if let Some(chord) = self.song.chord(at * EIGHTH) {
-            let rubs = |p: i32| beside.iter().any(|q| [1, 11].contains(&(p - q).rem_euclid(12)));
-            let tones = (low + 5..=roof.min(low + 28)).filter(|p| chord.chord.contains(&(p % 12)));
-            let (rubbing, clear): (Vec<i32>, Vec<i32>) = tones.partition(|p| rubs(*p));
-            let tones = if clear.is_empty() { rubbing } else { clear };
-            let wider = |grips: &[Vec<i32>], widest: i32| -> Vec<Vec<i32>> {
-                let high = grips.iter().filter(|g| g[0] >= CHORDS);
-                let wider = high.flat_map(|g| {
-                    let above = tones.iter().filter(|p| (3..=widest).contains(&(*p - g[g.len() - 1])));
-                    above.map(|p| [&g[..], &[*p]].concat())
-                });
-                wider.collect()
-            };
-            let single: Vec<Vec<i32>> = tones.iter().map(|p| vec![*p]).collect();
-            let three = wider(&wider(&single, 7), 7);
-            by_count.extend(
-                [single.clone(), wider(&single, 9), three]
-                    .into_iter()
-                    .take(stroke.tones),
-            );
+            Role::Again => {
+                let near = clear
+                    .iter()
+                    .filter(|p| **p <= (low + 12).min(50) && (**p >= 43 || *p - low >= 7));
+                by_count[1].extend(near.map(|p| vec![*p]));
+            }
+            Role::Walk(to) => {
+                let way = (to - low).signum();
+                let way = if way == 0 { -1 } else { way };
+                let steps = [to - way, to - 2 * way].into_iter();
+                let steps = steps.filter(|p| self.scale.contains(&p.rem_euclid(12)) && !rubs(*p));
+                by_count.push(steps.map(|p| vec![p]).collect());
+            }
+            Role::Upper { .. } => {
+                let is_clear = clear.iter().any(|p| *p >= low + 5);
+                let tones = if is_clear { &clear } else { &rubbing };
+                let single: Vec<Vec<i32>> = tones.iter().filter(|p| **p >= low + 5).map(|p| vec![*p]).collect();
+                let wider = |grips: &[Vec<i32>], widest: i32| -> Vec<Vec<i32>> {
+                    let high = grips.iter().filter(|g| g[0] >= CHORDS);
+                    let wider = high.flat_map(|g| {
+                        let above = single
+                            .iter()
+                            .filter(|p| (3..=widest).contains(&(p[0] - g[g.len() - 1])));
+                        above.map(|p| [&g[..], &p[..]].concat())
+                    });
+                    wider.collect()
+                };
+                let three = wider(&wider(&single, 7), 7);
+                let chords = [single.clone(), wider(&single, 9), three];
+                by_count.extend(chords.into_iter().take(stroke.tones));
+            }
         }
         let free = by_count
             .into_iter()
@@ -537,33 +715,39 @@ impl<'a> Planner<'a> {
             let mut earlier = (0..way.len()).rev().take_while(|i| strokes[*i].at * EIGHTH >= since);
             sounds(way.len(), own) || earlier.any(|i| sounds(i, way[i]))
         };
-        let upper = |way: &[&Vec<i32>], own: &Vec<i32>| {
-            let stroke = &strokes[way.len()];
-            let middle = mean(own.iter().map(|p| f64::from(*p)));
-            let mut cost = 0.12 * (middle - stroke.around).abs() + if has_third(way, own) { 0.0 } else { 1.2 };
-            // An octave of the low note adds no tone.
-            if own.len() == 1 && (own[0] - stroke.low) % 12 == 0 {
-                cost += 0.5;
-            }
-            let Some(before) = way.last() else { return cost };
-            let step = own[own.len() - 1] - before[before.len() - 1];
-            if *before == own {
-                cost += if own.len() == 1 { 2.5 } else { 0.8 };
-            }
-            if strokes[way.len() - 1].role != Role::Low {
-                cost += 0.05 * f64::from(step.abs());
-            }
-            if stroke.role == Role::Answer && strokes[way.len() - 1].role == Role::Answer && !(1..=5).contains(&step) {
-                cost += 1.5;
-            }
-            cost
-        };
         let cost = |way: &[&Vec<i32>], own: &Vec<i32>| {
+            /// More than what a tone out of place costs, so that the motion stays.
+            const MOTION: f64 = 3.0;
+            const LEAP: f64 = 1.0;
             let stroke = &strokes[way.len()];
-            let cost = if stroke.role == Role::Low { 0.0 } else { upper(way, own) };
-            let Some(before) = way.last() else { return cost };
+            let before = way.last();
+            let mut cost = 0.0;
+            if let Role::Upper { .. } = stroke.role {
+                let middle = mean(own.iter().map(|p| f64::from(*p)));
+                cost += 0.12 * (middle - stroke.around).abs() + if has_third(way, own) { 0.0 } else { 1.2 };
+                // An octave of the low note adds no tone.
+                if own.len() == 1 && (own[0] - stroke.low) % 12 == 0 {
+                    cost += 0.5;
+                }
+            }
+            let Some(before) = before else { return cost };
+            let earlier = &strokes[way.len() - 1];
+            let is_wrong = match stroke.role {
+                Role::Upper { rises: true } => own[0] <= before[0],
+                Role::Upper { rises: false } | Role::Again => own[0] >= before[0],
+                Role::Low | Role::Walk(_) => false,
+            };
+            cost += if is_wrong { MOTION } else { 0.0 };
+            if let (Role::Upper { .. }, Role::Upper { .. }) = (stroke.role, earlier.role) {
+                cost += 0.05 * f64::from((own[own.len() - 1] - before[before.len() - 1]).abs());
+            }
+            // A leap of the whole hand over more than an octave.
+            let middle = |grip: &[i32]| grip[0] + grip[grip.len() - 1];
+            if (middle(own) - middle(before)).abs() > 2 * 12 {
+                cost += LEAP;
+            }
             let width = own[own.len() - 1].max(before[before.len() - 1]) - own[0].min(before[0]);
-            let eighths = f64::from(stroke.at - strokes[way.len() - 1].at);
+            let eighths = f64::from(stroke.at - earlier.at);
             let seconds = (eighths * self.song.seconds_per_beat / 2.0).max(0.12);
             cost + 0.04 * f64::from((width - 12).max(0)) / seconds
         };
@@ -582,7 +766,7 @@ pub fn hand(
     right: &[crate::note::Note],
 ) -> Option<Vec<crate::note::Note>> {
     /// A fuller chord changes what its neighbours find, and what they are compared with.
-    const ROUNDS: usize = 14;
+    const ROUNDS: usize = 10;
     if song.sections.is_empty() || song.harmony.is_empty() {
         return None;
     }
@@ -811,16 +995,6 @@ mod tests {
     }
 
     #[test]
-    fn the_left_hand_answers_in_the_longest_rest_of_the_tune() {
-        let mut lead = lead(&[0.5, 0.5], &[(4, C)], &[0]);
-        lead.vocal.retain(|n| !(9.0..12.0).contains(&n.0));
-        assert_eq!(with(&lead, |p| p.phrases()[0].answer.clone()), 17..21);
-        let bars = played(&lead);
-        assert!([1, 2, 3, 4].iter().all(|e| bars[2].contains_key(e)), "{bars:?}");
-        assert!(!bars[3].contains_key(&3));
-    }
-
-    #[test]
     fn a_low_note_is_not_alone_for_two_beats() {
         let bars = played(&lead(&[0.5, 0.5], &[(4, C)], &[0, 7]));
         for bar in &bars[..15] {
@@ -830,11 +1004,51 @@ mod tests {
     }
 
     #[test]
-    fn a_quick_chord_has_tones_above_its_bass() {
-        let bars = played(&lead(&[0.5, 0.5], &[(1, C), (1, G), (1, A), (1, F)], &[0, 2, 4, 6]));
-        for bar in &bars[..15] {
-            assert!([1, 3, 5, 7].iter().all(|e| bar.contains_key(e)), "{bar:?}");
+    fn sections_side_by_side_with_another_tune_have_another_rhythm() {
+        let mut lead = lead(&[0.5, 0.5], &[(4, C)], &[0, 3, 5]);
+        assert_eq!(places(&played(&lead)[1]), places(&played(&lead)[9]));
+        for n in lead.vocal.iter_mut().filter(|n| n.0 >= 32.0) {
+            n.2 = [72, 79, 74, 67][n.0 as usize % 4];
         }
+        let bars = played(&lead);
+        assert_ne!(places(&bars[1]), places(&bars[9]));
+    }
+
+    #[test]
+    fn the_motion_of_a_section_is_the_same_each_time() {
+        let bars = played(&lead(&[0.5, 0.5], &[(4, C), (4, F)], &[0, 2, 3, 5, 6]));
+        let motion = |bar: &std::collections::BTreeMap<i32, Vec<i32>>| -> Vec<std::cmp::Ordering> {
+            let lowest: Vec<i32> = bar.values().map(|grip| grip[0]).collect();
+            lowest.windows(2).map(|w| w[1].cmp(&w[0])).collect()
+        };
+        for bar in &bars[..7] {
+            assert_eq!(motion(bar), motion(&bars[0]), "{bars:?}");
+        }
+    }
+
+    #[test]
+    fn the_bass_of_a_chord_waits_for_the_next_stroke_if_it_is_near() {
+        let mut lead = lead(&[0.5, 0.5], &[(4, C)], &[0, 3, 5]);
+        let own = lead.chords.iter().position(|c| c.start == 8.0).unwrap();
+        lead.chords[own].end = 9.0;
+        lead.chords.insert(
+            own + 1,
+            crate::lead::ChordSpan {
+                start: 9.0,
+                end: 12.0,
+                tones: F.to_vec(),
+                bass: F[0],
+            },
+        );
+        let bar = played(&lead).swap_remove(2);
+        assert!(!bar.contains_key(&2) && bar[&3][0] % 12 == 5, "{bar:?}");
+    }
+
+    #[test]
+    fn a_phrase_that_goes_on_leads_to_the_next_bass() {
+        let bars = played(&lead(&[0.5, 0.5], &[(4, C), (4, G)], &[0, 3, 5]));
+        let (step, next) = (bars[7][&6][0], bars[8][&0][0]);
+        assert!([1, 2].contains(&(step - next).abs()), "{bars:?}");
     }
 
     #[test]

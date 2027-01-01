@@ -101,17 +101,17 @@ Inference uses the GPU (DirectML on Windows, Metal through ONNX Runtime's WebGPU
 
 ### Composing the Original
 
-The left hand is planned before any of its upper tones is chosen. A phrase is eight bars, or what is left of a section:
+An accompaniment needs regularity, also where it is complex. So the left hand is planned before any of its upper tones is chosen, and changes only for a reason:
 
-- It says a rhythm of two bars over and over, which is the strongest strokes of the two bars of the band that are most like the others over the same tune. A louder section has more of them.
-- Each chord begins with its bass, in the octave in which the low notes make a line of small steps. The line goes down to a close and up into a louder phrase, and louder sections lie lower.
-- One bar has the fullest chords: the loudest one inside the phrase, where a later one counts a little more.
-- A phrase that is not loud breathes in its last bar if the tune rests there. Otherwise the rhythm goes on and only the end of the bar is free.
-- In the longest rest of the tune, the left hand answers with single tones by step.
-- No low note is alone for two beats, and a quick chord has tones above its bass.
-- No bar has fewer than two thirds of the keys of the bars around it that are as loud, unless it breathes. A hand that suddenly thins out sounds like a mistake.
+- Each tune has one idea of one or two bars for each loudness, which its sections repeat: the places that the band strikes most there, with a little of what it does in the whole song, and whether the hand goes up or down to each of them. The motion is that of the band, but never three times in the same direction.
+- Places where the chord changes in a third of the bars belong to the idea and are low in every bar. No low place is alone for two beats.
+- Sections side by side with another tune never have the same rhythm. Of two that would, the later one gets one stroke more, one less or another one.
+- Each chord begins with its bass, in the octave in which the low notes make a line of small steps. If the next stroke of the idea is only an eighth later, the bass waits for it. The line goes down to a close and up into a louder phrase, and louder sections lie lower.
+- A phrase is eight bars, or what is left of a section. Its loudest inner bar has the fullest chords, where a later one counts a little more. Loudness changes only how many keys a stroke has, and not the rhythm.
+- A phrase that is not loud breathes in its last bar if the tune rests there. Any other one leads to the next bass by a step.
+- No bar has fewer than two thirds of the keys of the bars around it that are as loud, unless it breathes. Its strokes get more keys, but there are no new ones. A hand that suddenly thins out sounds like a mistake.
 
-Only then are the keys found, by a search for the cheapest way through the phrase. Tones should be as high as the band is there, between its own highest and lowest. A chord needs its third, which may be in the right hand, and the hand should not travel far in little time. Tones a semitone from the right hand or on its keys are not offered.
+Only then are the keys found, by a search for the cheapest way through the song. Tones should go the way of the idea and be as high as the band is there, between its own highest and lowest. A chord needs its third, which may be in the right hand. The hand should not travel far in little time, nor leap over more than an octave. Tones a semitone from the right hand or on its keys are not offered.
 
 The right hand plays tones of the chord under the tune, strong places first, as many as the loudness of the passage asks for. The last choruses get octaves. What the band plays between the lines of the tune becomes one line or one held chord.
 
