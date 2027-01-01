@@ -15,8 +15,8 @@ for (const id of ['sure', 'convert']) $(id).querySelector('[type=button]').oncli
 
 // Asked once for what the user has just done. Whoever declines finds a button beside the song.
 const mayAsk = () => localStorage.setItem('ask', 'yes')
-const gigabytes = bytes => (bytes / 1e9).toFixed(bytes < 1e8 ? 3 : 1)
-const agreement = async () => { $('size').textContent = t('agreement.size', { size: gigabytes((await invoke('model')).left) }); $('agreement').returnValue = ''; $('agreement').showModal() }
+const amount = bytes => bytes < 1e8 ? { size: Math.ceil(bytes / 1e6), unit: 'MB' } : { size: (bytes / 1e9).toFixed(1), unit: 'GB' }
+const agreement = async () => { $('size').textContent = t('agreement.size', amount((await invoke('model')).left)); $('agreement').returnValue = ''; $('agreement').showModal() }
 $('offer-open').onclick = () => agreement().catch(complain)
 $('agreement').onclose = () => { if ($('agreement').returnValue) act('agree_to_download') }
 $('agreement').querySelectorAll('a').forEach(a => { a.onclick = e => { e.preventDefault(); window.__TAURI__.opener.openUrl(a.href).catch(complain) } })
@@ -50,9 +50,9 @@ async function refresh() {
   clearTimeout(timer)
   songs = await invoke('songs')
   const { left, ready, lacks_bars } = await invoke('model')
-  $('download').textContent = t('home.download', { size: gigabytes(left) })
+  $('download').textContent = t('home.download', amount(left))
   $('download').hidden = ready
-  $('offer-text').textContent = t('home.bars', { size: gigabytes(left) })
+  $('offer-text').textContent = t('home.bars', amount(left))
   $('offer').hidden = !lacks_bars || !songs.some(s => s.kind === 'piano')
   show()
   if (songs.some(s => s.state === 'unagreed') && localStorage.getItem('ask') && !$('agreement').open) {
