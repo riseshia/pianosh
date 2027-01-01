@@ -113,8 +113,28 @@ struct Stroke {
     low: i32,
     /// How many tones it has if they fit.
     tones: usize,
-    /// Where its tones should be.
-    around: f64,
+    /// Where its tones should be, if the band says so.
+    around: Option<f64>,
+    /// Whether the low note may not be taken an octave higher.
+    stays_low: bool,
+}
+
+#[derive(Clone, PartialEq)]
+struct Grip {
+    /// The low note that the chord has got, perhaps an octave higher than planned.
+    low: i32,
+    keys: Vec<i32>,
+}
+
+impl Grip {
+    /// Twice the middle of the hand.
+    fn middle(&self) -> i32 {
+        self.keys[0] + self.top()
+    }
+
+    fn top(&self) -> i32 {
+        self.keys[self.keys.len() - 1]
+    }
 }
 
 impl Stroke {
@@ -148,7 +168,7 @@ fn cheapest<T: Clone, S: PartialEq>(
     cost: impl Fn(&[&T], &T) -> f64,
     state: impl Fn(&[&T], &T) -> S,
 ) -> Vec<T> {
-    const WAYS: usize = 14;
+    const WAYS: usize = 40;
     let mut ways: Vec<(f64, Vec<&T>)> = vec![(0.0, vec![])];
     for own in choices {
         let mut longer = vec![];
@@ -171,11 +191,6 @@ fn cheapest<T: Clone, S: PartialEq>(
 
 fn mean(values: impl Iterator<Item = f64> + Clone) -> f64 {
     crate::sum::sum(values.clone()) / values.count().max(1) as f64
-}
-
-/// Where the tones over a low note lie best.
-fn above(low: i32) -> f64 {
-    f64::from(low + if low < 40 { 19 } else { 15 })
 }
 
 impl<'a> Planner<'a> {
@@ -232,6 +247,10 @@ impl<'a> Planner<'a> {
 
     fn bar(&self, bar: usize) -> std::ops::Range<i32> {
         self.song.bars[bar].start / EIGHTH..crate::restyle::bar_end(self.song.bars[bar]) / EIGHTH
+    }
+
+    fn seconds(&self, eighths: i32) -> f64 {
+        f64::from(eighths) * self.song.seconds_per_beat / 2.0
     }
 
     fn is_new(&self, at: i32) -> bool {
@@ -496,6 +515,10 @@ impl<'a> Planner<'a> {
 
     /// Also how loud each bar is, but not for those that breathe, which may have little.
     fn strokes(&self, phrases: &[Phrase], usual: f64) -> (Vec<Stroke>, Vec<Option<usize>>) {
+        /// The middle of the hand where it is at home.
+        const PLACE: f64 = 54.0;
+        /// Semitones a second. Half of the ways of pianists down over more than an octave are slower.
+        const DOWN: f64 = 57.0;
         let lows = self.lows(phrases);
         let mut strokes = std::collections::BTreeMap::<i32, (Role, usize, Option<f64>)>::new();
         let ideas = self.ideas(phrases, usual);
@@ -564,11 +587,15 @@ impl<'a> Planner<'a> {
             let Some((_, &low)) = lows.range(..=at).next_back() else {
                 continue;
             };
-            let around = match height {
-                // The movement of the band, in the register of the left hand.
-                Some(height) => 54.0 + 5.0 * ((height - middle) / spread).clamp(-1.5, 1.5),
-                None => above(low),
-            };
+            // The movement of the band, in the register of the left hand.
+            let around = height.map(|h| PLACE + 5.0 * ((h - middle) / spread).clamp(-1.5, 1.5));
+            let bar = self.song.bars.partition_point(|b| b.start <= at * EIGHTH) - 1;
+            let in_bar = at - self.bar(bar).start;
+            let is_strong = in_bar == 0 || in_bar == 4 && self.bar(bar).len() == 8 && self.is_new(at);
+            let has_time = found.last().is_none_or(|before: &Stroke| {
+                let speed = (PLACE - f64::from(low)) / self.seconds(at - before.at);
+                speed <= DOWN
+            });
             found.push(Stroke {
                 at,
                 next,
@@ -576,6 +603,7 @@ impl<'a> Planner<'a> {
                 low,
                 tones,
                 around,
+                stays_low: role == Role::Low && energies[bar] == Some(2) && is_strong && has_time,
             });
         }
         (found, energies)
@@ -633,13 +661,20 @@ impl<'a> Planner<'a> {
         is_changed
     }
 
-    /// What the hand can strike, as full as the stroke should be if there are keys for it.
-    fn grips(&self, stroke: &Stroke) -> Vec<Vec<i32>> {
+    /// What the hand can strike over the low note that it has taken, as full as the stroke should be if there are keys
+    /// for it.
+    fn grips(&self, stroke: &Stroke, low: i32, before: Option<&Stroke>) -> Vec<Vec<i32>> {
         const HIGHEST: i32 = 66;
         /// Closer tones are muddy further down.
         const CHORDS: i32 = 46;
-        let &Stroke { at, next, low, .. } = stroke;
-        let (taken, beside) = (self.over(at, next.min(at + 8)), self.over(at, next.min(at + 2)));
+        /// Two tones here are at least a fifth apart.
+        const OPEN: i32 = 48;
+        let &Stroke { at, next, .. } = stroke;
+        let taken = self.over(at, next.min(at + 8));
+        // What only brushes the stroke does not rub.
+        let until = next.min(at + 2) * EIGHTH;
+        let lasts = |n: &&crate::note::Note| (n.start + n.duration).min(until) - n.start.max(at * EIGHTH) >= EIGHTH;
+        let beside: Vec<i32> = self.right.iter().filter(lasts).map(|n| n.pitch).collect();
         let is_free = |grip: &Vec<i32>| grip.iter().all(|p| !taken.contains(p));
         let roof = self.roof(at).min(HIGHEST);
         let rubs = |p: i32| beside.iter().any(|q| [1, 11].contains(&(p - q).rem_euclid(12)));
@@ -656,7 +691,7 @@ impl<'a> Planner<'a> {
                 if next - at >= 6 || next - at >= 4 && stroke.tones > 1 {
                     let over = clear
                         .iter()
-                        .filter(|p| (7..=12).contains(&(*p - low)) && (**p >= 48 || *p - low == 12));
+                        .filter(|p| (7..=12).contains(&(*p - low)) && (**p >= OPEN || *p - low == 12));
                     by_count.push(over.map(|p| vec![low, *p]).collect());
                 }
             }
@@ -667,29 +702,50 @@ impl<'a> Planner<'a> {
                 by_count[1].extend(near.map(|p| vec![*p]));
             }
             Role::Walk(to) => {
-                let way = (to - low).signum();
-                let way = if way == 0 { -1 } else { way };
-                let steps = [to - way, to - 2 * way].into_iter();
-                let steps = steps.filter(|p| self.scale.contains(&p.rem_euclid(12)) && !rubs(*p));
+                let way = if to > stroke.low { 1 } else { -1 };
+                let steps = [to - way, to - 2 * way].into_iter().flat_map(|p| [p, p + 12]);
+                let steps = steps.filter(|p| {
+                    let is_in_scale = self.scale.contains(&p.rem_euclid(12));
+                    is_in_scale && *p < roof.min(53) && !rubs(*p)
+                });
+                by_count.push(
+                    clear
+                        .iter()
+                        .filter(|p| **p >= low + 4)
+                        .take(3)
+                        .map(|p| vec![*p])
+                        .collect(),
+                );
                 by_count.push(steps.map(|p| vec![p]).collect());
             }
             Role::Upper { .. } => {
-                let is_clear = clear.iter().any(|p| *p >= low + 5);
+                let is_clear = clear.iter().any(|p| *p >= low + 4);
                 let tones = if is_clear { &clear } else { &rubbing };
-                let single: Vec<Vec<i32>> = tones.iter().filter(|p| **p >= low + 5).map(|p| vec![*p]).collect();
+                let tones: Vec<i32> = tones.iter().copied().filter(|p| *p >= low + 4).collect();
+                // After a low note that stays there, the near end of its octave spares the hand the way back.
+                let is_near = |p: i32| before.is_some_and(|b| b.stays_low) && [7, 12].contains(&(p - low));
+                let far = tones.iter().filter(|p| **p >= low + 5).map(|p| vec![*p]);
+                let (single, lower): (Vec<_>, Vec<_>) = far.partition(|g| g[0] >= CHORDS || is_near(g[0]));
                 let wider = |grips: &[Vec<i32>], widest: i32| -> Vec<Vec<i32>> {
-                    let high = grips.iter().filter(|g| g[0] >= CHORDS);
-                    let wider = high.flat_map(|g| {
-                        let above = single
-                            .iter()
-                            .filter(|p| (3..=widest).contains(&(p[0] - g[g.len() - 1])));
-                        above.map(|p| [&g[..], &p[..]].concat())
+                    let wider = grips.iter().flat_map(|g| {
+                        let above = tones.iter().filter(|p| (3..=widest).contains(&(**p - g[g.len() - 1])));
+                        above.map(|p| [&g[..], &[*p]].concat())
                     });
                     wider.collect()
                 };
-                let three = wider(&wider(&single, 7), 7);
-                let chords = [single.clone(), wider(&single, 9), three];
-                by_count.extend(chords.into_iter().take(stroke.tones));
+                let from = |lowest: i32| -> Vec<Vec<i32>> {
+                    let high = tones.iter().filter(|p| **p >= lowest);
+                    high.map(|p| vec![*p]).collect()
+                };
+                let mut pairs = wider(&from(CHORDS.max(low + 5)), 9);
+                let is_open = |g: &Vec<i32>| g[0] >= OPEN || g[1] - g[0] >= 7;
+                if pairs.iter().any(is_open) {
+                    pairs.retain(is_open);
+                }
+                let mut three = wider(&wider(&from(OPEN), 7), 7);
+                three.retain(|g| g[2] - g[0] <= 12);
+                by_count.push(lower);
+                by_count.extend([single, pairs, three].into_iter().take(stroke.tones));
             }
         }
         let free = by_count
@@ -701,6 +757,21 @@ impl<'a> Planner<'a> {
             .unwrap_or_else(|| vec![vec![low]])
     }
 
+    /// Over the low note as planned and over the one an octave higher.
+    fn choices(&self, stroke: &Stroke, before: Option<&Stroke>) -> Vec<Grip> {
+        let higher = stroke.low + 12;
+        let is_offered = match stroke.role {
+            Role::Low => !stroke.stays_low && higher <= (self.roof(stroke.at) - 3).min(52),
+            _ => higher <= 52,
+        };
+        let lows = [Some(stroke.low), is_offered.then_some(higher)].into_iter().flatten();
+        lows.flat_map(|low| {
+            let grips = self.grips(stroke, low, before).into_iter();
+            grips.map(move |keys| Grip { low, keys })
+        })
+        .collect()
+    }
+
     fn keys(&self, strokes: &[Stroke]) -> Vec<Vec<i32>> {
         let is_third = |stroke: &Stroke, pitch: &i32| {
             let chord = self.song.chord(stroke.at * EIGHTH);
@@ -708,54 +779,98 @@ impl<'a> Planner<'a> {
         };
         let over = |s: &Stroke| self.over(s.at, s.next.min(s.at + 4)).iter().any(|p| is_third(s, p));
         let over: Vec<bool> = strokes.iter().map(over).collect();
-        let sounds = |i: usize, grip: &Vec<i32>| over[i] || grip.iter().any(|p| is_third(&strokes[i], p));
+        let sounds = |i: usize, grip: &Grip| over[i] || grip.keys.iter().any(|p| is_third(&strokes[i], p));
         // Whether either hand has the third since the chord began.
-        let has_third = |way: &[&Vec<i32>], own: &Vec<i32>| {
+        let has_third = |way: &[&Grip], own: &Grip| {
             let since = self.song.chord(strokes[way.len()].at * EIGHTH).map_or(0, |c| c.start);
             let mut earlier = (0..way.len()).rev().take_while(|i| strokes[*i].at * EIGHTH >= since);
             sounds(way.len(), own) || earlier.any(|i| sounds(i, way[i]))
         };
-        let cost = |way: &[&Vec<i32>], own: &Vec<i32>| {
-            /// More than what a tone out of place costs, so that the motion stays.
-            const MOTION: f64 = 3.0;
-            const LEAP: f64 = 1.0;
+        let since = |i: usize| self.seconds(strokes[i].at - strokes[i - 1].at);
+        // The way of the whole hand to the `i`th stroke, if that is over an octave.
+        let leap = |i: usize, before: &Grip, own: &Grip| {
+            let way = own.middle() - before.middle();
+            (way.abs() > 2 * 12).then(|| (way.signum(), since(i)))
+        };
+        // Which way it has just leapt in a hurry.
+        let hurried = |i: usize, before: &Grip, own: &Grip| {
+            /// In seconds.
+            const HURRY: f64 = 0.5;
+            leap(i, before, own).filter(|l| l.1 < HURRY).map(|l| l.0)
+        };
+        let cost = |way: &[&Grip], own: &Grip| {
+            /// More than what a leap costs, so that the motion stays.
+            const MOTION: f64 = 6.5;
+            const LEAP: f64 = 3.5;
+            /// What a leap back again costs besides.
+            const BACK: f64 = 3.0;
+            const HIGHER: f64 = 2.0;
+            const NO_THIRD: f64 = 2.5;
             let stroke = &strokes[way.len()];
             let before = way.last();
+            if stroke.role != Role::Low && before.is_some_and(|b| b.low != own.low) {
+                return f64::INFINITY;
+            }
+            let keys = &own.keys;
             let mut cost = 0.0;
-            if let Role::Upper { .. } = stroke.role {
-                let middle = mean(own.iter().map(|p| f64::from(*p)));
-                cost += 0.12 * (middle - stroke.around).abs() + if has_third(way, own) { 0.0 } else { 1.2 };
-                // An octave of the low note adds no tone.
-                if own.len() == 1 && (own[0] - stroke.low) % 12 == 0 {
-                    cost += 0.5;
+            match stroke.role {
+                Role::Upper { .. } => {
+                    let middle = mean(keys.iter().map(|p| f64::from(*p)));
+                    let around = stroke.around.unwrap_or(f64::from(own.low + 15));
+                    cost += 0.12 * (middle - around).abs() + if has_third(way, own) { 0.0 } else { NO_THIRD };
+                    // An octave of the low note adds no tone.
+                    if keys.len() == 1 && (keys[0] - own.low) % 12 == 0 {
+                        cost += 0.5;
+                    }
                 }
+                Role::Low => {
+                    if keys.len() > 1 && ![3, 4, 7].contains(&((keys[1] - keys[0]) % 12)) {
+                        cost += 0.4;
+                    }
+                    if own.low > stroke.low {
+                        cost += HIGHER;
+                    }
+                }
+                Role::Again | Role::Walk(_) => {}
             }
             let Some(before) = before else { return cost };
             let earlier = &strokes[way.len() - 1];
             let is_wrong = match stroke.role {
-                Role::Upper { rises: true } => own[0] <= before[0],
-                Role::Upper { rises: false } | Role::Again => own[0] >= before[0],
-                Role::Low | Role::Walk(_) => false,
+                Role::Upper { rises: true } => keys[0] <= before.keys[0],
+                Role::Upper { rises: false } | Role::Again => keys[0] >= before.keys[0],
+                Role::Low => own.low > stroke.low && keys[0] >= before.keys[0],
+                Role::Walk(_) => false,
             };
             cost += if is_wrong { MOTION } else { 0.0 };
+            if stroke.role == Role::Low {
+                cost += 0.2 * f64::from(((own.low - before.low).abs() - 7).max(0));
+            }
             if let (Role::Upper { .. }, Role::Upper { .. }) = (stroke.role, earlier.role) {
-                cost += 0.05 * f64::from((own[own.len() - 1] - before[before.len() - 1]).abs());
+                cost += 0.05 * f64::from((own.top() - before.top()).abs());
             }
-            // A leap of the whole hand over more than an octave.
-            let middle = |grip: &[i32]| grip[0] + grip[grip.len() - 1];
-            if (middle(own) - middle(before)).abs() > 2 * 12 {
-                cost += LEAP;
+            /// Nothing is faster for the costs.
+            const SHORTEST: f64 = 0.12;
+            let seconds = since(way.len()).max(SHORTEST);
+            if leap(way.len(), before, own).is_some_and(|l| l.1 < 1.0) {
+                cost += LEAP * (0.5 / seconds).min(3.0);
             }
-            let width = own[own.len() - 1].max(before[before.len() - 1]) - own[0].min(before[0]);
-            let eighths = f64::from(stroke.at - earlier.at);
-            let seconds = (eighths * self.song.seconds_per_beat / 2.0).max(0.12);
-            cost + 0.04 * f64::from((width - 12).max(0)) / seconds
+            if let (Some(now), [.., last, _]) = (hurried(way.len(), before, own), way)
+                && hurried(way.len() - 1, last, before) == Some(-now)
+            {
+                cost += BACK;
+            }
+            let width = own.top().max(before.top()) - keys[0].min(before.keys[0]);
+            // No pianist has time for it.
+            let is_too_far = width > 19 && seconds < 0.3;
+            cost + 0.04 * f64::from((width - 12).max(0)) / seconds + if is_too_far { 4.0 } else { 0.0 }
         };
-        cheapest(
-            &strokes.iter().map(|s| self.grips(s)).collect::<Vec<_>>(),
-            cost,
-            |way, own| (own.clone(), has_third(way, own)),
-        )
+        let befores = std::iter::once(None).chain(strokes.iter().map(Some));
+        let choices: Vec<_> = strokes.iter().zip(befores).map(|(s, b)| self.choices(s, b)).collect();
+        let found = cheapest(&choices, cost, |way, own| {
+            let leapt = way.last().and_then(|before| hurried(way.len(), before, own));
+            (own.clone(), has_third(way, own), leapt)
+        });
+        found.into_iter().map(|g| g.keys).collect()
     }
 }
 
@@ -815,6 +930,7 @@ mod tests {
     const A: [i32; 3] = [9, 0, 4];
     const F: [i32; 3] = [5, 9, 0];
     const G: [i32; 3] = [7, 11, 2];
+    const D: [i32; 3] = [2, 6, 9];
 
     /// Sections of eight bars of four beats of a second, each with its loudness, over these chords of as many beats.
     /// The bass plays these eighths of each bar.
@@ -1089,7 +1205,7 @@ mod tests {
         }
         let around = with(&lead, |p| {
             let (strokes, _) = p.strokes(&p.phrases(), 4.0);
-            [2, 6].map(|at| strokes.iter().find(|s| s.at == at).unwrap().around)
+            [2, 6].map(|at| strokes.iter().find(|s| s.at == at).unwrap().around.unwrap())
         });
         assert!(around[0] + 5.0 < around[1], "{around:?}");
     }
@@ -1109,6 +1225,94 @@ mod tests {
             counts[2] as f64 >= 2.0 / 3.0 * crate::quantize::median(around),
             "{counts:?}"
         );
+    }
+
+    /// Each stroke with what the hand could take there, and what it takes.
+    type Found = (super::Stroke, Vec<super::Grip>, Vec<i32>);
+
+    fn found(lead: &crate::lead::Lead) -> Vec<Found> {
+        with(lead, |p| {
+            let (strokes, _) = p.strokes(&p.phrases(), 5.0);
+            let keys = p.keys(&strokes);
+            let before = |i: usize| i.checked_sub(1).map(|i| &strokes[i]);
+            let choices: Vec<_> = (0..strokes.len()).map(|i| p.choices(&strokes[i], before(i))).collect();
+            let all = strokes.into_iter().zip(choices).zip(keys);
+            all.map(|((stroke, choices), keys)| (stroke, choices, keys)).collect()
+        })
+    }
+
+    /// The same song faster.
+    fn paced(mut lead: crate::lead::Lead, pace: f64) -> crate::lead::Lead {
+        for n in &mut lead.vocal {
+            (n.0, n.1) = (n.0 * pace, n.1 * pace);
+        }
+        for c in &mut lead.chords {
+            (c.start, c.end) = (c.start * pace, c.end * pace);
+        }
+        for n in &mut lead.band.bass {
+            (n.onset, n.offset) = (n.onset * pace, n.offset * pace);
+        }
+        for s in &mut lead.sections {
+            (s.0, s.1) = (s.0 * pace, s.1 * pace);
+        }
+        let times = [&mut lead.beats, &mut lead.downbeats, &mut lead.bass_onsets];
+        times.into_iter().flatten().for_each(|t| *t *= pace);
+        lead
+    }
+
+    #[test]
+    fn the_hand_hardly_leaps_in_a_hurry() {
+        let leaps = |pace: f64| {
+            let mut lead = lead(&[0.5, 0.5], &[(4, C), (4, F)], &[0, 1, 2, 3, 4, 5, 6, 7]);
+            // The band does.
+            for n in &mut lead.band.bass {
+                n.pitch = if n.onset.fract() == 0.0 { 41 } else { 76 };
+            }
+            let found = found(&paced(lead, pace));
+            let middles: Vec<i32> = found.iter().map(|f| f.2[0] + f.2[f.2.len() - 1]).collect();
+            middles.windows(2).filter(|w| (w[1] - w[0]).abs() > 24).count()
+        };
+        let (slow, fast) = (leaps(1.0), leaps(0.5));
+        assert!(4 * fast < 3 * slow, "{fast} {slow}");
+    }
+
+    #[test]
+    fn a_loud_bar_begins_with_its_low_note_if_there_is_time() {
+        let offers = |loudness: f64, pace: f64| {
+            let lead = lead(&[loudness, 0.5, 0.5, 0.5], &[(4, D)], &[0, 3, 5, 7]);
+            let found = found(&paced(lead, pace));
+            let (stroke, choices, _) = found.iter().find(|f| f.0.at == 8).unwrap();
+            choices.iter().any(|g| g.low > stroke.low)
+        };
+        assert!(!offers(0.9, 1.0));
+        assert!(offers(0.1, 1.0));
+        assert!(offers(0.9, 0.4));
+    }
+
+    #[test]
+    fn what_follows_a_low_note_lies_over_the_octave_that_was_taken() {
+        let lead = lead(&[0.1, 0.1], &[(2, D), (2, G)], &[0, 1, 2, 3, 4, 5, 6, 7]);
+        let (mut low, mut is_higher) = (0, false);
+        for (stroke, _, keys) in found(&paced(lead, 0.4)) {
+            match stroke.role {
+                super::Role::Low => low = keys[0],
+                super::Role::Upper { .. } => assert!(keys[0] >= low + 5, "{keys:?} over {low}"),
+                _ => {}
+            }
+            is_higher |= low > stroke.low;
+        }
+        assert!(is_higher, "no low note was taken higher");
+    }
+
+    #[test]
+    fn two_upper_tones_far_down_are_a_fifth_apart() {
+        const B_FLAT: [i32; 3] = [10, 2, 5];
+        let found = found(&lead(&[0.9, 0.5, 0.5], &[(4, B_FLAT)], &[0, 2, 3, 5]));
+        let is_upper = |s: &super::Stroke| matches!(s.role, super::Role::Upper { .. });
+        let pairs = found.iter().filter(|f| is_upper(&f.0)).flat_map(|f| &f.1);
+        let pairs: Vec<&Vec<i32>> = pairs.map(|g| &g.keys).filter(|k| k.len() == 2).collect();
+        assert!(!pairs.is_empty());
+        assert!(pairs.iter().all(|k| k[0] >= 48 || k[1] - k[0] >= 7), "{pairs:?}");
     }
 
     #[test]
