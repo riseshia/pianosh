@@ -40,50 +40,6 @@ fn straight() -> f64 {
 }
 
 impl Song {
-    /// Without what a figure made for a whole bar plays while the band is silent. What it held comes back with the band.
-    fn with_stops(&self, left: Vec<crate::note::Note>) -> Vec<crate::note::Note> {
-        let sung: Places = self.tune.iter().flat_map(|t| &t.notes).map(place).collect();
-        let (tune, mut played): (Vec<_>, Vec<_>) = left.into_iter().partition(|n| sung.contains(&place(n)));
-        for &(from, to) in &self.stops {
-            if to == i32::MAX {
-                // The last chord rings on.
-                played.retain(|n| n.start < from);
-                continue;
-            }
-            let returns: Vec<_> = played
-                .iter()
-                .filter(|n| n.start < to && n.start + n.duration > to)
-                .map(|n| crate::note::Note {
-                    start: to,
-                    duration: n.start + n.duration - to,
-                    ..*n
-                })
-                .collect();
-            crate::note::rest(&mut played, &[(from, to)]);
-            if played.iter().all(|n| n.start != to) {
-                played.extend(returns);
-            }
-        }
-        played.extend(tune);
-        played.sort_by_key(|n| (n.start, n.pitch));
-        played
-    }
-
-    /// Lets go of what a bar has from another one where the band does not stop. Bars are alike if the same notes are
-    /// struck, and a stop after the last of them only makes these shorter. What the original holds there stays.
-    fn cut_at_stops(&self, mut notes: Vec<crate::note::Note>) -> Vec<crate::note::Note> {
-        // After the end, the last chord rings on.
-        for &(from, _) in self.stops.iter().filter(|s| s.1 != i32::MAX) {
-            let rings = |n: &crate::note::Note| n.start < from && from < n.start + n.duration;
-            let written: std::collections::BTreeSet<i32> =
-                self.notes.iter().filter(|n| rings(n)).map(|n| n.pitch).collect();
-            for n in notes.iter_mut().filter(|n| rings(n) && !written.contains(&n.pitch)) {
-                n.duration = from - n.start;
-            }
-        }
-        notes
-    }
-
     /// Every tempo of the song, with the ending measured from the one before it.
     fn tempos(&self) -> Vec<(i32, f64)> {
         let closes = self.slowing.first().map_or(i32::MAX, |s| s.0);
@@ -283,102 +239,6 @@ fn rounded(value: f64) -> f64 {
     (format!("{value:.1}")).parse().unwrap_or(value)
 }
 
-/// What a left hand plays of the tune, and the top of what it plays above the middle.
-fn line(hand: &[crate::note::Note]) -> Vec<crate::note::Note> {
-    let groups = crate::note::group_by_start(hand).into_iter();
-    let line = groups.flat_map(|(_, group)| {
-        let top = group.len() - 1;
-        let is_line = move |(i, n): &(usize, crate::note::Note)| {
-            crate::shorten::is_tune(n) || *i == top && n.pitch >= crate::compose::MIDDLE
-        };
-        group.into_iter().enumerate().filter(is_line).map(|(_, n)| n)
-    });
-    line.collect()
-}
-
-/// Position and pitch. How long a note of the tune is held, and how loud, depends on the arrangement.
-type Places = std::collections::BTreeSet<(i32, i32)>;
-
-fn place(n: &crate::note::Note) -> (i32, i32) {
-    (n.start, n.pitch)
-}
-
-/// Leaves out what the hand cannot reach besides the tune.
-fn within_reach(
-    notes: &[crate::note::Note],
-    hand: crate::note::Hand,
-    size: crate::hand::Size,
-    sung: &Places,
-) -> Vec<crate::note::Note> {
-    let own = notes.iter().filter(|n| sung.contains(&place(n)));
-    crate::ease::within_reach(notes, hand, size, &own.map(crate::arrange::key).collect())
-}
-
-/// Gives bars that are the same in the original the same notes again. A stage looks at one section after the other, and
-/// what surrounds a bar decides which of its strokes stay. Of such bars the one with the most of the singer decides,
-/// because an instrument may repeat what was sung before.
-fn changed_alike(
-    original: &crate::arrange::HandPair,
-    hands: &crate::arrange::HandPair,
-    bars: &[crate::note::Bar],
-    sung: &Places,
-) -> crate::arrange::HandPair {
-    let of = |hands: &crate::arrange::HandPair, bar| [&hands.0, &hands.1].map(|h| crate::restyle::in_bar(h, bar));
-    let is_sung = |n: &crate::note::Note| sung.contains(&place(n));
-    let content = |bar: crate::note::Bar| {
-        let written = of(original, bar);
-        let row = |notes: &Vec<crate::note::Note>| -> Vec<(i32, i32)> {
-            notes.iter().map(|n| (n.start - bar.start, n.pitch)).collect()
-        };
-        (bar.beats, written.each_ref().map(row))
-    };
-    let singing = |bar| of(original, bar).iter().flatten().filter(|n| is_sung(n)).count();
-    let mut models = std::collections::BTreeMap::new();
-    for &bar in bars {
-        let model = models.entry(content(bar)).or_insert(bar);
-        if singing(bar) > singing(*model) {
-            *model = bar;
-        }
-    }
-    let (mut right, mut left) = (vec![], vec![]);
-    for &bar in bars {
-        let model = models[&content(bar)];
-        let by = model.start - bar.start;
-        let strength = |bar: crate::note::Bar| {
-            let notes = of(original, bar).concat();
-            let own = notes
-                .iter()
-                .filter(|n| !sung.contains(&(n.start - bar.start + model.start, n.pitch)));
-            let own: Vec<i32> = own.map(|n| n.velocity).collect();
-            own.iter().sum::<i32>() / own.len().max(1) as i32
-        };
-        let louder = strength(bar) - strength(model);
-        let written = of(original, bar).concat();
-        for ((own, same), hand) in of(hands, bar)
-            .into_iter()
-            .zip(of(hands, model))
-            .zip([&mut right, &mut left])
-        {
-            hand.extend(own.into_iter().filter(is_sung));
-            let same = same.into_iter().map(|n| {
-                let start = n.start - by;
-                // The tune is as loud as it was there.
-                let tune = written.iter().find(|m| is_sung(&n) && place(m) == (start, n.pitch));
-                crate::note::Note {
-                    start,
-                    velocity: tune.map_or(n.velocity + louder, |m| m.velocity),
-                    ..n
-                }
-            });
-            hand.extend(same.filter(|n| !is_sung(n)));
-        }
-    }
-    for hand in [&mut right, &mut left] {
-        hand.sort_by_key(|n| (n.start, n.pitch));
-    }
-    (right, left)
-}
-
 impl Session {
     /// # Panics
     ///
@@ -410,98 +270,17 @@ impl Session {
         let (right, left) = crate::restyle::full_hands(&song.notes, song.tune.as_ref());
         let sung = song.tune.as_ref().map(|t| t.notes.clone()).unwrap_or_default();
         let melody = crate::arrange::melody_of(&right, song.tune.as_ref());
-        let ranges: Vec<(usize, usize)> = song.sections.iter().map(|s| (s.first, s.stop)).collect();
-        let effort = |hands: &crate::arrange::HandPair| {
-            crate::hand::effort((&hands.0, &hands.1), song.seconds_per_beat, song.duration, size)
-        };
-        // An instrument may have the tune in the left hand.
-        let low: Vec<_> = if song.easier.is_some() {
-            left.iter().filter(|n| crate::shorten::is_tune(n)).copied().collect()
-        } else {
-            vec![]
-        };
-        let played = [&melody[..], &low].concat();
-        let full = (right.clone(), left.clone());
-        let tune = [&sung[..], &melody].concat();
-        let eased = |hands: &crate::arrange::HandPair, aim: f64, place| {
-            let player = crate::ease::Player {
-                size,
-                seconds_per_beat: song.seconds_per_beat,
-                aim,
-                place,
-            };
-            // The left hand of a band stays below the middle, so what is above came from a line of the instruments.
-            let helped = if song.easier.is_some() { line(&hands.1) } else { vec![] };
-            let tune = [&tune[..], &helped].concat();
-            crate::ease::ease(&player, &hands.0, &hands.1, &song.bars, &tune, &song.harmony)
-        };
-        let easier = |i: usize| match &song.easier {
-            Some(versions) => crate::restyle::full_hands(&versions[i], song.tune.as_ref()),
-            None => full.clone(),
-        };
-        let thinner = |i: usize, how| {
-            let (right, left) = easier(i);
-            crate::voicing::thinner(&right, &left, &song.bars, &sung, how)
-        };
-        let little = eased(
-            &thinner(0, crate::voicing::Thinner::Doubled),
-            crate::ease::a_little_below(effort(&full)),
-            crate::ease::Place::Chord,
-        );
-        let stages = crate::threads::at_once(STAGES, |stage| match stage {
-            former if crate::restyle::FORMER.contains(&former) => (vec![], vec![]),
-            crate::restyle::EASED => little.clone(),
-            crate::restyle::EASY => {
-                let enough = effort(&little) - crate::ease::STEP;
-                let hands = thinner(1, crate::voicing::Thinner::Spare);
-                let eased = |aim| eased(&hands, aim, crate::ease::Place::Bar);
-                crate::ease::CLEARLY_BELOW
-                    .into_iter()
-                    .map(eased)
-                    .find(|hands| effort(hands) <= enough)
-                    .unwrap_or_else(|| eased(crate::ease::CLEARLY_BELOW[0]))
-            }
-            _ => crate::restyle::restyle(
-                (&right, &left),
-                &song.bars,
-                stage,
-                &played,
-                &sung,
-                Some(&ranges),
-                &song.harmony,
-            ),
-        });
-        let places = sung.iter().map(place).collect();
-        let whole = sung.iter().chain(&low).map(place).collect();
-        let mut stages: Vec<_> = stages
-            .iter()
-            .enumerate()
-            .map(|(stage, hands)| {
-                if stage == 0 {
-                    return hands.clone();
-                }
-                let (right, left) = crate::session::changed_alike(&full, hands, &song.bars, &places);
-                if [crate::restyle::EASED, crate::restyle::EASY].contains(&stage) {
-                    return (song.cut_at_stops(right), song.cut_at_stops(left));
-                }
-                // A stop belongs to its place and not to all bars alike.
-                let left = song.with_stops(left);
-                let left = within_reach(&left, crate::note::Hand::Left, size, &whole);
-                (song.cut_at_stops(right), left)
-            })
-            .collect();
-        for former in crate::restyle::FORMER {
-            stages[former] = stages[crate::restyle::EASY].clone();
-        }
+        let stages = crate::stages::stages(&song, &(right.clone(), left.clone()), &melody, size);
         let signatures = crate::key::key_signatures(&[right.clone(), left.clone()].concat(), &song.bars);
         let line = if song.tune.is_some() { &sung } else { &melody };
-        let passages: Vec<_> = ranges
+        let passages: Vec<_> = song
+            .sections
             .iter()
-            .map(|&(first, stop)| crate::propose::Passage {
+            .map(|s| crate::propose::Passage {
                 right: right.clone(),
                 left: left.clone(),
-                bars: song.bars[first..stop].to_vec(),
-                signatures: signatures[first..stop].to_vec(),
+                bars: song.bars[s.first..s.stop].to_vec(),
+                signatures: signatures[s.first..s.stop].to_vec(),
                 melody: melody.clone(),
                 sung: sung.clone(),
             })
@@ -820,16 +599,17 @@ impl Session {
 
     fn add_proposals(&mut self, section: usize, specs: Vec<crate::propose::Spec>) {
         let passage = &self.passages[section];
-        let sung = passage.sung.iter().map(place).collect();
-        let written: Places = passage.right.iter().map(place).collect();
+        let sung = passage.sung.iter().map(crate::note::place).collect();
+        let written: crate::note::Places = passage.right.iter().map(crate::note::place).collect();
         let is_silent = |at: i32| self.song.stops.iter().any(|&(from, to)| (from..to).contains(&at));
         for spec in specs {
             let (mut right, left) = crate::propose::realize(&spec, passage);
-            right.retain(|n| written.contains(&place(n)) || !is_silent(n.start));
-            let reached = |notes: &[crate::note::Note], hand| within_reach(notes, hand, self.size, &sung);
+            right.retain(|n| written.contains(&crate::note::place(n)) || !is_silent(n.start));
+            let reached =
+                |notes: &[crate::note::Note], hand| crate::stages::within_reach(notes, hand, self.size, &sung);
             let hands = (
                 reached(&right, crate::note::Hand::Right),
-                reached(&self.song.with_stops(left), crate::note::Hand::Left),
+                reached(&crate::stages::with_stops(&self.song, left), crate::note::Hand::Left),
             );
             let difficulty = self.section_difficulty(&hands, section);
             self.proposals[section].push(Proposal {
@@ -1196,19 +976,6 @@ impl Session {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn a_line_that_the_left_hand_helps_with_is_kept() {
-        let note = |start, pitch| crate::note::Note {
-            start,
-            duration: 24,
-            pitch,
-            velocity: 64,
-            onset: 0.0,
-        };
-        let hand = [note(0, 47), note(24, 54), note(48, 54), note(48, 63), note(48, 66)];
-        assert_eq!(super::line(&hand), [note(48, 66)]);
-    }
-
-    #[test]
     fn a_line_in_the_left_hand_is_kept_in_every_style() {
         let note = |start, duration, pitch, velocity| crate::note::Note {
             start,
@@ -1275,69 +1042,5 @@ mod tests {
                 }
             }
         }
-    }
-
-    #[test]
-    fn a_line_below_the_middle_is_kept_in_the_left_hand() {
-        let note = |start, pitch, velocity| crate::note::Note {
-            start,
-            duration: 24,
-            pitch,
-            velocity,
-            onset: 0.0,
-        };
-        // Wide enough for the hand to get a nearer place.
-        let left: Vec<_> = (0..4)
-            .flat_map(|i| [(0, 36, 60), (48, 41, 60), (48, 53, 96)].map(|(at, p, v)| note(i * 96 + at, p, v)))
-            .collect();
-        let player = crate::ease::Player {
-            size: crate::hand::Size::default(),
-            seconds_per_beat: 0.5,
-            aim: 1.0,
-            place: crate::ease::Place::Bar,
-        };
-        let bars: Vec<_> = (0..4)
-            .map(|i| crate::note::Bar {
-                start: i * 96,
-                beats: 4,
-            })
-            .collect();
-        let kept = |tune: &[crate::note::Note]| {
-            let now = crate::ease::ease(&player, &[], &left, &bars, tune, &[]).1;
-            now.iter().filter(|n| n.pitch == 53).count()
-        };
-        assert_eq!((kept(&[]), kept(&super::line(&left))), (0, 4));
-    }
-
-    #[test]
-    fn bars_alike_get_the_same_accompaniment() {
-        let note = |start, pitch, velocity| crate::note::Note {
-            start,
-            duration: 24,
-            pitch,
-            velocity,
-            onset: 0.0,
-        };
-        let bars = [0, 96].map(|start| crate::note::Bar { start, beats: 4 });
-        let tune = [note(0, 72, 90), note(96, 72, 100)];
-        let sung = tune.iter().map(super::place).collect();
-        let written = |start, velocity| [note(start, 48, velocity), note(start + 48, 55, velocity)];
-        let original = (tune.to_vec(), [written(0, 60), written(96, 70)].concat());
-        let hands = (tune.to_vec(), vec![note(0, 48, 60), note(48, 55, 60), note(96, 48, 70)]);
-        let alike = super::changed_alike(&original, &hands, &bars, &sung);
-        assert_eq!(alike, original);
-        // A note of the tune can be held for longer than it was written.
-        let mut held = hands.clone();
-        held.0[1].duration = 96;
-        assert_eq!(super::changed_alike(&original, &held, &bars, &sung).0, held.0);
-        // An instrument repeats what was sung.
-        let first = [super::place(&tune[0])].into();
-        let played = (vec![tune[0]], hands.1.clone());
-        assert_eq!(super::changed_alike(&original, &played, &bars, &first), original);
-        // Where the tune is another, the bar is another.
-        let tune = [note(0, 72, 90), note(96, 74, 100)];
-        let sung = tune.iter().map(super::place).collect();
-        let [original, hands] = [original.1, hands.1].map(|left| (tune.to_vec(), left));
-        assert_eq!(super::changed_alike(&original, &hands, &bars, &sung), hands);
     }
 }

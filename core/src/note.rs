@@ -17,6 +17,13 @@ pub struct Bar {
     pub beats: i32,
 }
 
+/// Position and pitch. How long a note is held, and how loud, may differ between arrangements.
+pub type Places = std::collections::BTreeSet<(i32, i32)>;
+
+pub fn place(n: &crate::note::Note) -> (i32, i32) {
+    (n.start, n.pitch)
+}
+
 /// The length that most bars have.
 pub fn usual_beats(bars: &[crate::note::Bar]) -> i32 {
     let mut counts = std::collections::BTreeMap::new();

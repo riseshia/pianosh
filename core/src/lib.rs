@@ -33,6 +33,7 @@ pub mod session;
 pub mod shorten;
 pub mod sound;
 pub mod spelling;
+pub mod stages;
 pub mod sum;
 pub mod swing;
 pub mod threads;
