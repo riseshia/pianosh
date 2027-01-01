@@ -343,6 +343,27 @@ fn unsaved_changes_are_found_again() {
 }
 
 #[test]
+fn of_an_overwritten_score_only_the_arrangements_are_left() {
+    let song = recordings().remove(0).song;
+    let mut session = scoregen_core::session::Session::new(song.clone(), None, HAND);
+    assert!(!session.saved().is_unsaved());
+    session.set_stage(5, None, true);
+    assert!(session.saved().is_unsaved());
+    assert!(session.saved().without_original().is_none());
+    session.save_as_new(None);
+    let arrangement = session.hands(None);
+    assert!(!session.saved().is_unsaved());
+
+    session.open(None);
+    session.set_stage(EASY, None, true);
+    assert!(session.saved().is_unsaved());
+    let left = scoregen_core::session::Session::new(song, session.saved().without_original(), HAND);
+    assert_eq!(left.arrangements().open, Some(0));
+    assert!(!left.arrangements().unsaved);
+    assert_eq!(left.hands(None), arrangement);
+}
+
+#[test]
 fn a_change_can_be_taken_back() {
     let recording = recordings().remove(0);
     let mut session = scoregen_core::session::Session::new(recording.song, None, HAND);
