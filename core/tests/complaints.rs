@@ -204,7 +204,12 @@ fn figures_of_the_band_are_played_where_nobody_sings() {
         missing
     );
     let session = crate::arranged::session(&song);
-    let held = between(&crate::arranged::version(&session, scoregen_core::restyle::EASY), 10, 0.0, 4.0);
+    let held = between(
+        &crate::arranged::version(&session, scoregen_core::restyle::EASY),
+        10,
+        0.0,
+        4.0,
+    );
     assert!(
         held.iter()
             .any(|n| n.pitch >= 58 && n.start % 24 == 0 && n.duration >= 24)

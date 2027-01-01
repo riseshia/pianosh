@@ -48,11 +48,43 @@ impl Maker<'_> {
     }
 
     fn a_little_easier(&self) -> crate::arrange::HandPair {
-        self.eased(
-            &self.thinner(0, crate::voicing::Thinner::Doubled),
-            crate::ease::a_little_below(self.effort(self.full)),
-            crate::ease::Place::Chord,
-        )
+        let hands = self.thinner(0, crate::voicing::Thinner::Doubled);
+        self.a_little_below(&hands)
+    }
+
+    fn a_little_below(&self, hands: &crate::arrange::HandPair) -> crate::arrange::HandPair {
+        let aim = crate::ease::a_little_below(self.effort(self.full));
+        self.eased(hands, aim, crate::ease::Place::Chord)
+    }
+
+    /// The left hand of a band is judged by itself, with the first of these that is no harder than the version.
+    fn with_own_left(&self, hands: &crate::arrange::HandPair, own: &[crate::note::Note]) -> crate::arrange::HandPair {
+        let song = self.song;
+        let enough = self.effort(hands);
+        let doubled = self.thinner(0, crate::voicing::Thinner::Doubled);
+        let freer = [self.full, &doubled]
+            .into_iter()
+            .map(|(_, left)| self.a_little_below(&(self.full.0.clone(), left.clone())).1)
+            .find(|left| self.effort(&(vec![], left.clone())) <= enough);
+        let Some(freer) = freer.filter(|_| song.easier.is_some()) else {
+            return hands.clone();
+        };
+        let versions = crate::freer::Versions {
+            original: &self.full.1,
+            eased: &hands.1,
+            freer: &freer,
+        };
+        let ranges = song.sections.iter().map(|s| (s.first, s.stop));
+        let runs: Vec<_> = ranges
+            .flat_map(|(first, stop)| (first..stop).step_by(4).map(move |b| b..(b + 4).min(stop)))
+            .collect();
+        let left = crate::freer::left(&versions, &song.bars, &runs, own, song.seconds_per_beat);
+        let mixed = crate::arrange::separate_hands(hands.0.clone(), left);
+        if self.effort(&mixed) <= enough + crate::ease::STEP {
+            mixed
+        } else {
+            hands.clone()
+        }
     }
 
     fn easy(&self, little: &crate::arrange::HandPair) -> crate::arrange::HandPair {
@@ -90,11 +122,12 @@ pub fn stages(
         sung,
         tune: [sung, melody].concat(),
     };
-    let little = maker.a_little_easier();
+    let evenly = maker.a_little_easier();
+    let little = maker.with_own_left(&evenly, &[sung, &played].concat());
     let made = crate::threads::at_once(STAGES, |stage| match stage {
         former if crate::restyle::FORMER.contains(&former) => (vec![], vec![]),
         crate::restyle::EASED => little.clone(),
-        crate::restyle::EASY => maker.easy(&little),
+        crate::restyle::EASY => maker.easy(&evenly),
         _ => crate::restyle::restyle(
             (&full.0, &full.1),
             &song.bars,

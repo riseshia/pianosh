@@ -122,7 +122,7 @@ The rules follow these constraints:
 | Module | Output |
 |---|---|
 | `restyle`, `lighten` | The left-hand patterns, and their right hand |
-| `ease` | A little easier, Easy |
+| `ease`, `freer` | A little easier, Easy |
 | `voicing` | Fewer notes under the tune in the easier arrangements |
 | `propose` | Other styles |
 
@@ -204,6 +204,8 @@ Of the changes that then help enough, it takes the one that is heard least:
 3. Split a repeated chord into its lower and upper tones.
 4. Move tones by an octave.
 5. Let the last chord ring instead of striking it again.
+
+A version is as hard as its harder hand, which mostly is the right one with the tune. So for **A little easier** `core/src/freer.rs` makes a second left hand that only has to be as easy as the whole version, and takes from it the passages of four bars that keep the rhythm of the song, as long as the passage gets no more quick leaps by that. Players feel those as hardest. **Easy** does without it, because there fewer notes matter more than the rhythm.
 
 What is too fast in the tune itself is left alone. Only a slower tempo helps there.
 
