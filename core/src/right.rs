@@ -452,18 +452,25 @@ mod tests {
         (0..count).map(|b| (f64::from(b), f64::from(b + 1), pitch)).collect()
     }
 
+    /// A song with the hands of the band.
+    fn heard(lead: &crate::lead::Lead) -> crate::session::Song {
+        let mut song = crate::build::from_lead("", lead, true).unwrap();
+        song.notes = song.heard.take().unwrap_or(song.notes);
+        song
+    }
+
     fn with<R>(
         lead: &crate::lead::Lead,
         left: &[crate::note::Note],
         look: impl Fn(&crate::right::Layout<'_>) -> R,
     ) -> R {
-        let song = crate::build::from_lead("", lead, true).unwrap();
+        let song = heard(lead);
         let beats = crate::lead::edges(&lead.beats).unwrap();
         look(&crate::right::Layout::new(&song, lead, &beats, left))
     }
 
     fn played(lead: &crate::lead::Lead, left: &[crate::note::Note]) -> Vec<crate::note::Note> {
-        let song = crate::build::from_lead("", lead, true).unwrap();
+        let song = heard(lead);
         crate::right::hand(&song, lead, left).unwrap()
     }
 
@@ -567,7 +574,7 @@ mod tests {
         let lead = lead(&beats(76, 16), &[("verse", 0.1)]);
         for low in [64, 67] {
             let left = every_bar(low, 4);
-            let song = crate::build::from_lead("", &lead, true).unwrap();
+            let song = heard(&lead);
             let right = crate::right::hand(&song, &lead, &left).unwrap();
             assert!(struck(&right, 96).iter().all(|p| *p > low + 1));
             assert_eq!(
@@ -654,7 +661,7 @@ mod tests {
     #[test]
     fn the_last_chord_is_that_of_the_original() {
         let lead = lead(&beats(72, 16), &[("verse", 0.1)]);
-        let song = crate::build::from_lead("", &lead, true).unwrap();
+        let song = heard(&lead);
         let (mut original, _) = crate::restyle::full_hands(&song.notes, song.tune.as_ref());
         original.sort_by_key(|n| n.pitch);
         let notes = played(&lead, &every_bar(36, 4));

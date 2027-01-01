@@ -108,22 +108,29 @@ pub fn stages(
 ) -> Vec<crate::arrange::HandPair> {
     let sung = song.tune.as_ref().map_or(&[][..], |t| &t.notes);
     // An instrument may have the tune in the left hand.
-    let low: Vec<_> = if song.easier.is_some() {
-        full.1.iter().filter(|n| crate::shorten::is_tune(n)).copied().collect()
-    } else {
-        vec![]
+    let low = |hands: &crate::arrange::HandPair| -> Vec<crate::note::Note> {
+        let of_band = hands.1.iter().filter(|_| song.easier.is_some());
+        of_band.filter(|n| crate::shorten::is_tune(n)).copied().collect()
     };
-    let played = [melody, &low].concat();
+    let played = [melody, &low(full)].concat();
+    let heard = song.heard.as_ref().map(|notes| {
+        let hands = crate::restyle::full_hands(notes, song.tune.as_ref());
+        let melody = crate::arrange::melody_of(&hands.0, song.tune.as_ref());
+        (notes, hands, melody)
+    });
+    let (notes, plain, tune) = heard
+        .as_ref()
+        .map_or((&song.notes, full, melody), |(n, h, m)| (n, h, m));
     let ranges: Vec<(usize, usize)> = song.sections.iter().map(|s| (s.first, s.stop)).collect();
     let maker = Maker {
         song,
-        full,
+        full: plain,
         size,
         sung,
-        tune: [sung, melody].concat(),
+        tune: [sung, tune].concat(),
     };
     let evenly = maker.a_little_easier();
-    let little = maker.with_own_left(&evenly, &[sung, &played].concat());
+    let little = maker.with_own_left(&evenly, &[&maker.tune[..], &low(plain)].concat());
     let made = crate::threads::at_once(STAGES, |stage| match stage {
         former if crate::restyle::FORMER.contains(&former) => (vec![], vec![]),
         crate::restyle::EASED => little.clone(),
@@ -139,7 +146,7 @@ pub fn stages(
         ),
     });
     let places = sung.iter().map(crate::note::place).collect();
-    let whole = sung.iter().chain(&low).map(crate::note::place).collect();
+    let whole = sung.iter().chain(&low(full)).map(crate::note::place).collect();
     let mut stages: Vec<_> = made
         .into_iter()
         .enumerate()
@@ -147,14 +154,16 @@ pub fn stages(
             if stage == 0 {
                 return hands;
             }
-            let (right, left) = changed_alike(full, &hands, &song.bars, &places);
             if [crate::restyle::EASED, crate::restyle::EASY].contains(&stage) {
-                return (cut_at_stops(song, right), cut_at_stops(song, left));
+                let (right, left) = changed_alike(plain, &hands, &song.bars, &places);
+                let cut = |hand| cut_at_stops(&song.stops, notes, hand);
+                return (cut(right), cut(left));
             }
+            let (right, left) = changed_alike(full, &hands, &song.bars, &places);
             // A stop belongs to its place and not to all bars alike.
             let left = with_stops(song, left);
             let left = within_reach(&left, crate::note::Hand::Left, size, &whole);
-            (cut_at_stops(song, right), left)
+            (cut_at_stops(&song.stops, &song.notes, right), left)
         })
         .collect();
     for former in crate::restyle::FORMER {
@@ -290,12 +299,15 @@ pub(crate) fn with_stops(song: &crate::session::Song, left: Vec<crate::note::Not
 
 /// Lets go of what a bar has from another one where the band does not stop. Bars are alike if the same notes are
 /// struck, and a stop after the last of them only makes these shorter. What the original holds there stays.
-fn cut_at_stops(song: &crate::session::Song, mut notes: Vec<crate::note::Note>) -> Vec<crate::note::Note> {
+fn cut_at_stops(
+    stops: &[(i32, i32)],
+    original: &[crate::note::Note],
+    mut notes: Vec<crate::note::Note>,
+) -> Vec<crate::note::Note> {
     // After the end, the last chord rings on.
-    for &(from, _) in song.stops.iter().filter(|s| s.1 != i32::MAX) {
+    for &(from, _) in stops.iter().filter(|s| s.1 != i32::MAX) {
         let rings = |n: &crate::note::Note| n.start < from && from < n.start + n.duration;
-        let written: std::collections::BTreeSet<i32> =
-            song.notes.iter().filter(|n| rings(n)).map(|n| n.pitch).collect();
+        let written: std::collections::BTreeSet<i32> = original.iter().filter(|n| rings(n)).map(|n| n.pitch).collect();
         for n in notes.iter_mut().filter(|n| rings(n) && !written.contains(&n.pitch)) {
             n.duration = from - n.start;
         }

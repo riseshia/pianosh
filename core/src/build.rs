@@ -3,6 +3,7 @@ fn song(name: &str, score: crate::quantize::Quantized) -> crate::session::Song {
         name: name.to_owned(),
         notes: score.notes,
         easier: score.easier,
+        heard: None,
         stops: score.stops,
         bars: score.bars,
         seconds_per_beat: crate::quantize::interval(&score.beats),
@@ -123,14 +124,56 @@ pub fn from_lead(
         bass: c[0].bass,
         chord: c[0].tones.clone(),
     });
-    Some(crate::session::Song {
+    let song = crate::session::Song {
         tune,
         sections,
         paces,
         harmony: harmony.collect(),
         swing: crate::swing::swing(&score.beats, &lead.bass_onsets),
         ..song(name, score)
+    };
+    Some(composed(&song, lead).unwrap_or(song))
+}
+
+/// The song as a piano version that is composed of its tune, its chords and the rhythm of its band.
+fn composed(
+    song: &crate::session::Song,
+    lead: &crate::lead::Lead<impl crate::lead::Loudness>,
+) -> Option<crate::session::Song> {
+    let over = |left: Vec<crate::note::Note>| Some((crate::right::hand(song, lead, &left)?, left));
+    let (_, heard) = crate::restyle::full_hands(&song.notes, song.tune.as_ref());
+    // Each hand needs to know the other one. What the band plays below is near enough to begin with.
+    let (right, _) = over(heard)?;
+    let (right, left) = over(crate::plan::hand(song, lead, &right)?)?;
+    let mut notes = [right, left].concat();
+    for (from, to) in rests(song) {
+        let is_within = |n: &&crate::note::Note| !crate::shorten::is_tune(n) && (from..to).contains(&n.start);
+        notes.retain(|n| !is_within(&n));
+        notes.extend(song.notes.iter().filter(is_within));
+    }
+    notes.sort_by_key(|n| (n.start, n.pitch));
+    Some(crate::session::Song {
+        notes,
+        heard: Some(song.notes.clone()),
+        ..song.clone()
     })
+}
+
+/// Where nothing is struck besides the tune: until the band begins, and where it holds one chord for more than a bar,
+/// from its stroke to the next one.
+fn rests(song: &crate::session::Song) -> Vec<(i32, i32)> {
+    let band = song.notes.iter().filter(|n| !crate::shorten::is_tune(n));
+    let mut strokes: Vec<i32> = band.map(|n| n.start).collect();
+    strokes.extend(song.bars.last().map(|b| crate::restyle::bar_end(*b)));
+    strokes.sort_unstable();
+    let bar = song
+        .bars
+        .iter()
+        .map(|b| b.beats * crate::note::TICKS)
+        .max()
+        .unwrap_or(0);
+    let held = strokes.windows(2).filter(|w| w[1] - w[0] > bar).map(|w| (w[0], w[1]));
+    [(0, strokes[0])].into_iter().chain(held).collect()
 }
 
 /// Which bars the short version has.
@@ -234,6 +277,7 @@ pub fn short_version(
             .easier
             .as_ref()
             .map(|versions| versions.each_ref().map(|n| carried(n))),
+        heard: full.heard.as_ref().map(|n| carried(n)),
         stops,
         notes: carried(&full.notes),
         seconds_per_beat: crate::quantize::interval(&cut.beats),

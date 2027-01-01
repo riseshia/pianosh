@@ -25,6 +25,7 @@ pub mod note;
 pub mod patterns;
 pub mod pedal;
 pub mod phrases;
+pub mod plan;
 pub mod playability;
 pub mod playing;
 pub mod pose;

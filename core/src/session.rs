@@ -12,6 +12,10 @@ pub struct Song {
     /// an earlier version made do not have it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub easier: Option<[Vec<crate::note::Note>; 2]>,
+    /// What the band played, arranged as closely as possible, if `notes` are composed anew. The easier versions are
+    /// made of this.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub heard: Option<Vec<crate::note::Note>>,
     pub bars: Vec<crate::note::Bar>,
     pub seconds_per_beat: f64,
     /// Seconds from the first beat to the last.
@@ -1055,6 +1059,7 @@ mod tests {
             name: String::new(),
             notes: notes.clone(),
             easier: Some([notes.clone(), notes]),
+            heard: None,
             bars,
             seconds_per_beat: 0.5,
             duration: 8.0,

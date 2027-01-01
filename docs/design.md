@@ -34,7 +34,9 @@ flowchart LR
 | Detect beats and bars | SheetSage2-Refined on MERT-v2, or Beat This! where that is not sure | Piano recordings |
 | Extract melody, chords, beats and sections | SheetSage2 with MERT-v2 | Other music |
 
-**Songs are reduced to what two hands can play.** A note-by-note transcription of a band contains far more. The app keeps the melody and chooses from the rest what matters most (`core/src/compose.rs`). The score made this way follows the recording as closely as a very good amateur can play it. Making it simpler is left to the arrangements.
+**Songs are reduced to what two hands can play.** A note-by-note transcription of a band contains far more. The app keeps the melody and chooses from the rest what matters most (`core/src/compose.rs`). What it keeps follows the recording as closely as a very good amateur can play it. The easier arrangements are made of this.
+
+**The Original is composed anew.** Hands that follow a band stroke by stroke have many notes but no aim. So the two hands of the Original are written from the tune, the chords and the rhythm of the band, in this order: the right hand over the left hand that follows the band (`core/src/right.rs`), a left hand under it (`core/src/plan.rs`), and the right hand once more over that. Songs without chords, sections or a band that was heard keep the hands that follow the recording. The next paragraphs say how those are made, and [Composing the Original](#composing-the-original) says how the new ones are.
 
 The bars of a piano recording are heard by the bar head of SheetSage2-Refined, a small network on the same encoder as the song model. It weighs the layers of the encoder in its own way, so the app runs the same graphs with these weights in place of the others. For each moment the head says how likely a beat is, the first of a bar, a bar of so many beats, and so on. `core/src/bars.rs` then seeks the most likely way through the whole recording, in which the meter and the tempo may change. Two things are added to the work of its authors:
 
@@ -97,6 +99,26 @@ The accompaniment follows the balance of the recording. The app measures how lou
 
 Inference uses the GPU (DirectML on Windows, Metal through ONNX Runtime's WebGPU plugin on macOS, CUDA on Linux) and falls back to the CPU. On macOS the decoder of the song model always runs on the CPU, which is faster for its many small steps.
 
+### Composing the Original
+
+The left hand is planned before any of its upper tones is chosen. A phrase is eight bars, or what is left of a section:
+
+- It says a rhythm of two bars over and over, which is the strongest strokes of the two bars of the band that are most like the others over the same tune. A louder section has more of them.
+- Each chord begins with its bass, in the octave in which the low notes make a line of small steps. The line goes down to a close and up into a louder phrase, and louder sections lie lower.
+- One bar has the fullest chords: the loudest one inside the phrase, where a later one counts a little more.
+- A phrase that is not loud breathes in its last bar if the tune rests there. Otherwise the rhythm goes on and only the end of the bar is free.
+- In the longest rest of the tune, the left hand answers with single tones by step.
+- No low note is alone for two beats, and a quick chord has tones above its bass.
+- No bar has fewer than two thirds of the keys of the bars around it that are as loud, unless it breathes. A hand that suddenly thins out sounds like a mistake.
+
+Only then are the keys found, by a search for the cheapest way through the phrase. Tones should be as high as the band is there, between its own highest and lowest. A chord needs its third, which may be in the right hand, and the hand should not travel far in little time. Tones a semitone from the right hand or on its keys are not offered.
+
+The right hand plays tones of the chord under the tune, strong places first, as many as the loudness of the passage asks for. The last choruses get octaves. What the band plays between the lines of the tune becomes one line or one held chord.
+
+Where the hands that follow the band strike nothing for more than a bar, or have not begun, the composed ones do the same. The bar of the last chord is theirs as well.
+
+A new song keeps the hands that follow the band beside its notes (`Song::heard`), because **A little easier** and **Easy** are made of them. Songs that an earlier version stored do not have them. They open with the Original that is stored, and their easier versions are made of it as before.
+
 ### Models
 
 A network consists of a graph, which says what to calculate, and of weights, which are what it has learned. The graphs are in `listen/graphs` and are compiled into the app (1.7 MB). The weights are not distributed with the app. It downloads them once from the addresses of their authors, 3 GB in all, after the user has agreed (`app/src/weights.rs`). The weights of SheetSage2, MERT-v2 and SheetSage2-Refined are licensed under CC BY-NC 4.0.
@@ -122,7 +144,7 @@ The rules follow these constraints:
 | Module | Output |
 |---|---|
 | `restyle`, `lighten` | The left-hand patterns, and their right hand |
-| `ease`, `freer` | A little easier, Easy |
+| `ease`, `freer` | A little easier, Easy, both from the hands that follow the band |
 | `voicing` | Fewer notes under the tune in the easier arrangements |
 | `propose` | Other styles |
 

@@ -15,22 +15,10 @@ pub struct Judgement {
     pub bustle: Vec<(String, Vec<f64>)>,
 }
 
-/// The one place that makes a score of an analysis, as the app does it unless COMPOSED is set.
+/// The one place that makes a score of an analysis, as the app does it.
 pub fn converted(lead: crate::score::Lead) -> Option<(crate::score::Lead, scoregen_core::session::Song)> {
     let lead = lead.with_steady_start().with_played_fifths().with_sung_thirds();
-    let mut song = scoregen_core::build::from_lead("", &lead, true)?;
-    if std::env::var_os("COMPOSED").is_some() {
-        let composed = |notes: &[scoregen_core::note::Note]| {
-            let (_, left) = scoregen_core::restyle::full_hands(notes, song.tune.as_ref());
-            Some([scoregen_core::right::hand(&song, &lead, &left)?, left].concat())
-        };
-        let easier = match &song.easier {
-            Some([little, easy]) => Some([composed(little)?, composed(easy)?]),
-            None => None,
-        };
-        song.notes = composed(&song.notes)?;
-        song.easier = easier;
-    }
+    let song = scoregen_core::build::from_lead("", &lead, true)?;
     Some((lead, song))
 }
 
@@ -159,16 +147,24 @@ pub fn judge(lead: &crate::score::Lead, song: &scoregen_core::session::Song, wit
     judgement.faults.extend(first.empty_bars());
     judgement.faults.extend(first.wrong_pace(&played, recorded));
     let mut efforts = vec![];
+    let heard = song.heard.as_ref().unwrap_or(&song.notes);
+    let heard = scoregen_core::restyle::full_hands(heard, song.tune.as_ref());
     for (i, (name, stage)) in crate::arranged::VERSIONS.into_iter().enumerate() {
         let hands = crate::arranged::version(&session, stage);
+        // The easier versions are made of what was heard.
+        let before = if (1..crate::arranged::FAITHFUL).contains(&i) {
+            &heard
+        } else {
+            &original
+        };
         let score = crate::score::Score::new(name, lead, song, &hands);
         let faults = &mut judgement.faults;
         faults.extend(beside_the_recording(&score, i < crate::arranged::FAITHFUL));
         faults.extend(crate::arranged::unplayable(&score, &hands, song));
         if i > 0 {
-            faults.extend(crate::arranged::lost_tune(&score, &original));
-            faults.extend(crate::arranged::strange_tones(&score, &original));
-            faults.extend(crate::arranged::changed_apart(&score, &original, &hands));
+            faults.extend(crate::arranged::lost_tune(&score, before));
+            faults.extend(crate::arranged::strange_tones(&score, before));
+            faults.extend(crate::arranged::changed_apart(&score, before, &hands));
         }
         let shown = scoregen_core::session::Preview {
             section: None,
@@ -178,9 +174,9 @@ pub fn judge(lead: &crate::score::Lead, song: &scoregen_core::session::Song, wit
         if i < crate::arranged::FAITHFUL {
             faults.extend(crate::arranged::blurred(&score, &session, shown, &played));
             if i > 0 {
-                faults.extend(crate::arranged::lost_line(&score, &original));
-                faults.extend(crate::arranged::lost_rhythm(&score, &original, &hands));
-                let share = crate::arranged::rhythm_kept(&score, &original, &hands);
+                faults.extend(crate::arranged::lost_line(&score, before));
+                faults.extend(crate::arranged::lost_rhythm(&score, before, &hands));
+                let share = crate::arranged::rhythm_kept(&score, before, &hands);
                 let name = format!("attacks of the left hand kept in {name}");
                 judgement.numbers.insert(name, share);
             }
