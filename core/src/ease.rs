@@ -823,6 +823,8 @@ mod tests {
         assert_eq!(alternate(0, [&[40, 52], &[40, 52]]), Some([vec![40, 52], vec![47]]));
         assert_eq!(rock(0, [chord, chord]), Some([vec![40], vec![47, 52]]));
         assert_eq!(rock(12, [chord, chord]), Some([vec![47, 52], vec![40]]));
+        // A single note has nothing to give away.
+        assert_eq!(rock(0, [chord, &[40]]), None);
     }
 
     #[test]
