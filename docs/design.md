@@ -59,7 +59,7 @@ The model writes on sixteenths. A stroke of an instrument between two of them ma
 
 The left hand (`core/src/left.rs`) plays what a pianist would play for the same bass and drums. A bass that repeats a note sounds full only because others play above it:
 
-- It strikes the bass at each new chord, and in the middle of the bar if the drums do not answer there. What is left of the rhythm goes up and down through the chord above the bass. The snare becomes a chord.
+- It strikes the bass at each new chord, and in the middle of the bar if the drums do not answer there. What is left of the rhythm goes up and down through the chord above the bass. The snare becomes a chord, and after a chord comes a tone that was not in it, because hardly any pianist plays one of its own tones there.
 - The rhythm is one that the bass has played in that section, the one most like all the others. If every other bar differs, two bars take turns. A section that returns with the same bass gets the same rhythm.
 - Notes of the bass that come back in most bars are kept, and so is a walk to the first note of the next bar.
 - The easier arrangements begin with fewer strokes of the same rhythm: the bass at each chord, the strong beats, and the one place off the beat that makes the rhythm what it is. `ease` only removes what is too hard and would leave most of the accompaniment as it is.

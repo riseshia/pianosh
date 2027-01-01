@@ -466,6 +466,19 @@ fn played(
                 let mut keys: Vec<i32> = (closest..=highest.min(CHORDS.end - 1)).filter(is_tone).collect();
                 // Only a longer figure has the time to climb.
                 let is_short = last.is_none() && steps[i] < 3 && density == Density::Full;
+                let (before, struck) = groups.last().map_or((0, vec![]), |g| (g.0, g.1.clone()));
+                if struck.iter().any(|p| (p - struck[0]) % 12 != 0) {
+                    // One of the tones that still sound is no answer to a chord. Hardly any pianist plays that.
+                    let from = center(&struck);
+                    let in_time = |p: &i32| room >= HURRY * crate::heard::needed((f64::from(*p) - from).abs());
+                    keys.retain(|p| !struck.contains(p) && in_time(p));
+                    if keys.is_empty() {
+                        if at % TICKS == 0 || starts[i + 1] - before > 2 * TICKS {
+                            groups.push((at, struck, 70));
+                        }
+                        continue;
+                    }
+                }
                 let is_near = |p: &i32| room >= HURRY * crate::heard::needed(f64::from(p - bass));
                 if is_short && keys.iter().any(|p| CHORDS.contains(p) && is_near(p)) {
                     keys.retain(|p| CHORDS.contains(p));
@@ -614,6 +627,18 @@ mod tests {
             crate::note::group_by_start(&notes).len()
         };
         assert_eq!((strokes(0.5), strokes(0.4)), (6, 3));
+    }
+
+    #[test]
+    fn a_chord_is_not_followed_by_one_of_its_own_tones() {
+        let pulse = part(&PULSE, &[0, 48], &[24, 72]);
+        for density in [super::Density::Full, super::Density::Eased] {
+            for bar in played([&pulse; 4], 1, density) {
+                let repeats =
+                    |w: &[(i32, Vec<i32>)]| w[0].1.len() > 1 && w[1].1.len() == 1 && w[0].1.contains(&w[1].1[0]);
+                assert!(!bar.windows(2).any(repeats), "{bar:?}");
+            }
+        }
     }
 
     #[test]
