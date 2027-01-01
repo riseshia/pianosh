@@ -264,7 +264,8 @@ fn changed_alike(
     (right, left)
 }
 
-/// Without what a figure made for a whole bar plays while the band is silent. What it held comes back with the band.
+/// Without what a figure made for a whole bar plays while the band is silent. What it held comes back with the band, or
+/// else the last stroke that was lost, if its chord goes on.
 pub(crate) fn with_stops(song: &crate::session::Song, left: Vec<crate::note::Note>) -> Vec<crate::note::Note> {
     let sung: crate::note::Places = song
         .tune
@@ -288,8 +289,30 @@ pub(crate) fn with_stops(song: &crate::session::Song, left: Vec<crate::note::Not
                 ..*n
             })
             .collect();
+        let lost: Vec<_> = played
+            .iter()
+            .filter(|n| (from..to).contains(&n.start))
+            .copied()
+            .collect();
         crate::note::rest(&mut played, &[(from, to)]);
-        if played.iter().all(|n| n.start != to) {
+        if played.iter().any(|n| n.start == to) {
+            continue;
+        }
+        // Songs that are stored already open as they did.
+        if returns.is_empty() && song.heard.is_some() {
+            let last = lost.iter().map(|n| n.start).max();
+            let last = last.filter(|t| song.chord(*t).map(|c| c.start) == song.chord(to).map(|c| c.start));
+            let next = played.iter().map(|n| n.start).filter(|t| *t > to).min();
+            let again = lost
+                .iter()
+                .filter(|n| Some(n.start) == last)
+                .map(|n| crate::note::Note {
+                    start: to,
+                    duration: n.duration.min(next.unwrap_or(i32::MAX) - to),
+                    ..*n
+                });
+            played.extend(again);
+        } else {
             played.extend(returns);
         }
     }
@@ -318,6 +341,55 @@ fn cut_at_stops(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_stroke_lost_in_a_silence_comes_back_with_the_band() {
+        let note = |start, duration, pitch| crate::note::Note {
+            start,
+            duration,
+            pitch,
+            velocity: 64,
+            onset: 0.0,
+        };
+        let stored = crate::session::Song {
+            name: String::new(),
+            notes: vec![note(0, 12, 72)],
+            easier: None,
+            heard: None,
+            left: None,
+            bars: vec![crate::note::Bar { start: 0, beats: 4 }],
+            seconds_per_beat: 0.5,
+            duration: 2.0,
+            tune: None,
+            sections: vec![],
+            slowing: vec![],
+            paces: vec![],
+            stops: vec![(18, 36)],
+            harmony: vec![],
+            swing: crate::swing::STRAIGHT,
+        };
+        let left = vec![note(0, 12, 36), note(24, 12, 43), note(48, 12, 48)];
+        let [first, lost, last] = [left[0], left[1], left[2]];
+        assert_eq!(super::with_stops(&stored, left.clone()), [first, last]);
+        let new = crate::session::Song {
+            heard: Some(stored.notes.clone()),
+            ..stored
+        };
+        let back = crate::note::Note { start: 36, ..lost };
+        assert_eq!(super::with_stops(&new, left.clone()), [first, back, last]);
+
+        let chord = |start, end, bass| crate::restyle::Change {
+            start,
+            end,
+            bass,
+            chord: vec![bass],
+        };
+        let changing = crate::session::Song {
+            harmony: vec![chord(0, 36, 7), chord(36, 96, 0)],
+            ..new
+        };
+        assert_eq!(super::with_stops(&changing, left), [first, last]);
+    }
+
     #[test]
     fn a_line_that_the_left_hand_helps_with_is_kept() {
         let note = |start, pitch| crate::note::Note {
