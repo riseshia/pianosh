@@ -1,18 +1,10 @@
 //! Rank playable accompaniments once per passage so rejection can reuse the same ranking.
 const TICKS: i32 = crate::note::TICKS;
-const SIXTEENTH: i32 = TICKS / 4;
 const LOW: i32 = crate::restyle::LOWEST_BASS;
 const HIGH: i32 = crate::restyle::HIGHEST_CHORD;
-type Pattern = Vec<Vec<Attack>>;
 type Times = std::collections::BTreeSet<i32>;
 type Marks = std::collections::BTreeSet<(i32, Option<i32>)>;
 
-#[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
-pub struct Attack {
-    pub at: i32,
-    pub length: i32,
-    pub tones: Vec<usize>,
-}
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Right {
@@ -29,7 +21,7 @@ pub struct Spec {
     pub name: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub figure: Option<String>,
-    pub left: Pattern,
+    pub left: crate::patterns::Pattern,
     pub right: Right,
     // Older proposals have no editor key.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -44,553 +36,6 @@ pub struct Passage {
     pub signatures: Vec<i32>,
     pub melody: Vec<crate::note::Note>,
     pub sung: Vec<crate::note::Note>,
-}
-
-struct Idea {
-    figure: String,
-    name: Vec<String>,
-    pattern: Pattern,
-    common: f64,
-}
-fn name(parts: &[&str]) -> Vec<String> {
-    parts
-        .iter()
-        .filter(|s| !s.is_empty())
-        .map(ToString::to_string)
-        .collect()
-}
-fn describe_rhythm(attacks: &[Attack], beats: i32) -> &'static str {
-    let gaps: Times = attacks
-        .iter()
-        .enumerate()
-        .map(|(i, a)| attacks.get(i + 1).map_or(4 * beats, |b| b.at) - a.at)
-        .collect();
-    if gaps == Times::from([2]) {
-        "rhythm.eighths"
-    } else if gaps == Times::from([4]) {
-        "rhythm.quarters"
-    } else if gaps.iter().all(|&g| g >= 8) {
-        "rhythm.held"
-    } else if attacks.iter().any(|a| a.at % 2 != 0) {
-        "rhythm.sixteenths"
-    } else if gaps.contains(&6) {
-        "rhythm.dotted"
-    } else if attacks.len() <= beats as usize {
-        "rhythm.sparse"
-    } else if 3 * attacks.len() >= 5 * beats as usize {
-        "rhythm.dense"
-    } else {
-        ""
-    }
-}
-fn describe_figure(pattern: &Pattern) -> &'static str {
-    let attacks = pattern.iter().flatten();
-    let single: Vec<_> = attacks
-        .clone()
-        .filter(|a| a.tones.len() == 1)
-        .map(|a| a.tones[0])
-        .collect();
-    if single.is_empty() {
-        return if attacks.clone().all(|a| matches!(&a.tones[..],[0,t] if *t>=3)) {
-            "figure.bass-octave"
-        } else {
-            "figure.chords"
-        };
-    }
-    if attacks.clone().any(|a| a.tones.len() > 1) {
-        return if pattern[0][0].tones.len() > 1 {
-            "figure.chord-then-broken"
-        } else if single == [0] {
-            "figure.bass-then-chord"
-        } else if single.iter().all(|&t| t == 0) {
-            "figure.bass-and-chord"
-        } else {
-            "figure.mixed"
-        };
-    }
-    if single.iter().all(|&t| t <= 2) {
-        "figure.narrow"
-    } else if single.is_sorted() {
-        "figure.rising"
-    } else if single[1..].iter().rev().is_sorted() {
-        "figure.falling"
-    } else {
-        "figure.wave"
-    }
-}
-fn rhythms(beats: i32) -> std::collections::BTreeSet<Vec<i32>> {
-    let pairs: &[&[i32]] = &[
-        &[0],
-        &[0, 4],
-        &[0, 2, 4, 6],
-        &[0, 6],
-        &[0, 2, 4],
-        &[0, 4, 6],
-        &[0, 2, 6],
-    ];
-    let singles: &[&[i32]] = &[&[0], &[0, 2]];
-    let groups = match beats {
-        2 => vec![2],
-        3 => vec![1, 2],
-        4 => vec![2, 2],
-        5 => vec![1, 2, 2],
-        6 => vec![1, 2, 1, 2],
-        _ => vec![1; beats as usize],
-    };
-    let mut result = std::collections::BTreeSet::new();
-    // Only the two halves of a four-beat bar may differ. Repeated groups give the other meters shape.
-    for first in if beats == 4 { pairs } else { singles } {
-        for second in pairs {
-            let mut at = 0;
-            let mut rhythm = vec![];
-            for &size in &groups {
-                let part = if size == 1 || beats == 4 && at == 0 {
-                    first
-                } else {
-                    second
-                };
-                rhythm.extend(part.iter().map(|s| s + at));
-                at += 4 * size;
-            }
-            result.insert(rhythm);
-        }
-    }
-    result
-}
-
-// Tone zero is the bass. Play the prefix once, then cycle through the rest.
-struct Figure {
-    once: &'static [&'static [usize]],
-    again: &'static [&'static [usize]],
-}
-struct Genre {
-    beats: i32,
-    name: &'static str,
-    bars: &'static [&'static [Strike]],
-}
-struct Strike(i32, &'static [usize], Option<i32>);
-const FIGURES: &[Figure] = &[
-    Figure {
-        once: &[&[0], &[2], &[3], &[4], &[5], &[6]],
-        again: &[&[5], &[6]],
-    },
-    Figure {
-        once: &[],
-        again: &[&[0], &[2], &[3], &[4], &[3], &[2]],
-    },
-    Figure {
-        once: &[],
-        again: &[&[0], &[2], &[1], &[2]],
-    },
-    Figure {
-        once: &[],
-        again: &[&[0], &[1, 2]],
-    },
-    Figure {
-        once: &[],
-        again: &[&[0], &[2, 3], &[2], &[2, 3]],
-    },
-    Figure {
-        once: &[&[0]],
-        again: &[&[1, 2]],
-    },
-    Figure {
-        once: &[&[0]],
-        again: &[&[2, 3]],
-    },
-    Figure {
-        once: &[],
-        again: &[&[0, 1, 2]],
-    },
-    Figure {
-        once: &[],
-        again: &[&[0, 3]],
-    },
-    Figure {
-        once: &[&[0, 2]],
-        again: &[&[3], &[2]],
-    },
-    Figure {
-        once: &[&[0]],
-        again: &[&[3], &[2], &[1]],
-    },
-];
-const GENRES: &[Genre] = &[
-    Genre {
-        beats: 4,
-        name: "genre.tresillo",
-        bars: &[&[
-            Strike(0, &[0], None),
-            Strike(6, &[1, 2], None),
-            Strike(12, &[1, 2], None),
-        ]],
-    },
-    Genre {
-        beats: 4,
-        name: "genre.broken-tresillo",
-        bars: &[&[Strike(0, &[0], None), Strike(6, &[2], None), Strike(12, &[3], None)]],
-    },
-    Genre {
-        beats: 4,
-        name: "genre.habanera",
-        bars: &[&[
-            Strike(0, &[0], None),
-            Strike(6, &[2], None),
-            Strike(8, &[1, 2], None),
-            Strike(12, &[2], None),
-        ]],
-    },
-    Genre {
-        beats: 4,
-        name: "genre.charleston",
-        bars: &[&[Strike(0, &[0, 1, 2], None), Strike(6, &[0, 1, 2], None)]],
-    },
-    Genre {
-        beats: 4,
-        name: "genre.cinquillo",
-        bars: &[&[
-            Strike(0, &[0], None),
-            Strike(4, &[1, 2], None),
-            Strike(6, &[0], None),
-            Strike(10, &[1, 2], None),
-            Strike(12, &[1, 2], None),
-        ]],
-    },
-    Genre {
-        beats: 4,
-        name: "genre.march",
-        bars: &[&[
-            Strike(0, &[0], None),
-            Strike(4, &[1, 2], None),
-            Strike(8, &[2], None),
-            Strike(12, &[1, 2], None),
-        ]],
-    },
-    Genre {
-        beats: 4,
-        name: "genre.offbeat-chords",
-        bars: &[&[
-            Strike(0, &[0], None),
-            Strike(4, &[1, 2], None),
-            Strike(12, &[1, 2], None),
-        ]],
-    },
-    Genre {
-        beats: 4,
-        name: "genre.anticipated-chords",
-        bars: &[&[
-            Strike(0, &[0], None),
-            Strike(4, &[1, 2], None),
-            Strike(8, &[0], None),
-            Strike(14, &[1, 2], None),
-        ]],
-    },
-    Genre {
-        beats: 4,
-        name: "genre.rock-bass",
-        bars: &[&[
-            Strike(0, &[0, 2], None),
-            Strike(2, &[0], None),
-            Strike(4, &[0], None),
-            Strike(6, &[0], None),
-            Strike(8, &[0], None),
-            Strike(10, &[0], None),
-            Strike(12, &[0], None),
-            Strike(14, &[0], None),
-        ]],
-    },
-    Genre {
-        beats: 4,
-        name: "genre.rock-riff",
-        bars: &[&[
-            Strike(0, &[0, 2], None),
-            Strike(2, &[0, 2], None),
-            Strike(4, &[0, 1], None),
-            Strike(6, &[0, 2], None),
-            Strike(8, &[0, 2], None),
-            Strike(10, &[0, 2], None),
-            Strike(12, &[0, 1], None),
-            Strike(14, &[0, 2], None),
-        ]],
-    },
-    Genre {
-        beats: 4,
-        name: "genre.syncopated-chords",
-        bars: &[&[
-            Strike(0, &[0], None),
-            Strike(2, &[1, 2], None),
-            Strike(6, &[1, 2], None),
-            Strike(10, &[1, 2], None),
-            Strike(14, &[1, 2], None),
-        ]],
-    },
-    Genre {
-        beats: 4,
-        name: "genre.ostinato",
-        bars: &[&[
-            Strike(0, &[0], None),
-            Strike(2, &[2], None),
-            Strike(4, &[3], None),
-            Strike(6, &[1], None),
-            Strike(8, &[3], None),
-            Strike(10, &[2], None),
-            Strike(12, &[3], None),
-            Strike(14, &[1], None),
-        ]],
-    },
-    Genre {
-        beats: 4,
-        name: "genre.stop-and-go",
-        bars: &[
-            &[
-                Strike(0, &[0], None),
-                Strike(4, &[1, 2], None),
-                Strike(8, &[0], None),
-                Strike(12, &[1, 2], None),
-            ],
-            &[Strike(0, &[0, 1, 2], Some(4))],
-        ],
-    },
-    Genre {
-        beats: 3,
-        name: "genre.waltz",
-        bars: &[&[
-            Strike(0, &[0], None),
-            Strike(4, &[1, 2], None),
-            Strike(8, &[1, 2], None),
-        ]],
-    },
-    Genre {
-        beats: 3,
-        name: "genre.broken-waltz",
-        bars: &[&[
-            Strike(0, &[0], None),
-            Strike(4, &[2], None),
-            Strike(6, &[3], None),
-            Strike(8, &[1, 2], None),
-        ]],
-    },
-    Genre {
-        beats: 3,
-        name: "genre.rock-bass",
-        bars: &[&[
-            Strike(0, &[0, 2], None),
-            Strike(2, &[0], None),
-            Strike(4, &[0], None),
-            Strike(6, &[0], None),
-            Strike(8, &[0], None),
-            Strike(10, &[0], None),
-        ]],
-    },
-    Genre {
-        beats: 3,
-        name: "genre.syncopated-chords",
-        bars: &[&[
-            Strike(0, &[0], None),
-            Strike(2, &[1, 2], None),
-            Strike(6, &[1, 2], None),
-            Strike(10, &[1, 2], None),
-        ]],
-    },
-    Genre {
-        beats: 3,
-        name: "genre.stop-and-go",
-        bars: &[
-            &[
-                Strike(0, &[0], None),
-                Strike(4, &[1, 2], None),
-                Strike(8, &[1, 2], None),
-            ],
-            &[Strike(0, &[0, 1, 2], Some(4))],
-        ],
-    },
-    Genre {
-        beats: 3,
-        name: "genre.two-bar-waltz",
-        bars: &[
-            &[
-                Strike(0, &[0], None),
-                Strike(4, &[1, 2], None),
-                Strike(8, &[1, 2], None),
-            ],
-            &[
-                Strike(0, &[2], None),
-                Strike(4, &[1, 2], None),
-                Strike(8, &[1, 2], None),
-            ],
-        ],
-    },
-];
-fn patterns(beats: i32) -> Vec<Idea> {
-    #[derive(serde::Deserialize)]
-    struct Shared {
-        beats: i32,
-        songs: i32,
-        bars: Pattern,
-    }
-    #[derive(serde::Deserialize)]
-    struct Collection {
-        patterns: Vec<Shared>,
-    }
-    let collection: Collection =
-        serde_json::from_str(include_str!("../assets/patterns.json")).expect("embedded patterns must be valid");
-    let shared: Vec<_> = collection.patterns.into_iter().filter(|p| p.beats == beats).collect();
-    let most = (shared.iter().map(|p| p.songs).max().unwrap_or(2) as f64).ln();
-    let mut ideas = vec![];
-    for p in shared {
-        let figure = describe_figure(&p.bars);
-        ideas.push(Idea {
-            figure: figure.into(),
-            name: name(&[figure, describe_rhythm(&p.bars[0], beats)]),
-            pattern: p.bars,
-            common: (p.songs as f64).ln() / most,
-        });
-    }
-    for genre in GENRES.iter().filter(|g| g.beats == beats) {
-        for short in [false, true] {
-            let pattern = genre
-                .bars
-                .iter()
-                .map(|bar| {
-                    bar.iter()
-                        .enumerate()
-                        .map(|(i, Strike(at, tones, length))| Attack {
-                            at: *at,
-                            tones: tones.to_vec(),
-                            length: length.unwrap_or_else(|| {
-                                if short && tones.len() > 1 {
-                                    2
-                                } else {
-                                    bar.get(i + 1).map_or(4 * beats, |a| a.0) - at
-                                }
-                            }),
-                        })
-                        .collect()
-                })
-                .collect();
-            ideas.push(Idea {
-                figure: genre.name.into(),
-                name: name(&[genre.name, if short { "rhythm.short" } else { "" }]),
-                pattern,
-                common: 0.5,
-            });
-        }
-    }
-    for times in rhythms(beats) {
-        for shape in FIGURES {
-            let mut pattern = vec![
-                times
-                    .iter()
-                    .zip(shape.once.iter().chain(shape.again.iter().cycle()))
-                    .enumerate()
-                    .map(|(i, (&at, tones))| Attack {
-                        at,
-                        tones: tones.to_vec(),
-                        length: times.get(i + 1).copied().unwrap_or(4 * beats) - at,
-                    })
-                    .collect::<Vec<_>>(),
-            ];
-            // A bar that strikes nothing but its bass has no chord.
-            if pattern[0].iter().all(|a| a.tones == [0]) {
-                continue;
-            }
-            let figure = describe_figure(&pattern);
-            let rhythm = describe_rhythm(&pattern[0], beats);
-            ideas.push(Idea {
-                figure: figure.into(),
-                name: name(&[figure, rhythm]),
-                pattern: pattern.clone(),
-                common: 0.3,
-            });
-            if times.len() > 2 && pattern[0].iter().any(|a| a.tones.len() > 1) {
-                // Short chords after a bass keep their place in the rhythm but let the sound stop.
-                for a in &mut pattern[0] {
-                    if a.tones.len() > 1 {
-                        a.length = 2;
-                    }
-                }
-                ideas.push(Idea {
-                    figure: format!("{figure} short"),
-                    name: name(&[figure, rhythm, "rhythm.short"]),
-                    pattern,
-                    common: 0.3,
-                });
-            }
-        }
-    }
-    ideas
-}
-
-fn following(tune: &[crate::note::Note], bars: &[crate::note::Bar]) -> Vec<Idea> {
-    let mut gaps = vec![];
-    let mut along = vec![];
-    let mut late = vec![];
-    for &bar in bars {
-        let onsets: Times = crate::restyle::in_bar(tune, bar)
-            .iter()
-            .map(|n| ((n.start - bar.start) as f64 / SIXTEENTH as f64).round_ties_even() as i32)
-            .collect();
-        let length = 4 * bar.beats;
-        let free: Vec<_> = (2..length)
-            .step_by(2)
-            .filter(|at| onsets.iter().all(|o| (at - o).abs() >= 2))
-            .collect();
-        let spaced: Vec<_> = free
-            .iter()
-            .copied()
-            .enumerate()
-            .filter(|&(i, at)| i == 0 || at - free[i - 1] > 2 || (at - free[0]) % 4 == 0)
-            .take(4)
-            .map(|(_, at)| at)
-            .collect();
-        let answer = |times: Vec<i32>| {
-            let mut attacks = vec![Attack {
-                at: 0,
-                length: times.first().copied().unwrap_or(length),
-                tones: vec![0],
-            }];
-            attacks.extend(times.into_iter().map(|at| Attack {
-                at,
-                length: 2,
-                tones: vec![1, 2],
-            }));
-            attacks
-        };
-        gaps.push(answer(spaced));
-        let mut together = vec![0];
-        for &o in &onsets {
-            if together.last().unwrap() + 3 <= o && o < length {
-                together.push(o);
-            }
-        }
-        together.push(length);
-        along.push(
-            together
-                .windows(2)
-                .map(|p| Attack {
-                    at: p[0],
-                    length: 2.max((p[1] - p[0]) / 2),
-                    tones: vec![0, 2],
-                })
-                .collect(),
-        );
-        late.push(answer(
-            onsets
-                .iter()
-                .filter(|&&o| o % 4 == 0 && o + 2 < length && !onsets.contains(&(o + 2)))
-                .map(|o| o + 2)
-                .collect(),
-        ));
-    }
-    [("follow.gaps", gaps), ("follow.along", along), ("follow.late", late)]
-        .into_iter()
-        .map(|(name, pattern)| Idea {
-            figure: name.into(),
-            name: vec![name.into()],
-            pattern,
-            common: 0.5,
-        })
-        .collect()
 }
 
 fn overlaps(n: &crate::note::Note, start: i32, end: i32) -> bool {
@@ -686,7 +131,11 @@ impl Known {
         }
     }
 
-    fn accompaniment(&self, pattern: &Pattern, right: &[crate::note::Note]) -> (Vec<crate::note::Note>, Times) {
+    fn accompaniment(
+        &self,
+        pattern: &crate::patterns::Pattern,
+        right: &[crate::note::Note],
+    ) -> (Vec<crate::note::Note>, Times) {
         let mut result = vec![];
         let mut kept = Times::new();
         for (i, m) in self.measures.iter().enumerate() {
@@ -715,7 +164,7 @@ impl Known {
                     } else {
                         a.length
                     };
-                    attacks.insert(bar.start + a.at * SIXTEENTH, (length, &a.tones));
+                    attacks.insert(bar.start + a.at * crate::patterns::SIXTEENTH, (length, &a.tones));
                 }
             }
             let Some((_, &first)) = attacks.first_key_value() else {
@@ -737,7 +186,7 @@ impl Known {
                 else {
                     continue;
                 };
-                let end = (start + length * SIXTEENTH)
+                let end = (start + length * crate::patterns::SIXTEENTH)
                     .min(strikes.peek().map_or(end_bar, |a| a.0))
                     .min(h.end);
                 let bass = bass_pitch(h.bass);
@@ -867,11 +316,11 @@ impl Known {
         if p.sung.is_empty() {
             return (right, left);
         }
-        let sung: std::collections::BTreeSet<_> = p.sung.iter().map(|n| (n.start, n.pitch)).collect();
-        let is_sung = |n: &crate::note::Note| sung.contains(&(n.start, n.pitch));
+        let sung: crate::note::Places = p.sung.iter().map(crate::note::place).collect();
+        let is_sung = |n: &crate::note::Note| sung.contains(&crate::note::place(n));
         let own = |hand: &[crate::note::Note]| -> Vec<_> { p.inside(hand).into_iter().filter(is_sung).collect() };
         let (above, mut below) = (own(&p.right), own(&p.left));
-        below.retain(|n| above.iter().all(|m| (m.start, m.pitch) != (n.start, n.pitch)));
+        below.retain(|n| above.iter().all(|m| crate::note::place(m) != crate::note::place(n)));
         // Below a sung note of the left hand, the right hand would push it into another octave.
         right.retain(|n| {
             let mut crossed = below.iter().filter(|m| m.start == n.start);
@@ -1049,7 +498,7 @@ pub struct Pool {
     tune: Vec<crate::note::Note>,
     limits: [f64; 2],
     most_notes: f64,
-    following: Vec<Idea>,
+    following: Vec<crate::patterns::Idea>,
     candidates: std::sync::OnceLock<Vec<Candidate>>,
 }
 #[derive(Debug, PartialEq, Eq)]
@@ -1123,7 +572,7 @@ impl Pool {
                 .left
                 .len()
                 .max(p.bars.iter().map(|b| b.beats as usize).sum()) as f64;
-        let following = following(&tune, &p.bars);
+        let following = crate::patterns::following(&tune, &p.bars);
         Self {
             known,
             around,
@@ -1158,7 +607,7 @@ impl Pool {
     fn rank(&self) -> Vec<Candidate> {
         let mut sounds = std::collections::BTreeSet::new();
         let mut found = vec![];
-        let ideas = patterns(self.known.usual);
+        let ideas = crate::patterns::patterns(self.known.usual);
         for idea in ideas.iter().chain(&self.following) {
             let (notes, kept) = self.known.accompaniment(&idea.pattern, &self.tune);
             let hands = crate::arrange::separate_hands(

@@ -20,6 +20,7 @@ pub mod left;
 pub mod lighten;
 pub mod message;
 pub mod note;
+pub mod patterns;
 pub mod pedal;
 pub mod phrases;
 pub mod playability;
