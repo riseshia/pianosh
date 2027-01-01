@@ -92,7 +92,11 @@ fn main() -> Result<(), scoregen_core::message::Message> {
             ])
         }
         // All that the score of a piano recording is made from.
-        "recording" => serde_json::json!(scoregen_listen::transcribe(&models, &sound)?),
+        "recording" => {
+            let mut heard = scoregen_listen::transcribe(&models, &sound)?;
+            heard.counted = scoregen_listen::count_bars(&models, &sound, &heard.notes)?;
+            serde_json::json!(heard)
+        }
         "kind" => {
             let mut separator = scoregen_listen::instruments::Separator::new(&models)?;
             let ready = scoregen_listen::instruments::ready(&sound);

@@ -25,9 +25,9 @@ invoke('device').then(({ card, reason, fell_back }) => {
 const gigabytes = bytes => (bytes / 1e9).toFixed(1)
 let all
 async function show() {
-  const { done, left } = await invoke('model'), size = gigabytes(done)
+  const { done, left, ready } = await invoke('model'), size = gigabytes(done)
   all = gigabytes(done + left)
-  $('model').textContent = !left ? t('model.complete', { size }) : done ? t('model.partial', { size, all }) : t('model.missing')
+  $('model').textContent = ready ? t('model.complete', { size }) : done ? t('model.partial', { size, all }) : t('model.missing')
   $('delete').disabled = !done
 }
 $('folder').onclick = () => { complain(); invoke('open_model_folder').catch(complain) }

@@ -16,7 +16,7 @@ This guide covers adding a recording, choosing an arrangement, and exporting the
 
 Converting a song usually takes a few minutes. Without a graphics card, the app uses the CPU, and a song can take more than 10 minutes. The analysis then uses the ordinary memory (RAM) in place of VRAM. Graphics cards weaker than recommended have not been tested.
 
-The app gets the models from the addresses where their authors publish them. Three of them, SheetSage2, MERT-v2-FullSong and SheetSage2-Refined, are licensed under CC BY-NC 4.0 and may not be used commercially.
+The app gets the models from the addresses where their authors publish them. Three of them, SheetSage2, MERT-v2-FullSong and SheetSage2-Refined, are licensed under CC BY-NC 4.0 and may not be used commercially. SheetSage2-Refined finds the bars of piano recordings. Versions before it did not have it, so after an update the song list offers it. Without it, piano recordings are converted as before. To use it for a song that is already in the list, convert the song again.
 
 To see how much space the models take, or to delete them, click **Settings** on the song list. The settings also show whether songs are analysed on the graphics card or on the slower CPU.
 

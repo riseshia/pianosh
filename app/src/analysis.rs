@@ -81,6 +81,23 @@ fn once<T: serde::Serialize + serde::de::DeserializeOwned>(
     Ok(heard)
 }
 
+/// The beats alone are enough for a score, but whoever stops the analysis wants none.
+fn or_without(
+    counted: Result<Option<scoregen_core::beats::Counted>, Halt>,
+    task: &scoregen_listen::task::Task,
+) -> Result<Option<scoregen_core::beats::Counted>, scoregen_core::message::Message> {
+    task.check()?;
+    Ok(counted.unwrap_or_default())
+}
+
+fn download(done: u64, all: u64) -> scoregen_core::message::Message {
+    let gigabytes = |bytes: u64| bytes as f64 / 1e9;
+    scoregen_core::message::Message::with(
+        "step.download",
+        format!("{:.2} / {:.2}", gigabytes(done), gigabytes(all)),
+    )
+}
+
 impl Listener {
     pub fn new(shipped: std::path::PathBuf, fetched: std::path::PathBuf) -> Self {
         Self {
@@ -98,6 +115,16 @@ impl Listener {
     /// Bytes that have been downloaded, and those still to come.
     pub fn amounts(&self) -> (u64, u64) {
         crate::weights::amounts(&self.fetched)
+    }
+
+    /// Whether an analysis can be made without a download.
+    pub fn is_ready(&self) -> bool {
+        !crate::weights::missing(&self.fetched)
+    }
+
+    /// Whether only the model for the bars is missing, and the user has not agreed to get it.
+    pub fn lacks_bars(&self) -> bool {
+        self.is_ready() && crate::weights::missing_bars(&self.fetched) && !crate::weights::agreed_to_bars(&self.fetched)
     }
 
     pub fn delete(&self) -> Result<(), scoregen_core::message::Message> {
@@ -129,19 +156,30 @@ impl Listener {
         report: &impl Fn(scoregen_core::message::Message),
     ) -> Result<scoregen_listen::model::Models, Halt> {
         // Before the download, which takes long as well. If the runtime cannot be loaded, the analysis fails soon.
-        if (self.agreed() || self.amounts().1 == 0)
+        if (self.agreed() || self.is_ready())
             && let Ok(models) = self.opened()
         {
             task.look_for_card(|| scoregen_listen::device::card(models).is_ok());
         }
-        crate::weights::fetch(&self.fetched, task, |done, all| {
-            let gigabytes = |bytes: u64| bytes as f64 / 1e9;
-            report(scoregen_core::message::Message::with(
-                "step.download",
-                format!("{:.2} / {:.2}", gigabytes(done), gigabytes(all)),
-            ));
-        })?;
+        crate::weights::fetch(&self.fetched, task, |done, all| report(download(done, all)))?;
         Ok(self.opened()?.during(task))
+    }
+
+    /// The bars of a piano recording, with what is there already or needs no question.
+    fn count_bars(
+        &self,
+        sound: impl FnOnce() -> Result<scoregen_listen::audio::Sound, scoregen_core::message::Message>,
+        notes: &[scoregen_core::quantize::PerformedNote],
+        task: &std::sync::Arc<scoregen_listen::task::Task>,
+        report: &impl Fn(scoregen_core::message::Message),
+    ) -> Result<Option<scoregen_core::beats::Counted>, Halt> {
+        if !self.is_ready() {
+            return Err(Halt::Unagreed);
+        }
+        crate::weights::fetch_bars(&self.fetched, task, |done, all| report(download(done, all)))?;
+        let models = self.models(task, report)?;
+        report("step.bars".into());
+        Ok(scoregen_listen::count_bars(&models, &sound()?, notes)?)
     }
 
     fn lead(
@@ -185,11 +223,17 @@ impl Listener {
         let title = request.audio.file_stem().unwrap_or_default().to_string_lossy();
         let shapeless = "error.no-beat";
         if kind == scoregen_listen::Kind::Piano {
-            let heard = once(&request.audio.with_file_name("heard-piano.json"), || {
-                let models = self.models(request.task, &report)?;
-                report("step.transcribing".into());
-                Ok(scoregen_listen::transcribe(&models, &sound()?)?)
-            })?;
+            let mut heard: scoregen_core::quantize::Transcription =
+                once(&request.audio.with_file_name("heard-piano.json"), || {
+                    let models = self.models(request.task, &report)?;
+                    report("step.transcribing".into());
+                    Ok(scoregen_listen::transcribe(&models, &sound()?)?)
+                })?;
+            // Kept apart from the notes, for songs that were heard before the bars were.
+            let counted = once(&request.audio.with_file_name("heard-bars.json"), || {
+                self.count_bars(sound, &heard.notes, request.task, &report)
+            });
+            heard.counted = or_without(counted, request.task)?;
             report("step.bars".into());
             return Ok(Analysis {
                 kind: name(kind).to_string(),
@@ -242,4 +286,17 @@ pub fn read(path: &std::path::Path) -> Result<Analysis, scoregen_core::message::
     let text =
         std::fs::read_to_string(path).map_err(|e| scoregen_core::message::Message::with("error.read-analysis", e))?;
     serde_json::from_str(&text).map_err(|e| scoregen_core::message::Message::with("error.read-analysis", e))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_failure_to_find_the_bars_does_not_stop_the_conversion_but_the_user_does() {
+        let task = scoregen_listen::task::Task::default();
+        let failed = || Err(super::Halt::Failed("error.no-answer".into()));
+        assert!(super::or_without(failed(), &task).unwrap().is_none());
+        assert!(super::or_without(Err(super::Halt::Unagreed), &task).unwrap().is_none());
+        task.stop();
+        assert_eq!(super::or_without(failed(), &task).unwrap_err(), "song.cancelled".into());
+    }
 }

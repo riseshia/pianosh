@@ -9,7 +9,7 @@ struct File {
     sha256: &'static str,
 }
 
-const FILES: [File; 6] = [
+const FILES: [File; 5] = [
     File {
         name: "transkun.pt",
         source: "https://raw.githubusercontent.com/Yujia-Yan/Transkun/c5cb8370e17b4a1650b5971ba87ee4b0d208e5b6/transkun/pretrained/2.0.pt",
@@ -36,22 +36,23 @@ const FILES: [File; 6] = [
         sha256: "b235f68091a5f5b644000f2b5acb57d1e70432aca2b34ab1b9cf27236e1f4274",
     },
     File {
-        name: "bars.safetensors",
-        source: "https://huggingface.co/anime-song/SheetSage2-Refined/resolve/5e9c494941b8c0bb322d9f17f365a6f886d5e562/heads/beat-v7u.safetensors",
-        bytes: 7_974_664,
-        sha256: "52e60b821924a3100ffd523c12d5851dd445f1f92356da4ed6c969daf5f3ab07",
-    },
-    File {
         name: "mert2.safetensors",
         source: "https://huggingface.co/m-a-p/MERT-v2-FullSong/resolve/ef3b0e441d17b9f6ecd3b031d8d6d2d8f25fc683/model.safetensors",
         bytes: 2_529_812_848,
         sha256: "e6dd2ab187d6dd62b6521cd7d8f932e237acf0c5757745a7232082e28391350d",
     },
 ];
+/// Only the bars of piano recordings need it, and they can be guessed without.
+const BARS: File = File {
+    name: "bars.safetensors",
+    source: "https://huggingface.co/anime-song/SheetSage2-Refined/resolve/5e9c494941b8c0bb322d9f17f365a6f886d5e562/heads/beat-v7u.safetensors",
+    bytes: 7_974_664,
+    sha256: "52e60b821924a3100ffd523c12d5851dd445f1f92356da4ed6c969daf5f3ab07",
+};
 const PIECE: usize = 1 << 20;
 /// Lies beside the files, so that whoever deletes them is asked again.
 const AGREEMENT: &str = "agreed";
-/// Another one whenever an author is added whose terms the user has to accept.
+/// What is written in it. Agreements from before `BARS` are empty and do not hold for that.
 const TERMS: &str = "m-a-p, anime-song";
 /// Held while files are fetched or deleted, for the app may be open twice.
 const LOCK: &str = "lock";
@@ -122,6 +123,11 @@ pub fn agree(folder: &std::path::Path) -> Result<(), scoregen_core::message::Mes
 }
 
 pub fn agreed(folder: &std::path::Path) -> bool {
+    folder.join(AGREEMENT).exists()
+}
+
+/// Whether the user has also accepted the terms of the author of `BARS`.
+pub fn agreed_to_bars(folder: &std::path::Path) -> bool {
     std::fs::read_to_string(folder.join(AGREEMENT)).is_ok_and(|terms| terms == TERMS)
 }
 
@@ -138,14 +144,23 @@ fn size(path: &std::path::Path) -> u64 {
     std::fs::metadata(path).map_or(0, |m| m.len())
 }
 
-/// How much has been downloaded so far, and how much is still to come.
-pub fn amounts(folder: &std::path::Path) -> (u64, u64) {
-    let there: u64 = FILES.iter().map(|f| f.there(folder)).sum();
-    (there, FILES.iter().map(|f| f.bytes).sum::<u64>() - there)
+fn all() -> impl Iterator<Item = &'static File> {
+    FILES.iter().chain([&BARS])
 }
 
+/// How much has been downloaded so far, and how much is still to come.
+pub fn amounts(folder: &std::path::Path) -> (u64, u64) {
+    let there: u64 = all().map(|f| f.there(folder)).sum();
+    (there, all().map(|f| f.bytes).sum::<u64>() - there)
+}
+
+/// Whether anything is missing that an analysis cannot do without.
 pub fn missing(folder: &std::path::Path) -> bool {
     FILES.iter().any(|f| !f.complete(folder))
+}
+
+pub fn missing_bars(folder: &std::path::Path) -> bool {
+    !BARS.complete(folder)
 }
 
 /// Also takes back the agreement.
@@ -154,7 +169,7 @@ pub fn delete(folder: &std::path::Path) -> Result<(), scoregen_core::message::Me
     if lock.try_lock().is_err() {
         return Err("error.busy".into());
     }
-    let files = FILES.iter().flat_map(|f| [folder.join(f.name), f.partial(folder)]);
+    let files = all().flat_map(|f| [folder.join(f.name), f.partial(folder)]);
     for path in files.chain([folder.join(AGREEMENT)]) {
         match std::fs::remove_file(path) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
@@ -170,9 +185,28 @@ pub fn delete(folder: &std::path::Path) -> Result<(), scoregen_core::message::Me
 pub fn fetch(
     folder: &std::path::Path,
     task: &scoregen_listen::task::Task,
+    report: impl FnMut(u64, u64),
+) -> Result<(), crate::analysis::Halt> {
+    fetch_all(&FILES, agreed, folder, task, report)
+}
+
+/// The same for what hears the bars.
+pub fn fetch_bars(
+    folder: &std::path::Path,
+    task: &scoregen_listen::task::Task,
+    report: impl FnMut(u64, u64),
+) -> Result<(), crate::analysis::Halt> {
+    fetch_all(std::slice::from_ref(&BARS), agreed_to_bars, folder, task, report)
+}
+
+fn fetch_all(
+    files: &[File],
+    agreed: fn(&std::path::Path) -> bool,
+    folder: &std::path::Path,
+    task: &scoregen_listen::task::Task,
     mut report: impl FnMut(u64, u64),
 ) -> Result<(), crate::analysis::Halt> {
-    if !missing(folder) {
+    if files.iter().all(|f| f.complete(folder)) {
         return Ok(());
     }
     if !agreed(folder) {
@@ -190,10 +224,10 @@ pub fn fetch(
     if !agreed(folder) {
         return Err(crate::analysis::Halt::Unagreed);
     }
-    let all = FILES.iter().map(|f| f.bytes).sum();
-    for file in &FILES {
+    let all = files.iter().map(|f| f.bytes).sum();
+    for file in files {
         if !file.complete(folder) {
-            let others: u64 = FILES
+            let others: u64 = files
                 .iter()
                 .filter(|f| f.name != file.name)
                 .map(|f| f.there(folder))
@@ -523,14 +557,16 @@ mod tests {
     }
 
     #[test]
-    fn whoever_agreed_to_other_terms_is_asked_again() {
+    fn an_older_agreement_does_not_hold_for_the_bars() {
         let folder = folder("terms");
         assert!(!super::agreed(&folder));
         std::fs::create_dir_all(&folder).unwrap();
         std::fs::write(folder.join(super::AGREEMENT), "").unwrap();
-        assert!(!super::agreed(&folder));
+        assert!(super::agreed(&folder) && !super::agreed_to_bars(&folder));
+        let result = super::fetch_bars(&folder, &Default::default(), |_, _| ());
+        assert!(matches!(result, Err(crate::analysis::Halt::Unagreed)));
         super::agree(&folder).unwrap();
-        assert!(super::agreed(&folder));
+        assert!(super::agreed(&folder) && super::agreed_to_bars(&folder));
         std::fs::remove_dir_all(folder).unwrap();
     }
 

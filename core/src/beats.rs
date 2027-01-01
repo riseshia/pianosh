@@ -299,7 +299,6 @@ pub fn candidate_grids(logits: &[f64], downbeats: &[f64], strikes: &[f64]) -> [G
 
 #[cfg(test)]
 mod tests {
-
     #[test]
     fn counted_bars_keep_their_lengths() {
         let beats: Vec<f64> = (0..20).map(|i| 0.9 + 0.5 * f64::from(i)).collect();

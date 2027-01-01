@@ -17,6 +17,7 @@ for (const id of ['sure', 'convert']) $(id).querySelector('[type=button]').oncli
 const mayAsk = () => localStorage.setItem('ask', 'yes')
 const gigabytes = bytes => (bytes / 1e9).toFixed(bytes < 1e8 ? 3 : 1)
 const agreement = async () => { $('size').textContent = t('agreement.size', { size: gigabytes((await invoke('model')).left) }); $('agreement').returnValue = ''; $('agreement').showModal() }
+$('offer-open').onclick = () => agreement().catch(complain)
 $('agreement').onclose = () => { if ($('agreement').returnValue) act('agree_to_download') }
 $('agreement').querySelectorAll('a').forEach(a => { a.onclick = e => { e.preventDefault(); window.__TAURI__.opener.openUrl(a.href).catch(complain) } })
 
@@ -48,9 +49,11 @@ let timer, drawn
 async function refresh() {
   clearTimeout(timer)
   songs = await invoke('songs')
-  const { left } = await invoke('model')
+  const { left, ready, lacks_bars } = await invoke('model')
   $('download').textContent = t('home.download', { size: gigabytes(left) })
-  $('download').hidden = !left
+  $('download').hidden = ready
+  $('offer-text').textContent = t('home.bars', { size: gigabytes(left) })
+  $('offer').hidden = !lacks_bars || !songs.some(s => s.kind === 'piano')
   show()
   if (songs.some(s => s.state === 'unagreed') && localStorage.getItem('ask') && !$('agreement').open) {
     localStorage.removeItem('ask')

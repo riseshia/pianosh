@@ -76,6 +76,10 @@ pub struct Opened {
 pub struct Model {
     done: u64,
     left: u64,
+    /// Whether an analysis can be made without the rest.
+    ready: bool,
+    /// Whether to offer the model for the bars of piano recordings.
+    lacks_bars: bool,
 }
 
 /// What an analysis would run on.
@@ -270,7 +274,12 @@ impl Library {
 
     pub fn model(&self) -> Model {
         let (done, left) = self.listener.amounts();
-        Model { done, left }
+        Model {
+            done,
+            left,
+            ready: self.listener.is_ready(),
+            lacks_bars: self.listener.lacks_bars(),
+        }
     }
 
     pub fn device(&self) -> Device {
@@ -1061,6 +1070,17 @@ mod tests {
         assert!(!song.join(super::Version::Full.file()).exists());
         let count = |session: &mut scoregen_core::session::Session| Ok(session.song().notes.len());
         assert_eq!(library.with(&id, super::Version::Full, count).unwrap(), 40);
+
+        // Without the model for the bars, they are sought again the next time.
+        assert!(!song.join("heard-bars.json").exists());
+        let beats: Vec<_> = (0..44).map(|i| f64::from(i) / 2.0).collect();
+        let downbeats: Vec<_> = beats.iter().step_by(3).collect();
+        let counted = serde_json::json!({ "beats": beats, "downbeats": downbeats });
+        std::fs::write(song.join("heard-bars.json"), counted.to_string()).unwrap();
+        library.analyse_as(&id, "piano", true).unwrap();
+        wait(&library, &id, |status| matches!(status, Some(Status::Ready)));
+        let meter = |session: &mut scoregen_core::session::Session| Ok(session.song().bars[0].beats);
+        assert_eq!(library.with(&id, super::Version::Full, meter).unwrap(), 3);
         std::fs::remove_dir_all(folder).unwrap();
     }
 

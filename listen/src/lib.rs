@@ -25,21 +25,34 @@ pub enum Kind {
     Band,
 }
 
-/// Notes and beats of a piano recording.
+/// Notes and beats of a piano recording, without its bars.
 pub fn transcribe(
     models: &model::Models,
     sound: &audio::Sound,
 ) -> Result<scoregen_core::quantize::Transcription, scoregen_core::message::Message> {
     let evidence = beats::listen(models, sound)?;
-    let notes = piano::listen(models, sound, &piano::ALL)?;
-    let strikes: Vec<_> = notes.iter().map(|n| n.onset).collect();
-    let counted = scoregen_core::bars::count(&bars::listen(models, sound)?, &strikes);
     Ok(scoregen_core::quantize::Transcription {
-        notes,
+        notes: piano::listen(models, sound, &piano::ALL)?,
         beat_logits: evidence.beats,
         downbeat_logits: evidence.downbeats,
-        counted,
+        counted: None,
     })
+}
+
+/// The beats and bars of a piano recording with these notes, if they are clear.
+pub fn count_bars(
+    models: &model::Models,
+    sound: &audio::Sound,
+    notes: &[scoregen_core::quantize::PerformedNote],
+) -> Result<Option<scoregen_core::beats::Counted>, scoregen_core::message::Message> {
+    if notes.is_empty() {
+        return Ok(None);
+    }
+    let strikes: Vec<_> = notes.iter().map(|n| n.onset).collect();
+    let heard = bars::listen(models, sound)?;
+    let counted = scoregen_core::bars::count(&heard, &strikes, &|| models.task().is_stopped());
+    models.task().check()?;
+    Ok(counted)
 }
 
 /// The sound of a band without its singer.

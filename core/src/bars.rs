@@ -50,16 +50,21 @@ fn lengths(heard: &Heard) -> Vec<usize> {
     /// Of the whole recording, or of some passage.
     const USUAL: f64 = 0.04;
     const PASSAGE: (usize, f64) = (2 * RATE, 0.5);
+    /// The search takes time and memory for each.
+    const MOST: usize = 5;
     let sums: [f64; LONGEST] = std::array::from_fn(|i| heard.lengths.iter().map(|l| l[i]).sum());
     let most = (1..LONGEST).max_by(|a, b| sums[*a].total_cmp(&sums[*b]));
     let in_a_passage = |i: usize| {
         let mut passages = heard.lengths.windows(PASSAGE.0);
         passages.any(|w| w.iter().map(|l| l[i]).sum::<f64>() >= PASSAGE.1 * PASSAGE.0 as f64)
     };
-    (1..LONGEST)
+    let mut found: Vec<_> = (1..LONGEST)
         .filter(|i| Some(*i) == most || sums[*i] >= USUAL * heard.lengths.len() as f64 || in_a_passage(*i))
-        .map(|i| i + 1)
-        .collect()
+        .collect();
+    found.sort_by(|a, b| sums[*b].total_cmp(&sums[*a]));
+    found.truncate(MOST);
+    found.sort_unstable();
+    found.iter().map(|i| i + 1).collect()
 }
 
 /// For each length of a beat how likely the next is so long, with `jumps` also twice or half as long.
@@ -142,8 +147,8 @@ impl Around {
 /// Steps at which the beats are, and for each whether it is the first of a bar.
 ///
 /// This is the most likely way through all places of a beat within bars of all lengths and all tempos, as in the bar
-/// pointer model of Whiteley, Cemgil and Godsill.
-fn search(heard: &Heard) -> Vec<(usize, bool)> {
+/// pointer model of Whiteley, Cemgil and Godsill. None if `is_stopped` says so on the way.
+fn search(heard: &Heard, is_stopped: &dyn Fn() -> bool) -> Option<Vec<(usize, bool)>> {
     const TEMPOS: (f64, f64) = (50.0, 440.0);
     const COUNT: usize = 60;
     /// That a bar has another length than the one before.
@@ -172,10 +177,19 @@ fn search(heard: &Heard) -> Vec<(usize, bool)> {
     let steps = around.steps();
     // For each of the last steps, place and interval, the score of a beat that begins there.
     let mut begun = vec![vec![vec![0.0; intervals.len()]; places.len()]; longest];
-    // Where the beat before was: place and interval as one number.
-    let mut before = vec![0_u16; steps * places.len() * intervals.len()];
+    // How long the beat before was, and for the first of a bar which length the bar before had. Within a bar its place
+    // is clear.
+    let mut before = vec![0_u8; steps * places.len() * intervals.len()];
+    let mut bars_before = vec![0_u8; steps * lengths.len() * intervals.len()];
     let at = |step: usize, place: usize, interval: usize| (step * places.len() + place) * intervals.len() + interval;
+    let bar_at = |step: usize, length: usize, interval: usize| {
+        let length = lengths.partition_point(|l| *l < length);
+        (step * lengths.len() + length) * intervals.len() + interval
+    };
     for step in 0..steps {
+        if step.is_multiple_of(FPS) && is_stopped() {
+            return None;
+        }
         let now = step as isize;
         let ends: Vec<Vec<f64>> = places
             .iter()
@@ -196,16 +210,17 @@ fn search(heard: &Heard) -> Vec<(usize, bool)> {
         for (p, place) in places.iter().enumerate() {
             let ways: Vec<_> = if place.is_first() {
                 let from = |i: usize| {
-                    let scores = lasts.iter().zip(&bar_ends).map(|(last, ends)| {
-                        let score = ends[i].0 + change(places[*last].length == place.length);
-                        (score, last * intervals.len() + ends[i].1)
+                    let scores = lengths.iter().zip(&bar_ends).enumerate().map(|(bar, (length, ends))| {
+                        let (score, before) = ends[i];
+                        (score + change(*length == place.length), before, bar)
                     });
-                    scores.max_by(|a, b| a.0.total_cmp(&b.0))
+                    let (score, interval, bar) = scores.max_by(|a, b| a.0.total_cmp(&b.0))?;
+                    bars_before[bar_at(step, place.length, i)] = bar as u8;
+                    Some((score, interval))
                 };
                 (0..intervals.len()).filter_map(from).collect()
             } else {
-                let ways = best(&ends[p - 1], &within).into_iter();
-                ways.map(|(score, i)| (score, (p - 1) * intervals.len() + i)).collect()
+                best(&ends[p - 1], &within)
             };
             let mut evidence = log(heard.left[frame][place.length - place.beat - 1]);
             if place.is_first() {
@@ -213,7 +228,7 @@ fn search(heard: &Heard) -> Vec<(usize, bool)> {
             }
             for (i, (score, way)) in ways.into_iter().enumerate() {
                 begun[step % longest][p][i] = score + evidence;
-                before[at(step, p, i)] = way as u16;
+                before[at(step, p, i)] = way as u8;
             }
         }
     }
@@ -239,11 +254,16 @@ fn search(heard: &Heard) -> Vec<(usize, bool)> {
     while let Ok(from) = usize::try_from(step) {
         found.push((from, places[place].is_first()));
         let way = usize::from(before[at(from, place, interval)]);
-        (place, interval) = (way / intervals.len(), way % intervals.len());
+        place = if places[place].is_first() {
+            lasts[usize::from(bars_before[bar_at(from, places[place].length, interval)])]
+        } else {
+            place - 1
+        };
+        interval = way;
         step -= intervals[interval] as isize;
     }
     found.reverse();
-    found
+    Some(found)
 }
 
 /// The frames around a time.
@@ -290,22 +310,31 @@ fn is_sure(heard: &Heard, beats: &[(f64, bool)], bars: &[Vec<f64>]) -> bool {
     mean(true) - mean(false) >= SURE && others as f64 <= OTHERS * bars.len() as f64
 }
 
-/// Counts every other beat or two for each where the network counts half or double of what it does around there, though
-/// the tempo stays. Each bar has its beats and the first of the next.
-fn levelled(bars: &[Vec<f64>]) -> Vec<Vec<f64>> {
+/// How the beats of a bar are counted.
+#[derive(Clone, Copy, PartialEq)]
+enum Way {
+    /// Twice as many.
+    Double,
+    Same,
+    /// Every other one.
+    Half,
+}
+
+/// How to count each bar, so that there is one way for one tempo. The network counts half or double in some passages,
+/// though the tempo stays. Each bar has its beats and the first of the next.
+fn ways(bars: &[Vec<f64>]) -> Vec<Way> {
     /// Of a bar that is counted in another way.
     const CHANGE: f64 = 0.015;
     /// A tempo this far from the one before, as a power of two, has nothing to do with it.
     const FAR: f64 = 0.3;
-    /// Twice the beats, all, every other.
-    const WAYS: [f64; 3] = [-1.0, 0.0, 1.0];
+    const WAYS: [(Way, f64); 3] = [(Way::Double, -1.0), (Way::Same, 0.0), (Way::Half, 1.0)];
     let size = |bar: &Vec<f64>| ((bar[bar.len() - 1] - bar[0]) / (bar.len() - 1) as f64).log2();
     let sizes: Vec<_> = bars.iter().map(size).collect();
-    let mut costs = WAYS.map(|way| CHANGE * way.abs());
+    let mut costs = WAYS.map(|(_, way)| CHANGE * way.abs());
     let mut before = vec![];
     for pair in sizes.windows(2) {
-        let found: [(f64, usize); 3] = WAYS.map(|way| {
-            let from = |j: usize| costs[j] + ((pair[1] + way - pair[0] - WAYS[j]).abs() / FAR).min(1.0);
+        let found: [(f64, usize); 3] = WAYS.map(|(_, way)| {
+            let from = |j: usize| costs[j] + ((pair[1] + way - pair[0] - WAYS[j].1).abs() / FAR).min(1.0);
             let best = (0..3).map(|j| (from(j), j)).min_by(|a, b| a.0.total_cmp(&b.0));
             let (cost, j) = best.unwrap_or((f64::INFINITY, 0));
             (cost + CHANGE * way.abs(), j)
@@ -314,40 +343,114 @@ fn levelled(bars: &[Vec<f64>]) -> Vec<Vec<f64>> {
         before.push(found.map(|f| f.1));
     }
     let mut way = (0..3).min_by(|a, b| costs[*a].total_cmp(&costs[*b])).unwrap_or(1);
-    let mut ways = vec![way];
+    let mut found = vec![WAYS[way].0];
     for before in before.iter().rev() {
         way = before[way];
-        ways.push(way);
+        found.push(WAYS[way].0);
     }
-    ways.reverse();
-    let every_other = |bar: &[f64]| bar.iter().step_by(2).copied().collect::<Vec<_>>();
-    let mut found = vec![];
-    let mut i = 0;
-    while let Some(bar) = bars.get(i) {
-        let count = bar.len() - 1;
-        let next = bars
-            .get(i + 1)
-            .filter(|next| ways[i + 1] == 2 && next.len() == bar.len());
-        i += 1;
-        match (ways[i - 1], next) {
-            (0, _) => {
-                let fine: Vec<_> = bar.windows(2).flat_map(|b| [b[0], f64::midpoint(b[0], b[1])]).collect();
-                found.push(fine[..count].to_vec());
-                found.push(fine[count..].to_vec());
-            }
-            (2, Some(next)) => {
-                found.push(every_other(&[&bar[..count], &next[..count]].concat()));
-                i += 1;
-            }
-            (2, None) if count.is_multiple_of(2) => found.push(every_other(&bar[..count])),
-            _ => found.push(bar[..count].to_vec()),
-        }
-    }
+    found.reverse();
     found
 }
 
-/// The beats and bars of a recording with these strikes, if they can be believed.
-pub fn count(heard: &Heard, strikes: &[f64]) -> Option<crate::beats::Counted> {
+/// The bars of a passage with every other beat. None if that leaves half a beat.
+fn halved(bars: &[Vec<f64>]) -> Option<Vec<Vec<f64>>> {
+    let mut found = vec![];
+    let mut rest = bars;
+    while let [bar, after @ ..] = rest {
+        let count = bar.len() - 1;
+        let next = after
+            .first()
+            .filter(|next| next.len() == bar.len() || (count % 2 == 1 && next.len().is_multiple_of(2)));
+        let mut beats = bar[..count].to_vec();
+        if let Some(next) = next {
+            beats.extend(&next[..next.len() - 1]);
+        }
+        if !beats.len().is_multiple_of(2) {
+            return None;
+        }
+        found.push(beats.into_iter().step_by(2).collect());
+        rest = &after[usize::from(next.is_some())..];
+    }
+    Some(found)
+}
+
+fn doubled(beats: &[f64]) -> Vec<f64> {
+    let between = beats.windows(2).flat_map(|b| [b[0], f64::midpoint(b[0], b[1])]);
+    between.chain(beats.last().copied()).collect()
+}
+
+/// Whether beats so far apart still need what was done to the bar next to them, which has this interval now. The search
+/// may have changed the tempo just there.
+fn needs(way: Way, interval: f64, wanted: f64) -> bool {
+    let far = (interval / wanted).log2();
+    match way {
+        Way::Double => far > 0.5,
+        Way::Same => false,
+        Way::Half => far < -0.5,
+    }
+}
+
+/// Beats and bar lines, counted in one way for one tempo. What is before the first and after the last whole bar is
+/// counted like the bar next to it.
+fn levelled(beats: &[f64], lines: &[usize]) -> crate::beats::Counted {
+    let bars: Vec<_> = lines.windows(2).map(|w| beats[w[0]..=w[1]].to_vec()).collect();
+    let ways = ways(&bars);
+    let mut found = vec![];
+    let mut start = 0;
+    for passage in ways.chunk_by(|a, b| a == b) {
+        let bars = &bars[start..start + passage.len()];
+        start += passage.len();
+        let whole = || bars.iter().map(|bar| bar[..bar.len() - 1].to_vec()).collect();
+        let level: Vec<_> = match passage[0] {
+            Way::Double => {
+                let halves = bars.iter().flat_map(|bar| {
+                    let fine = doubled(bar);
+                    let count = bar.len() - 1;
+                    [fine[..count].to_vec(), fine[count..2 * count].to_vec()]
+                });
+                halves.collect()
+            }
+            Way::Half => halved(bars).unwrap_or_else(whole),
+            Way::Same => whole(),
+        };
+        found.extend(level);
+    }
+    let mut upbeat = beats[..=lines[0]].to_vec();
+    let mut rest = beats[lines[lines.len() - 1]..].to_vec();
+    let mut downbeats: Vec<_> = found.iter().map(|bar| bar[0]).collect();
+    downbeats.extend(rest.first());
+    let interval = |bar: usize| (downbeats[bar + 1] - downbeats[bar]) / found[bar].len() as f64;
+    let last = found.len() - 1;
+    let (at_first, at_last) = (interval(0), interval(last));
+    if let [.., before, line] = upbeat[..]
+        && needs(ways[0], line - before, at_first)
+    {
+        upbeat = match ways[0] {
+            Way::Double => doubled(&upbeat),
+            _ => upbeat.into_iter().rev().step_by(2).rev().collect(),
+        };
+    }
+    upbeat.pop();
+    let way = ways[ways.len() - 1];
+    if let [line, after, ..] = rest[..]
+        && needs(way, after - line, at_last)
+    {
+        if way == Way::Double {
+            rest = doubled(&rest);
+            // What was one bar is two now.
+            downbeats.extend(rest.get(found[last].len()));
+        } else {
+            rest = rest.into_iter().step_by(2).collect();
+        }
+    }
+    crate::beats::Counted {
+        beats: [upbeat, found.concat(), rest].concat(),
+        downbeats,
+    }
+}
+
+/// The beats and bars of a recording with these strikes, if they can be believed and `is_stopped` does not end the search.
+pub fn count(heard: &Heard, strikes: &[f64], is_stopped: &dyn Fn() -> bool) -> Option<crate::beats::Counted> {
     /// Seconds before the first strike and after the last one that may belong to the music.
     const EDGE: f64 = 0.1;
     if heard.beats.len() < 2 {
@@ -357,7 +460,7 @@ pub fn count(heard: &Heard, strikes: &[f64]) -> Option<crate::beats::Counted> {
         .iter()
         .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), s| (a.min(*s), b.max(*s)));
     let played = start - EDGE..=end + EDGE;
-    let beats: Vec<_> = search(heard)
+    let beats: Vec<_> = search(heard, is_stopped)?
         .into_iter()
         .map(|(step, is_first)| (exactly(heard, step as f64 / FPS as f64), is_first))
         .map(|(time, is_first)| (time, is_first && played.contains(&time)))
@@ -371,18 +474,8 @@ pub fn count(heard: &Heard, strikes: &[f64]) -> Option<crate::beats::Counted> {
     if bars.is_empty() || !is_sure(heard, &heard_beats, &bars) {
         return None;
     }
-    let bars = levelled(&bars);
-    let time = |b: &(f64, bool)| b.0;
-    let (upbeat, rest) = (&beats[..lines[0]], &beats[lines[lines.len() - 1]..]);
-    Some(crate::beats::Counted {
-        downbeats: bars.iter().map(|b| b[0]).chain(rest.first().map(time)).collect(),
-        beats: upbeat
-            .iter()
-            .map(time)
-            .chain(bars.concat())
-            .chain(rest.iter().map(time))
-            .collect(),
-    })
+    let times: Vec<_> = beats.iter().map(|b| b.0).collect();
+    Some(levelled(&times, &lines))
 }
 
 #[cfg(test)]
@@ -444,22 +537,69 @@ mod tests {
     #[test]
     fn another_meter_and_another_tempo_are_followed() {
         let bars = [vec![(4, 0.5); 8], vec![(3, 0.42); 8], vec![(3, 0.6); 8]].concat();
-        let found = count(&heard(&bars, 1), &strikes(&bars)).expect("clear bars");
+        let found = count(&heard(&bars, 1), &strikes(&bars), &|| false).expect("clear bars");
         assert_close(&found.downbeats, &lines(&bars));
     }
 
     #[test]
     fn a_passage_counted_twice_as_fast_is_counted_like_the_rest() {
         let bars = [vec![(4, 0.6); 8], vec![(4, 0.3); 6], vec![(4, 0.6); 8]].concat();
-        let found = count(&heard(&bars, 1), &strikes(&bars)).expect("clear bars");
+        let found = count(&heard(&bars, 1), &strikes(&bars), &|| false).expect("clear bars");
         assert_close(&found.downbeats, &lines(&[(4, 0.6); 19]));
     }
 
     #[test]
     fn a_passage_counted_half_as_fast_is_counted_like_the_rest() {
         let bars = [vec![(4, 0.4); 12], vec![(4, 0.8); 3], vec![(4, 0.4); 12]].concat();
-        let found = count(&heard(&bars, 1), &strikes(&bars)).expect("clear bars");
+        let found = count(&heard(&bars, 1), &strikes(&bars), &|| false).expect("clear bars");
         assert_close(&found.downbeats, &lines(&[(4, 0.4); 30]));
+    }
+
+    fn beats(bars: &[(usize, f64)]) -> (Vec<f64>, Vec<usize>) {
+        let (mut beats, mut lines) = (vec![], vec![]);
+        for ((count, interval), line) in bars.iter().zip(super::tests::lines(bars)) {
+            lines.push(beats.len());
+            beats.extend((0..*count).map(|beat| line + beat as f64 * interval));
+        }
+        (beats, lines)
+    }
+
+    #[test]
+    fn the_end_is_counted_like_the_bar_before_it() {
+        let fast_end = [vec![(4, 0.6); 10], vec![(4, 0.3); 5]].concat();
+        let found = count(&heard(&fast_end, 1), &strikes(&fast_end), &|| false).expect("clear bars");
+        let end: Vec<_> = found.beats.into_iter().filter(|b| *b > 28.5).take(2).collect();
+        assert_close(&end, &[28.8, 29.4]);
+
+        let (beats, mut lines) = beats(&[vec![(4, 0.6); 3], vec![(4, 0.3); 10]].concat());
+        // The music begins with an upbeat.
+        lines.remove(0);
+        let found = levelled(&beats, &lines);
+        assert_close(&found.beats, &(0..64).map(|i| 0.3 * f64::from(i)).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn what_cannot_be_halved_stays_as_it_is() {
+        let three = [vec![(3, 0.6); 10], vec![(3, 0.3); 3], vec![(3, 0.6); 10]].concat();
+        let (beats, lines) = beats(&three);
+        let found = levelled(&beats, &lines);
+        assert_close(&found.beats, &beats);
+        assert_eq!(found.downbeats.len(), lines.len());
+    }
+
+    #[test]
+    fn two_odd_bars_become_one() {
+        let bars = [vec![(4, 0.6); 10], vec![(3, 0.3), (5, 0.3)], vec![(4, 0.6); 10]].concat();
+        let (beats, lines) = beats(&bars);
+        assert_close(
+            &levelled(&beats, &lines).downbeats,
+            &super::tests::lines(&[(4, 0.6); 21]),
+        );
+    }
+
+    #[test]
+    fn the_search_can_be_stopped() {
+        assert!(search(&heard(&[(4, 0.5); 8], 1), &|| true).is_none());
     }
 
     #[test]
@@ -467,18 +607,18 @@ mod tests {
         let bars = [(4, 0.5); 16];
         let mut vague = heard(&bars, 1);
         vague.downbeats.iter_mut().for_each(|d| *d = d.min(0.6));
-        assert!(count(&vague, &strikes(&bars)).is_none());
+        assert!(count(&vague, &strikes(&bars), &|| false).is_none());
     }
 
     #[test]
     fn bars_counted_in_eighths_are_not_taken() {
         let bars = [(6, 0.3); 16];
-        assert!(count(&heard(&bars, 2), &strikes(&bars)).is_none());
+        assert!(count(&heard(&bars, 2), &strikes(&bars), &|| false).is_none());
     }
 
     #[test]
     fn silence_has_no_bars() {
-        assert!(count(&Heard::default(), &[]).is_none());
-        assert!(count(&heard(&[(4, 0.5); 4], 1), &[]).is_none());
+        assert!(count(&Heard::default(), &[], &|| false).is_none());
+        assert!(count(&heard(&[(4, 0.5); 4], 1), &[], &|| false).is_none());
     }
 }

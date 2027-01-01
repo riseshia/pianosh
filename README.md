@@ -25,4 +25,4 @@ There is also an app for Macs with Apple silicon (M1 or later) and macOS 14 or l
 
 ## License
 
-The source code is licensed under the [MIT License](LICENSE). Bundled components and the models that the app downloads have their own licenses, listed in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md). Two of the models (CC BY-NC 4.0) do not permit commercial use.
+The source code is licensed under the [MIT License](LICENSE). Bundled components and the models that the app downloads have their own licenses, listed in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md). Three of the models (CC BY-NC 4.0) do not permit commercial use.

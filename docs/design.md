@@ -91,7 +91,9 @@ The pedal is renewed in every bar and at every chord, on whichever beat it begin
 
 The accompaniment follows the balance of the recording. The app measures how loud the singer and the band without its drums are in each bar, and plays the accompaniment as far below the tune, from 4 to 10 decibels. A passage that the band plays by itself keeps its strength.
 
-**Analysis results are cached.** Inference takes minutes and arranging takes about a second. The results are stored with the song, so it can be converted again without repeating the inference. Songs that were analysed before the parts of the band were kept need only this part of it once. Until then they open with the score they have.
+**Analysis results are cached.** Inference takes minutes and arranging takes about a second. The results are stored with the song, so it can be converted again without repeating the inference. Songs that were analysed before the parts of the band were kept need only this part of it once. Until then they open with the score they have. The bars of a piano recording are kept apart from its notes in the same way.
+
+**A conversion does not depend on the model for the bars.** It was added after the first release, and its author has terms of their own. Without the agreement to them, or if the download or the model fails, a piano recording gets the bars that Beat This! gives. The list of songs then offers the model.
 
 Inference uses the GPU (DirectML on Windows, Metal through ONNX Runtime's WebGPU plugin on macOS, CUDA on Linux) and falls back to the CPU. On macOS the decoder of the song model always runs on the CPU, which is faster for its many small steps.
 

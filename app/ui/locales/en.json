@@ -5,6 +5,7 @@
   "home.vocal": "Include the vocal melody in the score",
   "home.vocal-about": "— Turn this off for an accompaniment to sing along to. It makes no difference to music without vocals.",
   "home.download": "The app needs a one-time download of its models ({size} GB) before it can analyse anything. You will be asked first.",
+  "home.bars": "One more model ({size} GB) finds the bars of piano recordings better. Get it, then convert a recording again.",
   "home.songs": "My songs",
   "home.empty": "No songs yet. Add one above.",
   "home.song-files": "Songs",
