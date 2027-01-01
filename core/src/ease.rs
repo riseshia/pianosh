@@ -776,4 +776,69 @@ mod tests {
         assert_eq!(reached(&[40, 47, 59], &[]), [40, 47]);
         assert_eq!(reached(&[40, 47, 59], &[59]), [47, 59]);
     }
+
+    fn struck(start: i32, pitches: &[i32]) -> Vec<crate::note::Note> {
+        let note = |pitch: &i32| crate::note::Note {
+            start,
+            duration: 12,
+            pitch: *pitch,
+            velocity: 64,
+            onset: 0.0,
+        };
+        pitches.iter().map(note).collect()
+    }
+
+    /// The pitches of two attacks an eighth apart after the edit, under a chord of E minor.
+    fn edited(from: i32, pair: [&[i32]; 2], edit: super::Edit, bass: i32) -> Option<[Vec<i32>; 2]> {
+        let [first, second] = [struck(from, pair[0]), struck(from + 12, pair[1])];
+        let changed = super::edited([&first, &second], edit, bass, &[4, 7, 11].into())?;
+        Some(changed.map(|group| group.iter().map(|n| n.pitch).collect()))
+    }
+
+    #[test]
+    fn a_change_that_makes_one_place_harder_is_not_worth_it() {
+        let load = |over, most| super::Load { over, most };
+        let before = load(1.0, 0.8);
+        assert!(load(0.5, 0.8).is_worth(before));
+        assert!(!load(0.5, 0.9).is_worth(before));
+        assert!(!load(0.9, 0.5).is_worth(before));
+    }
+
+    #[test]
+    fn of_an_octave_the_lower_note_stays() {
+        let single = |pair| edited(0, pair, super::Edit::Single, 36);
+        assert_eq!(single([&[36, 48], &[43]]), Some([vec![36], vec![43]]));
+        assert_eq!(single([&[43], &[36, 48]]), Some([vec![43], vec![36]]));
+        assert_eq!(single([&[36, 47], &[43]]), None);
+    }
+
+    #[test]
+    fn a_repeated_chord_keeps_its_outer_notes_on_the_beat() {
+        use super::Edit::{Alternate, Rock};
+        let chord: &[i32] = &[40, 47, 52];
+        let [alternate, rock] = [Alternate, Rock].map(|edit| move |from, pair| edited(from, pair, edit, 40));
+        assert_eq!(alternate(0, [chord, chord]), Some([vec![40, 52], vec![47]]));
+        assert_eq!(alternate(12, [chord, chord]), Some([vec![47], vec![40, 52]]));
+        // An octave gets a tone of the chord from its middle.
+        assert_eq!(alternate(0, [&[40, 52], &[40, 52]]), Some([vec![40, 52], vec![47]]));
+        assert_eq!(rock(0, [chord, chord]), Some([vec![40], vec![47, 52]]));
+        assert_eq!(rock(12, [chord, chord]), Some([vec![47, 52], vec![40]]));
+    }
+
+    #[test]
+    fn what_moves_down_stays_above_the_bass() {
+        use super::Edit::{Fold, Lower};
+        let under = |edit, chord, bass| Some(edited(0, [&[bass], chord], edit, bass)?[1].clone());
+        assert_eq!(under(Fold, &[48, 52, 55], 36), Some(vec![43, 48, 52]));
+        assert_eq!(under(Fold, &[48, 52, 55], 41), None);
+        assert_eq!(under(Lower, &[55, 59], 36), Some(vec![43, 47]));
+        assert_eq!(under(Lower, &[55, 59], 41), None);
+    }
+
+    #[test]
+    fn only_a_stroke_between_the_beats_is_left_out() {
+        let held = |from| edited(from, [&[40], &[47]], super::Edit::Hold, 40);
+        assert_eq!(held(0), Some([vec![40], vec![]]));
+        assert_eq!(held(12), None);
+    }
 }

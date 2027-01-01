@@ -252,3 +252,37 @@ fn a_nearer_left_hand_does_not_leap_to_the_next_bar() {
         "{now:?}"
     );
 }
+
+/// The two chords that the right hand plays at the start of each bar an eighth apart, far from each other, when they
+/// are made easier over a note of the left hand.
+fn leaps(tune: &[i32], below: i32) -> Vec<[Vec<i32>; 2]> {
+    let chords = [(0, 55), (0, 60), (0, 64), (12, 79), (12, 84), (12, 88)];
+    let right: Vec<_> = (0..4)
+        .flat_map(|i| chords.map(|(start, pitch)| note(i * 96 + start, 12, pitch)))
+        .collect();
+    let left: Vec<_> = (0..4).map(|i| note(i * 96, 96, below)).collect();
+    let tune: Vec<_> = right.iter().filter(|n| tune.contains(&n.pitch)).copied().collect();
+    let now = scoregen_core::ease::ease(&player(0.4), &right, &left, &four_bars(), &tune, &[]).0;
+    let at = |start| now.iter().filter(|n| n.start == start).map(|n| n.pitch).collect();
+    (0..4).map(|i| [at(i * 96), at(i * 96 + 12)]).collect()
+}
+
+#[test]
+fn a_leap_in_a_hurry_is_made_shorter_each_time_it_is_played() {
+    let (near, high) = (vec![67, 72, 76], vec![79, 84, 88]);
+    assert_eq!(leaps(&[], 36), vec![[near, high]; 4]);
+}
+
+#[test]
+fn the_end_of_a_leap_that_has_the_tune_stays() {
+    let (low, near) = (vec![55, 60, 64], vec![67, 72, 76]);
+    assert_eq!(leaps(&[55, 60, 64], 36), vec![[low.clone(), near]; 4]);
+    assert_eq!(leaps(&[55, 60, 64, 79, 84, 88], 36), vec![[low, vec![79, 84, 88]]; 4]);
+}
+
+#[test]
+fn a_shorter_leap_does_not_go_below_the_left_hand() {
+    for [_, high] in leaps(&[55, 60, 64], 70) {
+        assert!(high.iter().all(|p| *p > 70), "{high:?}");
+    }
+}
