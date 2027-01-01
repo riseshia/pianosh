@@ -220,6 +220,7 @@
   "step.preparing": "Getting ready",
   "step.kind": "Finding out what kind of music it is",
   "step.download": "Downloading the models, {detail} GB (only once)",
+  "step.download-small": "Downloading a model, {detail} MB (only once)",
   "step.listening": "Hearing the melody and chords",
   "step.listening-share": "Hearing the melody and chords {detail}%",
   "step.band": "Hearing the bass, drums and instruments",

@@ -220,6 +220,7 @@
   "step.preparing": "準備しています",
   "step.kind": "曲の種類を調べています",
   "step.download": "モデルをダウンロードしています {detail}GB (初回のみ)",
+  "step.download-small": "モデルをダウンロードしています {detail}MB (初回のみ)",
   "step.listening": "原曲からメロディーと和音を聴き取っています",
   "step.listening-share": "原曲からメロディーと和音を聴き取っています {detail}%",
   "step.band": "ベースとドラム、伴奏の楽器を聴き取っています",

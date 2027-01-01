@@ -91,6 +91,11 @@ fn or_without(
 }
 
 fn download(done: u64, all: u64) -> scoregen_core::message::Message {
+    if all < 100_000_000 {
+        let megabytes = |bytes: u64| bytes.div_ceil(1_000_000);
+        let amounts = format!("{} / {}", megabytes(done), megabytes(all));
+        return scoregen_core::message::Message::with("step.download-small", amounts);
+    }
     let gigabytes = |bytes: u64| bytes as f64 / 1e9;
     scoregen_core::message::Message::with(
         "step.download",
@@ -290,6 +295,14 @@ pub fn read(path: &std::path::Path) -> Result<Analysis, scoregen_core::message::
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_small_download_is_told_in_megabytes() {
+        let small = scoregen_core::message::Message::with("step.download-small", "1 / 8");
+        assert_eq!(super::download(200_000, 7_974_664), small);
+        let large = scoregen_core::message::Message::with("step.download", "0.20 / 2.99");
+        assert_eq!(super::download(200_000_000, 2_990_000_000), large);
+    }
+
     #[test]
     fn a_failure_to_find_the_bars_does_not_stop_the_conversion_but_the_user_does() {
         let task = scoregen_listen::task::Task::default();
