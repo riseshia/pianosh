@@ -231,6 +231,21 @@ Texts are stored in `app/ui/locales/<language>.json`. Rust code returns message 
 
 At the start, at most once a day, the app asks GitHub's API for the latest release (`app/src/update.rs`). The API is documented to leave out drafts and pre-releases, while the page `releases/latest` is only documented as a link. If there is no answer or an odd one, nothing is said. GitHub allows 60 such requests an hour for one address, so in a large network the app may learn of a version a day later. The app never downloads or replaces itself, since the files are not signed. It opens the page of the release, whose address it makes from the version number.
 
+### Writing a song anew
+
+What was heard in a recording is kept, so a new release that writes other notes can make the score of an older song again in less than a second. `core/src/build.rs` has a number for the way in which scores are written, which is raised by hand, and each song has the number with which its score was written. If that is lower, the editor offers a new score in a line that can be dismissed until the number rises again. If a file with what was heard is missing, as in songs from before the band was heard part by part, the recording is heard again, and the line says that this takes minutes.
+
+The user chooses whether the earlier scores stay. An arrangement only fits the score it was made from, so saved arrangements always stay together with theirs, and an overwritten score that has some is only hidden. It goes with the last of them. Scores made before 0.1.3 are called `full-old` and `short-old`, later ones have the version of the app in place of `old`, as in `full-v0.1.3`.
+
+Until the new score is there, the song stays as it is. Then it takes more than one step to exchange them, in this order:
+
+1. The new score is written to `analysis-next.json`, and what is to be done to `next.json`. From here on, the exchange is finished at the next start if the app is ended.
+2. The earlier scores are put in folders of their own. Their files are hard links, which take no space, or copies where the file system has no links.
+3. The new score takes the place of `analysis.json`, the choices made for the earlier one are deleted, and `song.json` is written.
+4. `next.json` is deleted.
+
+Earlier versions of the app ignore the folders. They open such a song with its new score and do not show what was made from the earlier ones, which is there again in a later version.
+
 ## Data storage
 
 Songs and settings are stored in the app data folder (`%APPDATA%\dev.pianosh.app` on Windows).
@@ -238,10 +253,12 @@ Songs and settings are stored in the app data folder (`%APPDATA%\dev.pianosh.app
 | Path | Content |
 |---|---|
 | `songs/<id>/audio.*` | Copy of the imported audio |
-| `songs/<id>/song.json` | Title, type |
+| `songs/<id>/song.json` | Title, type, and which version of the app made the score |
 | `songs/<id>/heard-*.json` | Cached analysis results |
 | `songs/<id>/analysis.json` | Generated score |
 | `songs/<id>/full.json`, `short.json` | Saved arrangements of the full and the shortened song, and the changes that are not saved yet |
+| `songs/<id>/full-old/`, `short-old/`, `full-v0.1.3/`, … | `analysis.json` and `full.json` or `short.json` of an earlier score. With a file `hidden`, only its arrangements are shown |
+| `songs/<id>/analysis-next.json`, `next.json` | A new score, until it is in its place |
 | `songs/hand.json` | Hand span |
 | `songs/finger-numbers.json` | Whether scores have finger numbers |
 | `update.json` | When the app last looked for a new version, and what it found |

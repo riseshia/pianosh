@@ -104,6 +104,19 @@ To create an accompaniment without the vocal melody, clear **Include the vocal m
 > [!WARNING]
 > **Convert again** deletes all versions of the song that you have saved.
 
+### Get a new score after an update
+
+A new version of the app may make scores in a better way. Songs that you converted before keep their score, and a line above it says that a new one can be made. In the song list, they are marked with **a new score can be made**.
+
+Click **Make a new score** in the line and choose what happens to the existing score:
+
+- **Keep**: it stays in the list of versions beside the new one, as **Full-old** and **Short-old**. Scores made by version 0.1.3 or later have that number in place of **old**. To delete one, select it, click **···**, then **Delete**.
+- **Overwrite**: it is removed.
+
+Versions you have saved stay either way. The new score is usually there within seconds. If the recording has to be analysed again, which takes minutes, the line says so.
+
+To keep the score as it is, click **Dismiss**. The line comes back when a later version makes scores in yet another way. Until then, **Convert again** still makes a new score, but deletes the versions you have saved.
+
 ### Manage a long list
 
 The list shows 20 songs on a page, the newest first. While songs are being converted, a line above the list says how many are left.
