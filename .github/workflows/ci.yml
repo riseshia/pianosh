@@ -12,6 +12,10 @@ concurrency:
   group: ci-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 
+env:
+  # It would be most of the cache, which takes a minute to restore on Windows.
+  CARGO_PROFILE_DEV_DEBUG: "0"
+
 jobs:
   check:
     name: Checks

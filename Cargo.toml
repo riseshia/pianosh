@@ -12,5 +12,14 @@ version = "0.1.2"
 [profile.test]
 opt-level = 2
 
+# It has hardly anything to compute itself.
+[profile.test.package.pianosh]
+opt-level = 0
+
+# Enough for a backtrace. The rest takes long to write.
+[profile.dev.package]
+scoregen-core.debug = "line-tables-only"
+scoregen-listen.debug = "line-tables-only"
+
 [profile.release]
 strip = true

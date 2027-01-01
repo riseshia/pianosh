@@ -30,7 +30,7 @@ run = ["node release/licenses.mjs x86_64-pc-windows-msvc target/licenses/windows
 
 [tasks.songs]
 description = "Judge the scores of real songs, which are not in the repository, and compare them with before"
-run = 'cargo run --locked --release -p scoregen-core --example judge -- --all "$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")/data/judge/songs"'
+run = 'cargo run --locked --profile test -p scoregen-core --example judge -- --all "$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")/data/judge/songs"'
 
 [tasks.workflows]
 description = "Lint the workflows, and lint and test the scripts for releases"
@@ -40,9 +40,10 @@ run = ["arbitre", "shellcheck release/*.sh", "release/test-version.sh"]
 description = "Build the homepage into target/site and check its links"
 run = "npm --prefix tools/site run build"
 
+# The build shares all libraries with the test.
 [tasks.app]
 description = "Lint, test and build the app"
-run = ["cargo clippy --locked --workspace --all-targets -- -D warnings", "cargo test --locked -p pianosh", "cargo build --locked -p pianosh"]
+run = ["cargo clippy --locked --workspace --all-targets -- -D warnings", "cargo test --locked -p pianosh", "cargo build --locked -p pianosh --profile test"]
 
 [tasks.build]
 description = "Build the app as it is released"
