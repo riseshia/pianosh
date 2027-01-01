@@ -66,7 +66,8 @@ impl Maker<'_> {
             .into_iter()
             .map(|(_, left)| self.a_little_below(&(self.full.0.clone(), left.clone())).1)
             .find(|left| self.effort(&(vec![], left.clone())) <= enough);
-        let Some(freer) = freer.filter(|_| song.easier.is_some()) else {
+        // Songs that are stored already open as they did.
+        let Some(freer) = freer.filter(|_| song.heard.is_some()) else {
             return hands.clone();
         };
         let versions = crate::freer::Versions {

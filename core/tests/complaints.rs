@@ -2174,3 +2174,12 @@ mod the_judge {
         assert_ne!(code, mark("fn a() {\n    c();\n}\n"));
     }
 }
+
+#[test]
+fn a_song_that_was_stored_without_what_was_heard_keeps_its_easier_left_hand() {
+    let (_, new) = converted(hurried());
+    let mut stored = new.clone();
+    stored.notes = stored.heard.take().expect("what the band played");
+    let left = |song: &Song| crate::arranged::version(&crate::arranged::session(song), scoregen_core::restyle::EASED).1;
+    assert!(left(&new).len() > left(&stored).len());
+}

@@ -235,7 +235,7 @@ Of the changes that then help enough, it takes the one that is heard least:
 4. Move tones by an octave.
 5. Let the last chord ring instead of striking it again.
 
-A version is as hard as its harder hand, which mostly is the right one with the tune. So for **A little easier** `core/src/freer.rs` makes a second left hand that only has to be as easy as the whole version, and takes from it the passages of four bars that keep the rhythm of the song, as long as the passage gets no more quick leaps by that. Players feel those as hardest. **Easy** does without it, because there fewer notes matter more than the rhythm.
+A version is as hard as its harder hand, which mostly is the right one with the tune. So for **A little easier** `core/src/freer.rs` makes a second left hand that only has to be as easy as the whole version, and takes from it the passages of four bars that keep the rhythm of the song, as long as the passage gets no more quick leaps by that. Players feel those as hardest. Songs that an earlier version stored do without it, so that they open as they did. **Easy** does without it, because there fewer notes matter more than the rhythm.
 
 What is too fast in the tune itself is left alone. Only a slower tempo helps there.
 
