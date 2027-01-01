@@ -131,7 +131,9 @@ pub fn stages(
         tune: [sung, tune].concat(),
     };
     let evenly = maker.a_little_easier();
-    let little = maker.with_own_left(&evenly, &[&maker.tune[..], &low(plain)].concat());
+    let own = [&maker.tune[..], &low(plain)].concat();
+    let little = maker.with_own_left(&evenly, &own);
+    let own = own.iter().map(crate::note::place).collect();
     let made = crate::threads::at_once(STAGES, |stage| match stage {
         former if crate::restyle::FORMER.contains(&former) => (vec![], vec![]),
         crate::restyle::EASED => little.clone(),
@@ -156,7 +158,11 @@ pub fn stages(
                 return hands;
             }
             if [crate::restyle::EASED, crate::restyle::EASY].contains(&stage) {
-                let (right, left) = changed_alike(plain, &hands, &song.bars, &places);
+                let (right, mut left) = changed_alike(plain, &hands, &song.bars, &places);
+                // Songs that are stored already open as they did.
+                if song.heard.is_some() {
+                    without_fast_leaps(song, plain, &mut left, &own);
+                }
                 let cut = |hand| cut_at_stops(&song.stops, notes, hand);
                 return (cut(right), cut(left));
             }
@@ -197,6 +203,58 @@ pub(crate) fn within_reach(
     crate::ease::within_reach(notes, hand, size, &own.map(crate::arrange::key).collect())
 }
 
+/// What bars have in common that are the same.
+fn content(hands: &crate::arrange::HandPair, bar: crate::note::Bar) -> (i32, [Vec<(i32, i32)>; 2]) {
+    let row = |hand| -> Vec<(i32, i32)> {
+        let notes = crate::restyle::in_bar(hand, bar);
+        notes.iter().map(|n| (n.start - bar.start, n.pitch)).collect()
+    };
+    (bar.beats, [row(&hands.0), row(&hands.1)])
+}
+
+/// Leaves out the weaker end of each leap over more than an octave for which there is hardly time, which players find
+/// the hardest of all. `ease` looks at one bar after the other, and such leaps mostly go from one into the next. Bars
+/// that are the same in the original lose the same.
+fn without_fast_leaps(
+    song: &crate::session::Song,
+    original: &crate::arrange::HandPair,
+    left: &mut Vec<crate::note::Note>,
+    tune: &crate::note::Places,
+) {
+    /// In seconds.
+    const FAST: f64 = 0.5;
+    let starts: std::collections::BTreeSet<i32> = song.bars.iter().map(|b| b.start).collect();
+    let weight = |at: i32| {
+        if starts.contains(&at) || song.harmony.iter().any(|c| c.start == at) {
+            3
+        } else {
+            let places = [crate::note::TICKS / 2, crate::note::TICKS];
+            places.iter().filter(|t| at % **t == 0).count()
+        }
+    };
+    let contents: Vec<_> = song.bars.iter().map(|b| content(original, *b)).collect();
+    let place = |at: i32| {
+        let bar = song.bars.partition_point(|b| b.start <= at).max(1) - 1;
+        (&contents[bar], at - song.bars[bar].start)
+    };
+    let is_tune = |n: &crate::note::Note| tune.contains(&crate::note::place(n));
+    loop {
+        let strokes = crate::note::group_by_start(left);
+        // Twice the middle of the hand.
+        let middle = |grip: &[crate::note::Note]| grip[0].pitch + grip[grip.len() - 1].pitch;
+        let weaker = strokes.windows(2).find_map(|w| {
+            let time = f64::from(w[1].0 - w[0].0) * song.seconds_per_beat / f64::from(crate::note::TICKS);
+            let is_leap = time < FAST && (middle(&w[1].1) - middle(&w[0].1)).abs() > 2 * 12;
+            let ends = w
+                .iter()
+                .filter(|(at, grip)| is_leap && weight(*at) < 3 && !grip.iter().any(is_tune));
+            ends.min_by_key(|(at, _)| weight(*at)).map(|(at, _)| place(*at))
+        });
+        let Some(weaker) = weaker else { return };
+        left.retain(|n| is_tune(n) || place(n.start) != weaker);
+    }
+}
+
 /// Gives bars that are the same in the original the same notes again. A stage looks at one section after the other, and
 /// what surrounds a bar decides which of its strokes stay. Of such bars the one with the most of the singer decides,
 /// because an instrument may repeat what was sung before.
@@ -208,24 +266,17 @@ fn changed_alike(
 ) -> crate::arrange::HandPair {
     let of = |hands: &crate::arrange::HandPair, bar| [&hands.0, &hands.1].map(|h| crate::restyle::in_bar(h, bar));
     let is_sung = |n: &crate::note::Note| sung.contains(&crate::note::place(n));
-    let content = |bar: crate::note::Bar| {
-        let written = of(original, bar);
-        let row = |notes: &Vec<crate::note::Note>| -> Vec<(i32, i32)> {
-            notes.iter().map(|n| (n.start - bar.start, n.pitch)).collect()
-        };
-        (bar.beats, written.each_ref().map(row))
-    };
     let singing = |bar| of(original, bar).iter().flatten().filter(|n| is_sung(n)).count();
     let mut models = std::collections::BTreeMap::new();
     for &bar in bars {
-        let model = models.entry(content(bar)).or_insert(bar);
+        let model = models.entry(content(original, bar)).or_insert(bar);
         if singing(bar) > singing(*model) {
             *model = bar;
         }
     }
     let (mut right, mut left) = (vec![], vec![]);
     for &bar in bars {
-        let model = models[&content(bar)];
+        let model = models[&content(original, bar)];
         let by = model.start - bar.start;
         let strength = |bar: crate::note::Bar| {
             let notes = of(original, bar).concat();
@@ -341,16 +392,19 @@ fn cut_at_stops(
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn a_stroke_lost_in_a_silence_comes_back_with_the_band() {
-        let note = |start, duration, pitch| crate::note::Note {
+    fn note(start: i32, duration: i32, pitch: i32) -> crate::note::Note {
+        crate::note::Note {
             start,
             duration,
             pitch,
             velocity: 64,
             onset: 0.0,
-        };
-        let stored = crate::session::Song {
+        }
+    }
+
+    /// One bar of two seconds.
+    fn song() -> crate::session::Song {
+        crate::session::Song {
             name: String::new(),
             notes: vec![note(0, 12, 72)],
             easier: None,
@@ -363,9 +417,39 @@ mod tests {
             sections: vec![],
             slowing: vec![],
             paces: vec![],
-            stops: vec![(18, 36)],
+            stops: vec![],
             harmony: vec![],
             swing: crate::swing::STRAIGHT,
+        }
+    }
+
+    #[test]
+    fn the_weaker_end_of_a_leap_in_a_hurry_is_left_out_in_bars_that_are_alike() {
+        let bar = |start| crate::note::Bar { start, beats: 4 };
+        let song = crate::session::Song {
+            bars: [0, 96, 192].map(bar).to_vec(),
+            ..song()
+        };
+        let original = |last| (vec![note(0, 12, 72), note(96, 12, 72), note(192, 12, last)], vec![]);
+        // From the last eighth of the first bar to the second. The same place leads nowhere at the end of the others.
+        let notes = [(0, 48), (48, 43), (84, 50), (96, 36), (180, 50), (192, 48), (276, 50)];
+        let notes = notes.map(|(at, pitch)| note(at, 12, pitch)).to_vec();
+        let left_out = |original: &crate::arrange::HandPair, tune: &crate::note::Places| -> Vec<i32> {
+            let mut left = notes.clone();
+            super::without_fast_leaps(&song, original, &mut left, tune);
+            let is_gone = |n: &&crate::note::Note| !left.contains(n);
+            notes.iter().filter(is_gone).map(|n| n.start).collect()
+        };
+        assert_eq!(left_out(&original(72), &[].into()), [84, 180, 276]);
+        assert_eq!(left_out(&original(74), &[].into()), [84, 180]);
+        assert_eq!(left_out(&original(72), &[(84, 50)].into()), [0; 0]);
+    }
+
+    #[test]
+    fn a_stroke_lost_in_a_silence_comes_back_with_the_band() {
+        let stored = crate::session::Song {
+            stops: vec![(18, 36)],
+            ..song()
         };
         let left = vec![note(0, 12, 36), note(24, 12, 43), note(48, 12, 48)];
         let [first, lost, last] = [left[0], left[1], left[2]];

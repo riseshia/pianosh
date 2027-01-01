@@ -237,6 +237,8 @@ Of the changes that then help enough, it takes the one that is heard least:
 4. Move tones by an octave.
 5. Let the last chord ring instead of striking it again.
 
+The search for a place sees one kind of bar at a time, and the leaps that it leaves are mostly those into the next bar. So at the end the weaker end of each leap over more than an octave within half a second is left out (`without_fast_leaps` in `core/src/stages.rs`), in bars that are the same alike. Nothing of the tune goes by that, nor what begins a bar or a chord.
+
 A version is as hard as its harder hand, which mostly is the right one with the tune. So for **A little easier** `core/src/freer.rs` makes a second left hand that only has to be as easy as the whole version, and takes from it the passages of four bars that keep the rhythm of the song, as long as the passage gets no more quick leaps by that. Players feel those as hardest. Songs that an earlier version stored do without it, so that they open as they did. **Easy** does without it, because there fewer notes matter more than the rhythm.
 
 What is too fast in the tune itself is left alone. Only a slower tempo helps there.
