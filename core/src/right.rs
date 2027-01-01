@@ -48,6 +48,13 @@ fn mean(values: &[f64]) -> f64 {
     crate::sum::sum(values.iter().copied()) / values.len().max(1) as f64
 }
 
+/// How loud it is between two positions.
+pub(crate) fn level(loudness: &[f64], positions: std::ops::Range<i32>) -> f64 {
+    let until = loudness.len().min((positions.end / TICKS) as usize);
+    let from = until.min((positions.start / TICKS) as usize);
+    mean(&loudness[from..until])
+}
+
 /// The bars of each section that was heard, with its name. Unlike in the song, two choruses in a row stay two, because
 /// the second may be the louder one.
 fn sections<'a, T>(song: &crate::session::Song, lead: &'a crate::lead::Lead<T>, beats: &[f64]) -> Vec<Section<'a>> {
@@ -56,7 +63,8 @@ fn sections<'a, T>(song: &crate::session::Song, lead: &'a crate::lead::Lead<T>, 
     let mut starts: Vec<_> = named
         .filter_map(|(start, _, name)| Some((first(*start)?, name.as_str())))
         .collect();
-    starts.dedup_by(|later, earlier| later.0 == earlier.0);
+    // They may be out of order.
+    starts.dedup_by(|later, earlier| later.0 <= earlier.0);
     if let Some(opening) = starts.first_mut() {
         opening.0 = 0;
     }
@@ -75,12 +83,10 @@ fn blocks(song: &crate::session::Song, sections: &[Section<'_>], loudness: &[f64
     for (section, (bars_of, _)) in sections.iter().enumerate() {
         for own in song.bars[bars_of.clone()].chunks(bars) {
             let (start, end) = (own[0].start, crate::restyle::bar_end(own[own.len() - 1]));
-            let until = loudness.len().min((end / TICKS) as usize);
-            let from = until.min((start / TICKS) as usize);
             found.push(Block {
                 start,
                 end,
-                energy: mean(&loudness[from..until]),
+                energy: level(loudness, start..end),
                 section,
             });
         }
@@ -94,13 +100,8 @@ fn blocks(song: &crate::session::Song, sections: &[Section<'_>], loudness: &[f64
 }
 
 impl Layout<'_> {
-    fn chord(&self, at: i32) -> &[i32] {
-        let change = self.song.harmony.iter().rev().find(|c| c.start <= at);
-        change.or(self.song.harmony.first()).map_or(&[], |c| &c.chord)
-    }
-
     fn is_chord_tone(&self, pitch: i32, at: i32) -> bool {
-        self.chord(at).contains(&(pitch % 12))
+        self.song.chord(at).is_some_and(|c| c.chord.contains(&(pitch % 12)))
     }
 
     /// Two hands cannot strike one key, nor one shortly after the other without taking it away.
@@ -236,6 +237,8 @@ impl Layout<'_> {
             if n.duration < 2 * self.slot && at % (8 * self.slot) != 0 {
                 continue;
             }
+            // A note that comes early belongs to the next chord.
+            let sounds = n.start + (n.duration / 2).min(TICKS / 2);
             let octave = self.octave(n.start);
             let top = n.pitch + if octave.is_some_and(|o| o.above) { 12 } else { 0 };
             let lefts = self.left.iter().filter(|l| (l.start - n.start).abs() <= self.slot);
@@ -248,7 +251,7 @@ impl Layout<'_> {
                 self.tune.iter().filter(sounds).any(semitones)
             };
             let pool: Vec<i32> = (lowest.max(top - reach)..=top - 3)
-                .filter(|p| self.is_chord_tone(*p, n.start) && (p - n.pitch).abs() >= 3 && (p - n.pitch) % 12 != 0)
+                .filter(|p| self.is_chord_tone(*p, sounds) && (p - n.pitch).abs() >= 3 && (p - n.pitch) % 12 != 0)
                 .filter(|p| !rubs(*p) && !self.meets_left(*p, n.start))
                 .collect();
             let written: Vec<i32> = self
@@ -374,6 +377,8 @@ pub fn hand(
     let beats = crate::lead::edges(&lead.beats)?;
     let layout = Layout::new(song, lead, &beats, left);
     let fills = crate::compose::fills(lead, &beats, &layout.tune);
+    let spans = crate::compose::spans(lead, &beats);
+    let fills = crate::compose::as_heard_best(&fills, &song.bars, &layout.tune, &spans);
     let between = layout.between(&fills);
     let mut added = [between.clone(), layout.doubled()].concat();
     let struck = [left, &layout.tune, &added].concat();
@@ -565,7 +570,10 @@ mod tests {
             let song = crate::build::from_lead("", &lead, true).unwrap();
             let right = crate::right::hand(&song, &lead, &left).unwrap();
             assert!(struck(&right, 96).iter().all(|p| *p > low + 1));
-            assert!(crate::playability::find_issues(&right, &left, 1.0 / 24.0).is_empty());
+            assert_eq!(
+                format!("{:?}", crate::playability::find_issues(&right, &left, 1.0 / 24.0)),
+                "[]"
+            );
         }
     }
 

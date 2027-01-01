@@ -40,6 +40,12 @@ fn straight() -> f64 {
 }
 
 impl Song {
+    /// The chord that was heard at a position, or the next one before the first.
+    pub(crate) fn chord(&self, at: i32) -> Option<&crate::restyle::Change> {
+        let change = self.harmony.iter().rfind(|c| c.start <= at);
+        change.or(self.harmony.first())
+    }
+
     /// Every tempo of the song, with the ending measured from the one before it.
     fn tempos(&self) -> Vec<(i32, f64)> {
         let closes = self.slowing.first().map_or(i32::MAX, |s| s.0);

@@ -284,7 +284,7 @@ pub(crate) fn fills(
 
 /// Where a line of the tune returns over the same chords, the band mostly plays the same after it, but not all of it is
 /// heard each time.
-fn as_heard_best(
+pub(crate) fn as_heard_best(
     fills: &[crate::note::Note],
     bars: &[crate::note::Bar],
     line: &[crate::note::Note],
@@ -363,7 +363,12 @@ fn voicing(tones: impl Iterator<Item = i32>, low: i32) -> Vec<i32> {
     pitches
 }
 
-type Span<'a> = (i32, i32, &'a crate::lead::ChordSpan);
+pub(crate) type Span<'a> = (i32, i32, &'a crate::lead::ChordSpan);
+
+pub(crate) fn spans<'a>(lead: &'a crate::lead::Lead<impl crate::lead::Loudness>, beats: &[f64]) -> Vec<Span<'a>> {
+    let place = |time| rounded(time, beats, HALF);
+    lead.chords.iter().map(|c| (place(c.start), place(c.end), c)).collect()
+}
 
 /// What the right hand reaches while its little finger holds a note. An octave would keep the hand stretched.
 fn below(held: &crate::note::Note) -> std::ops::RangeInclusive<i32> {
@@ -1012,11 +1017,7 @@ pub fn compose<T: crate::lead::Loudness>(lead: &crate::lead::Lead<T>) -> Option<
     let tempo = crate::quantize::interval(&beats);
     let resolved = if tempo < FAST { HALF } else { SIXTEENTH };
     let (mut line, ends) = melody(lead, &beats);
-    let spans: Vec<_> = lead
-        .chords
-        .iter()
-        .map(|c| (rounded(c.start, &beats, HALF), rounded(c.end, &beats, HALF), c))
-        .collect();
+    let spans = spans(lead, &beats);
     let played = fills(lead, &beats, &line);
     let mut between = as_heard_best(&played, &bars, &line, &spans);
     let mut band = lead.band.clone();
