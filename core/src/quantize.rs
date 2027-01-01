@@ -206,12 +206,8 @@ fn snapped(grid: &crate::beats::Grid, onsets: &[f64]) -> Option<Vec<f64>> {
 pub fn quantize(input: &Transcription) -> Option<Quantized> {
     let mut notes = input.notes.clone();
     notes.sort_by(|a, b| a.onset.total_cmp(&b.onset));
-    let grids = crate::beats::candidate_grids(
-        &input.beat_logits,
-        &input.downbeat_logits,
-        notes.first()?.onset,
-        notes.last()?.onset,
-    );
+    let strikes: Vec<_> = notes.iter().map(|n| n.onset).collect();
+    let grids = crate::beats::candidate_grids(&input.beat_logits, &input.downbeat_logits, &strikes);
     let mut groups: Vec<Vec<PerformedNote>> = vec![];
     for n in notes {
         if let Some(g) = groups.last_mut()
@@ -230,7 +226,7 @@ pub fn quantize(input: &Transcription) -> Option<Quantized> {
     let mut chosen = None;
     for grid in grids {
         let beats = snapped(&grid, &times)?;
-        let cost = place_attacks(&beats, &times).2 + 0.5 * beats.len() as f64;
+        let cost = place_attacks(&beats, &times).2 + 0.5 * beats.len() as f64 + grid.unheard as f64;
         if cost < best {
             chosen = Some(grid);
             best = cost;

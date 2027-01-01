@@ -72,12 +72,12 @@ fn piano() {
     for (i, case) in cases.iter().enumerate() {
         let input: scoregen_core::quantize::Transcription =
             serde_json::from_value(case["source"].clone()).expect("transcription");
-        let start = input.notes.iter().map(|n| n.onset).fold(f64::INFINITY, f64::min);
-        let end = input.notes.iter().map(|n| n.onset).fold(0., f64::max);
+        let mut strikes: Vec<f64> = input.notes.iter().map(|n| n.onset).collect();
+        strikes.sort_by(f64::total_cmp);
         check(
             case,
             "grids",
-            scoregen_core::beats::candidate_grids(&input.beat_logits, &input.downbeat_logits, start, end),
+            scoregen_core::beats::candidate_grids(&input.beat_logits, &input.downbeat_logits, &strikes),
         );
         let raw = scoregen_core::quantize::quantize(&input).expect("quantized");
         check(case, "raw", &raw);

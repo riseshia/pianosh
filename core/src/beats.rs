@@ -8,7 +8,17 @@ pub struct Grid {
     pub beats: Vec<f64>,
     pub bar_lengths: Vec<i32>,
     pub meter: i32,
+    /// Beats that are only supposed, in free playing. They count against a grid.
+    #[serde(skip)]
+    pub unheard: usize,
 }
+
+/// What it costs to play one beat longer or shorter than the one before, by the change as a power of two. In steady
+/// playing small changes are cheap and sudden ones are not believed. In free playing any beat may linger.
+const STEADY: fn(f64) -> f64 = |change| 300.0 * change.powi(2);
+const FREE: fn(f64) -> f64 = |change| 8.0 * change.abs();
+/// What a beat without a note costs in free playing, where only the notes say how long the player lingers.
+const SILENT: f64 = 4.0;
 
 fn evidence(logits: &[f64], i: usize) -> f64 {
     if i >= logits.len() {
@@ -21,18 +31,28 @@ fn evidence(logits: &[f64], i: usize) -> f64 {
         .clamp(-4.0, 4.0)
 }
 
-pub fn track_beats(logits: &[f64], start: f64, end: f64, bpm: f64) -> Vec<f64> {
+/// The beats between the first and the last strike. `cost` is that of a change of length, `silence` that of a beat on
+/// which nothing is struck.
+fn track_beats(logits: &[f64], strikes: &[f64], bpm: f64, cost: fn(f64) -> f64, silence: f64) -> Vec<f64> {
+    let (Some(&start), Some(&end)) = (strikes.first(), strikes.last()) else {
+        return vec![];
+    };
     let first = (start * FPS) as usize;
     let last = (end * FPS).ceil() as usize;
     let logs: [f64; N] = std::array::from_fn(|i| ((MIN + i) as f64).log2());
-    let change: [[f64; N]; N] = logs.map(|a| logs.map(|b| 300.0 * (a - b).powi(2)));
+    let change: [[f64; N]; N] = logs.map(|a| logs.map(|b| cost(a - b)));
     let prior: [f64; N] = std::array::from_fn(|i| 3.0 * (3000.0 / (MIN + i) as f64 / bpm).log2().powi(2));
+    let mut silent = vec![true; last + MAX + 1];
+    for strike in strikes {
+        let frame = (strike * FPS).round() as usize;
+        silent[frame.saturating_sub(1)..frame + 2].fill(false);
+    }
     let mut arrival = vec![[0u8; N]; last + MAX + 1];
     let mut leaving = [[f64::NEG_INFINITY; N]; MAX + 1];
     let mut best = f64::NEG_INFINITY;
     let (mut t, mut p) = (last, 0);
     for (frame, row) in arrival.iter_mut().enumerate().skip(first.saturating_sub(MAX)) {
-        let hit = evidence(logits, frame);
+        let hit = evidence(logits, frame) - if silent[frame] { silence } else { 0.0 };
         let score: [f64; N] = std::array::from_fn(|i| {
             let mut s = frame
                 .checked_sub(MIN + i)
@@ -73,14 +93,34 @@ pub fn track_beats(logits: &[f64], start: f64, end: f64, bpm: f64) -> Vec<f64> {
     path
 }
 
+/// How many of the beats change their length in free playing. In steady playing about a third do at most if they may,
+/// because the beats are heard on one of two neighbouring frames.
+const LINGERING: f64 = 0.4;
+/// From fewer changes, which are those of about 30 beats at each of the three speeds, this cannot be told.
+const ENOUGH: usize = 100;
+
+/// Whether the player takes the time freely. This is asked of beats that were found without the strikes, which also
+/// draw beats to themselves where a steady rhythm goes against the beat.
+fn is_free(beats: &[Vec<f64>]) -> bool {
+    let changed: Vec<_> = beats
+        .iter()
+        .flat_map(|b| b.windows(3))
+        .map(|w| (w[2] - 2.0 * w[1] + w[0]).abs() * FPS > 0.5)
+        .collect();
+    let lingering = changed.iter().filter(|c| **c).count();
+    changed.len() >= ENOUGH && lingering as f64 > LINGERING * changed.len() as f64
+}
+
 /// What a bar of another length costs if all its beats are heard. A few bars in a row that begin on the wrong beat cost
 /// less, because the evidence is often as good for the middle of a bar.
 const CHANGE: f64 = 40.0;
 /// The same with a beat that is not heard. Then it is only counted wrong.
 const SLIP: f64 = 8.0;
 
-fn bars_for(meter: usize, strength: &[f64], heard: &[bool]) -> (f64, Vec<i32>) {
+/// Beats are miscounted more easily in free playing, so there a bar of another length costs half.
+fn bars_for(meter: usize, strength: &[f64], heard: &[bool], free: bool) -> (f64, Vec<i32>) {
     let count = strength.len();
+    let ease = if free { 0.5 } else { 1.0 };
     let mut total = vec![f64::NEG_INFINITY; count + meter];
     let mut previous = vec![None; total.len()];
     total[..meter].fill(0.0);
@@ -91,9 +131,9 @@ fn bars_for(meter: usize, strength: &[f64], heard: &[bool]) -> (f64, Vec<i32>) {
             let cost = if length == meter {
                 0.0
             } else if is_heard() {
-                CHANGE
+                CHANGE * ease
             } else {
-                SLIP
+                SLIP * ease
             };
             let value = total[j] - cost;
             if value > total[i] {
@@ -126,7 +166,7 @@ fn bars_for(meter: usize, strength: &[f64], heard: &[bool]) -> (f64, Vec<i32>) {
     (score, lengths)
 }
 
-fn lay_bars(beats: &[f64], heard: &[bool], logits: &[f64]) -> (Vec<i32>, i32) {
+fn lay_bars(beats: &[f64], heard: &[bool], logits: &[f64], free: bool) -> (Vec<i32>, i32) {
     let strength: Vec<_> = beats
         .iter()
         .map(|b| evidence(logits, (b * FPS).round_ties_even() as usize))
@@ -135,7 +175,7 @@ fn lay_bars(beats: &[f64], heard: &[bool], logits: &[f64]) -> (Vec<i32>, i32) {
     let mut best = f64::NEG_INFINITY;
     if !strength.is_empty() {
         for m in 2..=4 {
-            let (value, lengths) = bars_for(m, &strength, heard);
+            let (value, lengths) = bars_for(m, &strength, heard, free);
             if value > best {
                 best = value;
                 result = (lengths, m as i32);
@@ -176,19 +216,26 @@ fn recounted(beats: &[f64], lengths: &[i32], meter: i32, heard: &[bool]) -> (Vec
     (counted, bars)
 }
 
-pub fn candidate_grids(logits: &[f64], downbeats: &[f64], start: f64, end: f64) -> [Grid; 3] {
-    [65.0, 100.0, 160.0].map(|bpm| {
-        let beats = track_beats(logits, start, end, bpm);
-        let heard: Vec<_> = beats
-            .iter()
-            .map(|b| evidence(logits, (b * FPS).round_ties_even() as usize) >= 0.0)
-            .collect();
-        let (bar_lengths, meter) = lay_bars(&beats, &heard, downbeats);
+/// `strikes` are the times at which something is struck, in order.
+pub fn candidate_grids(logits: &[f64], downbeats: &[f64], strikes: &[f64]) -> [Grid; 3] {
+    let track = |cost, silence| [65.0, 100.0, 160.0].map(|bpm| track_beats(logits, strikes, bpm, cost, silence));
+    let free = is_free(&track(FREE, 0.0));
+    let tracked = if free { track(FREE, SILENT) } else { track(STEADY, 0.0) };
+    tracked.map(|beats| {
+        let is_heard = |b: &f64| evidence(logits, (b * FPS).round_ties_even() as usize) >= 0.0;
+        let heard: Vec<_> = beats.iter().map(is_heard).collect();
+        let (bar_lengths, meter) = lay_bars(&beats, &heard, downbeats, free);
         let (beats, bar_lengths) = recounted(&beats, &bar_lengths, meter, &heard);
+        let unheard = if free {
+            beats.iter().filter(|b| !is_heard(b)).count()
+        } else {
+            0
+        };
         Grid {
             beats,
             bar_lengths,
             meter,
+            unheard,
         }
     })
 }
@@ -206,7 +253,7 @@ mod tests {
         };
         let end = (downbeats.len() - 1) as f64 * 0.5;
         let beats = place(&vec![6.0; downbeats.len()]);
-        let [_, grid, _] = super::candidate_grids(&beats, &place(downbeats), 0.0, end);
+        let [_, grid, _] = super::candidate_grids(&beats, &place(downbeats), &[0.0, end]);
         assert_eq!(grid.meter, meter);
         grid.bar_lengths
     }
@@ -214,6 +261,34 @@ mod tests {
     fn stressed(lengths: &[usize]) -> Vec<f64> {
         let bar = |n: &usize| (0..*n).map(|i| if i == 0 { 5.0 } else { -5.0 }).collect::<Vec<_>>();
         lengths.iter().flat_map(bar).collect()
+    }
+
+    #[test]
+    fn beats_follow_a_player_who_lingers() {
+        // Every fourth beat is held, each time for another while.
+        let held = |i: usize| if i % 4 == 3 { 40 + i % 3 } else { 29 + i % 3 };
+        let frames: Vec<usize> = (0..60)
+            .scan(0, |at, i| Some(std::mem::replace(at, *at + held(i))))
+            .collect();
+        let strikes: Vec<f64> = frames.iter().map(|f| *f as f64 / super::FPS).collect();
+        let mut logits = vec![-6.0; frames[59] + 1];
+        frames.iter().for_each(|f| logits[*f] = 3.0);
+        let [_, grid, _] = super::candidate_grids(&logits, &logits, &strikes);
+        let follows = |beats: &[f64]| {
+            beats.len() == strikes.len() && beats.iter().zip(&strikes).all(|(b, s)| (b - s).abs() < 0.03)
+        };
+        assert!(follows(&grid.beats), "{:?}", grid.beats);
+        assert!(!follows(&super::track_beats(
+            &logits,
+            &strikes,
+            100.0,
+            super::STEADY,
+            0.0
+        )));
+
+        let even: Vec<f64> = (0..60).map(|i| f64::from(i) * 0.5).collect();
+        let steady = super::track_beats(&[0.0; 1500], &even, 100.0, super::FREE, 0.0);
+        assert!(super::is_free(&[strikes.clone(), strikes]) && !super::is_free(&[steady.clone(), steady]));
     }
 
     #[test]
