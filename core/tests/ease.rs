@@ -287,21 +287,33 @@ fn a_shorter_leap_does_not_go_below_the_left_hand() {
     }
 }
 
-#[test]
-fn a_nearer_left_hand_stays_below_the_right_hand() {
-    let bar = [(0, 48), (24, 64), (24, 67), (48, 55), (72, 69), (72, 72)];
+/// A left hand in a major key that goes far up in each bar, brought nearer under a note of the right hand.
+fn nearer(key: i32, lowest: i32) -> Vec<scoregen_core::note::Note> {
+    let bar = [(0, 0), (24, 16), (24, 19), (48, 7), (72, 21), (72, 24)];
     let left: Vec<_> = (0..4)
-        .flat_map(|i| bar.map(|(start, pitch)| note(i * 96 + start, 24, pitch)))
+        .flat_map(|i| bar.map(|(start, step)| note(i * 96 + start, 24, key + step)))
         .collect();
+    let right: Vec<_> = (0..4).map(|i| note(i * 96, 96, lowest)).collect();
     let player = scoregen_core::ease::Player {
         place: scoregen_core::ease::Place::Bar,
         ..player(1.0)
     };
+    scoregen_core::ease::ease(&player, &right, &left, &four_bars(), &[], &[]).1
+}
+
+#[test]
+fn a_nearer_left_hand_stays_below_the_right_hand() {
     for lowest in [50, 53, 57] {
-        let right: Vec<_> = (0..4).map(|i| note(i * 96, 96, lowest)).collect();
-        let now = scoregen_core::ease::ease(&player, &right, &left, &four_bars(), &[], &[]).1;
+        let now = nearer(48, lowest);
         assert!(now.iter().all(|n| n.pitch < lowest), "{lowest}: {now:?}");
     }
+}
+
+#[test]
+fn where_a_low_chord_has_too_many_tones_the_third_stays() {
+    let now = nearer(52, 54);
+    let chord: Vec<i32> = now.iter().filter(|n| n.start == 24).map(|n| n.pitch).collect();
+    assert_eq!(chord, [44]);
 }
 
 #[test]

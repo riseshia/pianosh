@@ -831,6 +831,8 @@ mod tests {
         let under = |edit, chord, bass| Some(edited(0, [&[bass], chord], edit, bass)?[1].clone());
         assert_eq!(under(Fold, &[48, 52, 55], 36), Some(vec![43, 48, 52]));
         assert_eq!(under(Fold, &[48, 52, 55], 41), None);
+        // It would be struck twice.
+        assert_eq!(under(Fold, &[43, 52, 55], 36), None);
         assert_eq!(under(Lower, &[55, 59], 36), Some(vec![43, 47]));
         assert_eq!(under(Lower, &[55, 59], 41), None);
     }
