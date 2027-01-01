@@ -17,7 +17,7 @@ pub struct Judgement {
 
 /// The one place that makes a score of an analysis, as the app does it.
 pub fn converted(lead: crate::score::Lead) -> Option<(crate::score::Lead, scoregen_core::session::Song)> {
-    let lead = lead.with_steady_start().with_played_fifths();
+    let lead = lead.with_steady_start().with_played_fifths().with_sung_thirds();
     let song = scoregen_core::build::from_lead("", &lead, true)?;
     Some((lead, song))
 }

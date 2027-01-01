@@ -283,11 +283,12 @@ pub fn rests(
     let mut struck = low.clone();
     struck.extend(high.iter().filter(|at| line.iter().all(|n| n.start != **at)));
     struck.insert(heard);
-    // A new chord is a stroke even if none was heard, until the sound has died away.
+    // A new chord is a stroke even if none was heard, until the sound has died away. Where only the singer makes it
+    // another one, the band rings on.
     let over = silent.iter().find(|s| s.1 == i32::MAX).map_or(i32::MAX, |s| s.0);
     let changes = spans
         .windows(2)
-        .filter(|w| (&w[0].2.tones, w[0].2.bass) != (&w[1].2.tones, w[1].2.bass));
+        .filter(|w| (&w[0].2.tones, w[0].2.bass) != (&w[1].2.tones, w[1].2.bass) && !w[1].2.is_turned(w[0].2));
     struck.extend(changes.map(|w| w[1].0).filter(|at| *at < over));
     // The tune is heard by itself, and hardly ends on nothing while the band plays.
     struck.extend(line.last().map(|n| n.start).filter(|at| *at < over));
@@ -570,6 +571,22 @@ mod tests {
         };
         let notes = [(0, 64, 96), (120, 48, 24), (240, 64, 24)];
         assert_eq!(kept(&rests, notes), [(0, 64, 240), (120, 48, 120), (240, 64, 24)]);
+    }
+
+    #[test]
+    fn a_rest_goes_on_where_only_the_singer_turns_the_third() {
+        let band = crate::lead::Band {
+            kicks: vec![0.0, 12.0],
+            ..Default::default()
+        };
+        let beats: Vec<f64> = (0..17).map(f64::from).collect();
+        let found = |next: Vec<i32>| {
+            let next = crate::lead::ChordSpan { tones: next, ..chord() };
+            let spans = [(0, 144, &chord()), (144, 384, &next)];
+            super::rests(&band, &beats, &bars(), &[], &spans, &[], (super::HALF, super::TICKS)).spans
+        };
+        assert_eq!(found(vec![0, 3, 7]), [(0, 288), (288, i32::MAX)]);
+        assert_eq!(found(vec![5, 9, 0]), [(0, 144), (144, 288), (288, i32::MAX)]);
     }
 
     #[test]

@@ -6,6 +6,24 @@ pub struct ChordSpan {
     pub bass: i32,
 }
 
+impl ChordSpan {
+    /// The minor third of a major chord, and the major third of a minor one.
+    fn other_third(&self) -> Option<i32> {
+        let &[root, third, fifth, ..] = &self.tones[..] else {
+            return None;
+        };
+        match ((third - root).rem_euclid(12), (fifth - root).rem_euclid(12)) {
+            (from @ (3 | 4), 7) => Some((root + 7 - from).rem_euclid(12)),
+            _ => None,
+        }
+    }
+
+    /// Whether this is the other chord with its other third.
+    pub(crate) fn is_turned(&self, other: &Self) -> bool {
+        other.other_third() == self.tones.get(1).copied() && self.tones[0] == other.tones[0]
+    }
+}
+
 /// What the instruments play, part by part.
 #[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
 pub struct Band {
@@ -117,6 +135,66 @@ impl<T: Loudness> Lead<T> {
         }
         beats.extend(&self.beats[clear..]);
         self.beats = beats;
+        self
+    }
+
+    /// The singer may turn a major chord to minor on the way, or the other way round, and the chord follows without the
+    /// model hearing it. From there on the third is the one that is sung, unless anybody still strikes the other.
+    #[must_use]
+    pub fn with_sung_thirds(mut self) -> Self {
+        /// In ticks. A shorter note only passes.
+        const LONG: i32 = crate::note::TICKS;
+        /// Seconds. One this early is struck together with the note.
+        const TOGETHER: f64 = 0.05;
+        let Some(beats) = edges(&self.beats) else {
+            return self;
+        };
+        let ticks = |time: f64| crate::compose::rounded(time, &beats, crate::note::TICKS / 4);
+        let sung = self.vocal.iter().map(|n| (n.0, n.2));
+        let played = self.instrumental.iter().map(|n| (n.0, n.2));
+        let band = self.band.bass.iter().chain(&self.band.others).chain(&self.fills);
+        let strokes: Vec<(f64, i32)> = sung.chain(played).chain(band.map(|n| (n.onset, n.pitch))).collect();
+        let mut chords: Vec<ChordSpan> = vec![];
+        for same in self.chords.chunk_by(|a, b| (&a.tones, a.bass) == (&b.tones, b.bass)) {
+            let end = same[same.len() - 1].end;
+            let turned = self.vocal.iter().find_map(|&(from, to, pitch)| {
+                // What is held from before is a suspension.
+                let begins = ticks(same[0].start) <= ticks(from) && ticks(from) < ticks(end);
+                let third = same[0].other_third().filter(|t| *t == pitch.rem_euclid(12))?;
+                let is_struck = strokes.iter().any(|&(time, pitch)| {
+                    from - TOGETHER <= time && time < end - TOGETHER && pitch.rem_euclid(12) == same[0].tones[1]
+                });
+                (begins && ticks(to) - ticks(from) >= LONG && !is_struck).then_some((from, third))
+            });
+            let Some((from, third)) = turned else {
+                chords.extend_from_slice(same);
+                continue;
+            };
+            for chord in same {
+                if ticks(chord.start) < ticks(from) {
+                    chords.push(ChordSpan {
+                        end: chord.end.min(from),
+                        ..chord.clone()
+                    });
+                }
+                if ticks(from) < ticks(chord.end) {
+                    let mut after = ChordSpan {
+                        start: if ticks(chord.start) < ticks(from) {
+                            from
+                        } else {
+                            chord.start
+                        },
+                        ..chord.clone()
+                    };
+                    if after.bass == after.tones[1] {
+                        after.bass = third;
+                    }
+                    after.tones[1] = third;
+                    chords.push(after);
+                }
+            }
+        }
+        self.chords = chords;
         self
     }
 
@@ -283,6 +361,66 @@ mod tests {
         assert_eq!(fifths(&[(1.2, 53), (1.6, 65)], &[(0.0, 42)]), [6, 6]);
         // What the next chord brings does not count.
         assert_eq!(fifths(&[(1.2, 53), (1.97, 65)], &[]), [6, 6]);
+    }
+
+    #[test]
+    fn the_chord_takes_the_third_that_is_sung() {
+        type Tune = [(f64, f64, i32)];
+        let found = |chord: [i32; 4], vocal: &Tune, band: &[(f64, i32)]| {
+            let strike = |&(onset, pitch): &(f64, i32)| crate::quantize::PerformedNote {
+                onset,
+                offset: onset + 0.2,
+                pitch,
+                velocity: 80,
+            };
+            let lead = crate::lead::Lead::<f64> {
+                vocal: vocal.to_vec(),
+                instrumental: vec![],
+                chords: vec![crate::lead::ChordSpan {
+                    start: 2.0,
+                    end: 6.0,
+                    tones: chord[..3].to_vec(),
+                    bass: chord[3],
+                }],
+                beats: (0..10).map(f64::from).collect(),
+                downbeats: vec![],
+                sections: vec![],
+                bass_onsets: vec![],
+                loudness: vec![],
+                voice: vec![],
+                backing: vec![],
+                fills: vec![],
+                stops: vec![],
+                band: crate::lead::Band {
+                    others: band.iter().map(strike).collect(),
+                    ..Default::default()
+                },
+            };
+            let chords = lead.with_sung_thirds().chords;
+            chords
+                .iter()
+                .map(|c| (c.start, c.end, c.tones[1], c.bass))
+                .collect::<Vec<_>>()
+        };
+        let (major, minor) = ([0, 4, 7, 0], [0, 3, 7, 0]);
+        // What was struck before the note does not speak against it.
+        let band = [(2.0, 52), (3.0, 64)];
+        let turned = vec![(2.0, 4.0, 4, 0), (4.0, 6.0, 3, 0)];
+        assert_eq!(found(major, &[(4.0, 5.0, 75)], &band), turned);
+        assert_eq!(found(minor, &[(2.0, 3.0, 76)], &[]), [(2.0, 6.0, 4, 0)]);
+        // The bass does not stay on the other third.
+        assert_eq!(found([0, 4, 7, 4], &[(2.0, 3.0, 75)], &[]), [(2.0, 6.0, 3, 3)]);
+        // Somebody strikes the other third together with the note or later.
+        let kept = [(2.0, 6.0, 4, 0)];
+        assert_eq!(found(major, &[(4.0, 5.0, 75)], &[(3.98, 64)]), kept);
+        assert_eq!(found(major, &[(4.0, 5.0, 75)], &[(5.5, 40)]), kept);
+        assert_eq!(found(major, &[(3.0, 4.0, 75), (5.0, 5.5, 76)], &[]), kept);
+        // A short note passes, and one from before the chord is a suspension.
+        assert_eq!(found(major, &[(4.0, 4.5, 75)], &[]), kept);
+        assert_eq!(found(major, &[(1.0, 5.0, 75)], &[]), kept);
+        // Without a third or a fifth there is nothing to turn.
+        assert_eq!(found([0, 5, 7, 0], &[(4.0, 5.0, 75)], &[]), [(2.0, 6.0, 5, 0)]);
+        assert_eq!(found([0, 3, 6, 0], &[(4.0, 5.0, 76)], &[]), [(2.0, 6.0, 3, 0)]);
     }
 
     #[test]
