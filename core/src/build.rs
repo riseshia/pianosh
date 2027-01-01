@@ -165,7 +165,8 @@ fn composed(
 }
 
 /// Where nothing is struck besides the tune: until the band begins, and where it holds one chord for more than a bar,
-/// from its stroke to the next one.
+/// from its stroke to the next one. If that is in the second half of a bar, the rest of the bar belongs to it, for a few
+/// strokes alone do not make an accompaniment.
 fn rests(song: &crate::session::Song) -> Vec<(i32, i32)> {
     let band = song.notes.iter().filter(|n| !crate::shorten::is_tune(n));
     let mut strokes: Vec<i32> = band.map(|n| n.start).collect();
@@ -178,7 +179,12 @@ fn rests(song: &crate::session::Song) -> Vec<(i32, i32)> {
         .max()
         .unwrap_or(0);
     let held = strokes.windows(2).filter(|w| w[1] - w[0] > bar).map(|w| (w[0], w[1]));
-    [(0, strokes[0])].into_iter().chain(held).collect()
+    let to_the_bar = |(from, to)| {
+        let bar = song.bars.iter().rfind(|b| b.start <= to);
+        let is_late = bar.filter(|b| 2 * (to - b.start) >= b.beats * crate::note::TICKS);
+        (from, is_late.map_or(to, |b| crate::restyle::bar_end(*b)))
+    };
+    [(0, strokes[0])].into_iter().chain(held).map(to_the_bar).collect()
 }
 
 /// Which bars the short version has.

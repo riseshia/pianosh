@@ -534,6 +534,23 @@ fn a_chord_rings_while_the_band_rests() {
 }
 
 #[test]
+fn no_few_strokes_stand_alone_before_the_bar_in_which_the_band_goes_on() {
+    let bar = 4.0 * BEAT;
+    let (_, song) = converted(resting(song(), 9.0 * bar, 11.6 * bar));
+    let heard = Song {
+        notes: song.heard.clone().expect("what the band played"),
+        ..song.clone()
+    };
+    let places = |song: &Song, bars| -> Vec<(i32, i32)> {
+        let notes = accompaniment(song, bars);
+        notes.iter().map(|n| (n.start, n.pitch)).collect()
+    };
+    assert!(!places(&song, 11..12).is_empty());
+    assert_eq!(places(&song, 11..12), places(&heard, 11..12));
+    assert_ne!(places(&song, 12..14), places(&heard, 12..14));
+}
+
+#[test]
 fn the_hands_wait_for_the_band() {
     let mut lead = song();
     let begins = 2.0 * 4.0 * BEAT;
