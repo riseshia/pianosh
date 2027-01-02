@@ -205,31 +205,40 @@ function mark() {
 }
 
 // What the score shows besides the notes
+/** `extras` is what is saved, `wanted` the last click on each that is not saved yet. */
 let extras, saving = Promise.resolve()
+const wanted = {}
 const extraOf = box => box.dataset.extra
-async function showExtra(box) {
-  const extra = extraOf(box), shown = box.checked
-  if (shown === extras[extra]) return
+async function showExtra(box, click) {
+  const extra = extraOf(box)
+  // A later click is waiting.
+  if (wanted[extra] !== click) return
   try {
-    await invoke('show_extra', { extra, shown })
-    extras[extra] = shown
+    if (click.shown === extras[extra]) return
+    await invoke('show_extra', { extra, shown: click.shown })
+    extras[extra] = click.shown
   } catch (e) {
-    box.checked = extras[extra]
+    if (wanted[extra] === click) box.checked = extras[extra]
     throw e
+  } finally {
+    if (wanted[extra] === click) delete wanted[extra]
   }
   while (busy) await busy
   await drawScore()
 }
 document.querySelectorAll('[data-extra]').forEach(box => {
   // One after the other, so that the last click is what is saved.
-  box.onchange = () => { saving = saving.then(() => showExtra(box)).catch(fail) }
+  box.onchange = () => {
+    const click = wanted[extraOf(box)] = { shown: box.checked }
+    saving = saving.then(() => showExtra(box, click)).catch(fail)
+  }
 })
 $('shown').addEventListener('beforetoggle', e => {
   if (e.newState !== 'open') return
   document.querySelectorAll('[data-extra]').forEach(box => {
     const why = state.lacking[extraOf(box)], about = box.parentNode.querySelector('small')
     box.disabled = !!why
-    box.checked = extras[extraOf(box)] && !why
+    box.checked = (wanted[extraOf(box)]?.shown ?? extras[extraOf(box)]) && !why
     about.textContent = t(why ?? about.dataset.text)
   })
   $('chords-anew').hidden = state.lacking.chord_names !== 'chords.anew'
