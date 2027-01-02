@@ -410,6 +410,22 @@ fn accidental_is_repeated_when_its_tie_is_cut_off() {
 }
 
 #[test]
+fn no_tie_ends_that_has_not_begun() {
+    // The first note is held through the second bar into the third.
+    let notes = [note(72, 132, 72), note(204, 84, 74)];
+    let ends = |shown| {
+        let symbols = excerpt(&notes, 3, shown);
+        let notes = symbols.iter().filter(|s| s.contains("<step>C</step>"));
+        notes
+            .map(|s| ["stop", "start"].map(|end| s.contains(&format!(" type=\"{end}\"/>"))))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(ends(0..3), [[false, true], [true, true], [true, false]]);
+    assert_eq!(ends(1..3), [[false, true], [true, false]]);
+    assert_eq!(ends(2..3), [[false, false]]);
+}
+
+#[test]
 fn finger_numbers_add_nothing_else() {
     // The second note is tied over the bar line.
     let right = [note(0, 72, 72), note(72, 48, 74), note(120, 24, 72)];

@@ -423,7 +423,7 @@ fn remembered(voices: &[Vec<Symbol>], sharps: i32, length: i32) -> Remembered {
 }
 
 /// Accidentals hold until the end of the bar for one line of a staff, whichever voice they are in.
-fn mark_accidentals(voices: &mut [Vec<Symbol>], sharps: i32, mut remembered: Remembered, after_cut: bool) {
+fn mark_accidentals(voices: &mut [Vec<Symbol>], sharps: i32, mut remembered: Remembered) {
     let mut order: Vec<(i32, usize, usize)> = voices
         .iter()
         .enumerate()
@@ -440,8 +440,7 @@ fn mark_accidentals(voices: &mut [Vec<Symbol>], sharps: i32, mut remembered: Rem
             let now = in_force.get(&(step, octave)).copied().unwrap_or(usual);
             // One that is only in force in another octave does not count, but leaves readers in doubt.
             let doubtful = !in_force.contains_key(&(step, octave)) && elsewhere.get(&step).is_some_and(|a| *a != alter);
-            // The tie that would carry the accidental over is not seen when the bar before is left out.
-            if symbol.tied_before && !after_cut {
+            if symbol.tied_before {
                 // It sounds on in this bar, also after a change of key.
                 if alter != usual {
                     remembered.insert((step, octave), (alter, i32::MAX));
@@ -792,21 +791,21 @@ impl Score<'_> {
             let right = [upper, lower].map(|voice| symbols(voice, bar, names, &fingers[0]));
             [Vec::from(right), vec![symbols(left, bar, names, &fingers[1])]]
         };
-        let [mut right, left] = staves(bar);
+        let [mut right, mut left] = staves(bar);
         if !two {
             right.truncate(1);
+        }
+        // Where the bar before is left out, a tie from it has no beginning and carries no accidental over.
+        if index > 0 && index == self.shown.start {
+            let symbols = right.iter_mut().chain(&mut left).flatten();
+            symbols.filter(|s| s.start == 0).for_each(|s| s.tied_before = false);
         }
         let before = index.checked_sub(1).map(|i| (staves(self.bars[i]), i));
         let [right_before, left_before] = before.map_or_else(Default::default, |(staves, i)| {
             staves.map(|voices| remembered(&voices, self.signatures[i], self.bars[i].beats * TICKS))
         });
         for (staff, mut staff_voices, before) in [(1, right, right_before), (2, left, left_before)] {
-            mark_accidentals(
-                &mut staff_voices,
-                self.signatures[index],
-                before,
-                index > 0 && index == self.shown.start,
-            );
+            mark_accidentals(&mut staff_voices, self.signatures[index], before);
             for (i, mut symbols) in staff_voices.into_iter().enumerate() {
                 bracket_triplets(&mut symbols);
                 beam(&mut symbols);
