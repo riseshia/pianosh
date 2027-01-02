@@ -64,7 +64,7 @@ The left hand (`core/src/left.rs`) plays what a pianist would play for the same 
 - It strikes the bass at each new chord, and in the middle of the bar if the drums do not answer there. What is left of the rhythm goes up and down through the chord above the bass. The snare becomes a chord, and after a chord comes a tone that was not in it, because hardly any pianist plays one of its own tones there.
 - The rhythm is one that the bass has played in that section, the one most like all the others. A section that returns with the same bass gets the same rhythm.
 - Notes of the bass that come back in most bars are kept, and so is a walk to the first note of the next bar.
-- **A little easier** begins with fewer strokes of the same rhythm: the bass at each chord, the strong beats, and the one place off the beat that makes the rhythm what it is. `ease` only removes what is too hard and would leave most of the accompaniment as it is.
+- A version with fewer strokes of the same rhythm has the bass at each chord, the strong beats, and the one place off the beat that makes the rhythm what it is. **Easy** has to be clearly easier than this one. It was **A little easier** before, and [still is for some songs](#making-a-song-easier).
 - **Easy** does not keep the rhythm of the song. Its left hand strikes at even distances: on each beat, or on every second one where a beat of the song is usually shorter than 0.45 seconds or the section is quiet. A hand that moves evenly is learnt sooner, also where it has more strokes than the rhythm of the song would leave. Who wants the rhythm has it in **A little easier**. A new chord is always struck, also between these places. Two strokes in a bar are the bass and a tone of the chord. The hand has one key at a time: where it answers the bass it takes the third, without which the chord is not clear. Another tone that the bass of the band has at that place stays. It does not ask whether the tune has the third already, because then it would change with the tune. Bars of three beats keep the rhythm of the song, without a stroke that only leads to the beat after it.
 
 The right hand plays below the melody what the instruments play there, on the same beat and while a note is held. The held note is then written in a voice of its own, as long as it is held, and the chord struck with it belongs to the voice below.
@@ -120,7 +120,7 @@ Where the hands that follow the band strike nothing for more than a bar, or have
 
 A new song also says which notes are for the left hand (`Song::left`), and the score, the finger numbers and the practice view follow it. Without it, the hands are guessed from what is in reach, and two bars with the same keys may get different hands.
 
-A new song keeps the hands that follow the band beside its notes (`Song::heard`), because **A little easier** and **Easy** are made of them. Songs that an earlier version stored do not have them. They open with the Original that is stored, and their easier versions are made of it as before.
+A new song keeps the hands that follow the band beside its notes (`Song::heard`), because **Easy** is made of them. Songs that an earlier version stored may not have them. They open with the Original that is stored, and their easier versions are made of it as before.
 
 ### Models
 
@@ -147,7 +147,9 @@ The rules follow these constraints:
 | Module | Output |
 |---|---|
 | `restyle`, `lighten` | The left-hand patterns, and their right hand |
-| `ease`, `freer` | A little easier, Easy, both from the hands that follow the band |
+| `in_place` | A little easier, from the Original |
+| `ease` | Easy, from the hands that follow the band |
+| `ease`, `freer` | A little easier for songs that an earlier version stored and for recordings of a piano |
 | `voicing` | Fewer notes under the tune in the easier arrangements |
 | `propose` | Other styles |
 
@@ -222,19 +224,29 @@ Where the section model found sections, the score has the letters of the map in 
 
 ### Making a song easier
 
-`core/src/ease.rs` makes the **A little easier** and **Easy** arrangements with the same model. **A little easier** aims at an effort 0.1 below that of the song, within 0.6 and 0.75 of the limits. **Easy** aims at 0.6, and goes down to 0.5 only if it would otherwise be hardly easier than **A little easier**, because a low aim costs rhythm. Each changes only what is above that, and the same way in every bar with that rhythm. The tune and the first bass note of each bar stay.
+**A little easier** is the Original with the same strokes and smaller grips (`core/src/in_place.rs`), for when the Original is too much and should still sound like itself. By the hand model, opening the hand is what most of the Original's effort goes into. On graded pieces that weight could not be confirmed against a smaller one, so this is no promise of how much easier it gets.
+
+- In both hands a stroke of three keys, or one wider than a sixth, becomes two keys within a sixth: the tune or the bass, and another key that is there already, the third first. If there is none, one key stays. A hand of any span that the app offers reaches a sixth.
+- Where the left hand is spread over more than an octave within a chord, it plays the same rhythm between the bass and the octave above. What was higher is not lower now, two keys stay two, and a key outside the chord still leads on.
+- The last stroke before a bass that is more than an octave away in less than half a second is the nearest key of the chord, which may be its bass.
+- If all this loses the third that the chord had, it comes back on the second stroke.
+- Where the left hand would come to a key that the right one still holds, it takes the next free key of the chord below. A key that the left hand holds ends where the right one strikes it.
+
+It doesn't ask the hand model, so that a bar becomes what its chord, its figure and the next bass make of it, and equal bars stay equal. It needs the heard chords and a composed Original. Songs that an earlier version stored and recordings of a piano still get the version that was there before, called the older one here.
+
+`core/src/ease.rs` makes the older one and **Easy** with the hand model. The older one aims at an effort 0.1 below that of the song, within 0.6 and 0.75 of the limits. **Easy** aims at 0.6, and goes down to 0.5 only if it would otherwise be hardly easier than the older one, because a low aim costs rhythm. Each changes only what is above that, and the same way in every bar with that rhythm. The tune and the first bass note of each bar stay.
 
 In every arrangement, bars that are the same in the original have the same accompaniment (`changed_alike` in `core/src/stages.rs`). What surrounds a bar would otherwise decide which of its notes stay. That also holds where an instrument repeats what was sung.
 
 No arrangement and no proposal moves, doubles or leaves out a sung note. The proposals put the sung notes back where they were written (`with_sung` in `core/src/propose.rs`), whatever their figure does. Only the notes of instruments between sung phrases are moved to eighths.
 
-Accompaniment that has to be softer than the tune is hard to play, most of all within one hand. Before anything else, `core/src/voicing.rs` therefore leaves out notes that are struck together with the tune, so that the accompaniment is softer by itself. **A little easier** loses only right-hand tones that sound in another octave as well. **Easy** also loses the doubled octaves and spare fifths of the left hand, and where a stored song still has other right-hand tones, those too, unless the chord would lose its third or the note of the tune is long. What remains may then be struck closer to the force of the tune, and the balance stays that of the recording.
+Accompaniment that has to be softer than the tune is hard to play, most of all within one hand. Before anything else, `core/src/voicing.rs` therefore leaves out notes that are struck together with the tune, so that the accompaniment is softer by itself. The older one loses only right-hand tones that sound in another octave as well. **Easy** also loses the doubled octaves and spare fifths of the left hand, and where a stored song still has other right-hand tones, those too, unless the chord would lose its third or the note of the tune is long. What remains may then be struck closer to the force of the tune, and the balance stays that of the recording.
 
-What the band plays between the lines of the tune is hard to read for a hobby player, even where it is easy for the hand. So `core/src/compose.rs` leaves out of both versions all but its top line, and the chord notes under short notes of the tune.
+What the band plays between the lines of the tune is hard to read for a hobby player, even where it is easy for the hand. So `core/src/compose.rs` leaves out of these two versions all but its top line, and the chord notes under short notes of the tune.
 
 The right hand of **Easy** has one key at a time (`alone`). While somebody sings, it plays what is sung and nothing else, because a player who wants something easy rather has the tune alone than tones around it. Where nobody begins a note for three beats or more, it has the top line of the band as it was heard, up to the singer's next note. Nothing is made up there, not even a plain chord, because the song would be hard to recognise by it. What lies more than an octave below the tune on both sides is left to the left hand. What begins under a held note of that line is left out (`one_voice`). The song says which notes the left hand of **Easy** has (`Song::easy_left`). Guessed from what is in reach, a line below the middle would change hands and push out the bass. Of a run that is quicker than hands get from key to key, the first note in each eighth is held. With one note a beat, such a place could no longer be recognised, because the run is often the tune of an interlude. A sung run stays as it is.
 
-The model finds slow leaps easy, because there is time for them. But a player who wants something easy has to look for the keys after each of them. So the left hand of **Easy** first gets one place for each bar, from a key to its octave, and that of **A little easier** one for each chord, without a way back within the bar. Of all places it takes the one where the least is lost: the bass keeps its name and rarely goes up an octave, the other notes come down to it and stay above it, and a third that would be muddy down there loses one of its notes. Repeating a key quickly, where the original has another octave, and leaping over more than an octave to a neighbouring stroke count as losses too, a leap the more the quicker and the wider it is. Bars that stay in one place already are not touched.
+The model finds slow leaps easy, because there is time for them. But a player who wants something easy has to look for the keys after each of them. So the left hand of **Easy** first gets one place for each bar, from a key to its octave, and that of the older one gets one for each chord, without a way back within the bar. Of all places it takes the one where the least is lost: the bass keeps its name and rarely goes up an octave, the other notes come down to it and stay above it, and a third that would be muddy down there loses one of its notes. Repeating a key quickly, where the original has another octave, and leaping over more than an octave to a neighbouring stroke count as losses too, a leap the more the quicker and the wider it is. Bars that stay in one place already are not touched.
 
 Of the changes that then help enough, it takes the one that helps most:
 
@@ -244,7 +256,7 @@ Of the changes that then help enough, it takes the one that helps most:
 
 The search for a place sees one kind of bar at a time, and the leaps that it leaves are mostly those into the next bar. So at the end the weaker end of each leap over more than an octave within half a second is left out (`without_fast_leaps` in `core/src/stages.rs`), in bars that are the same alike. Nothing of the tune goes by that, nor what begins a bar or a chord.
 
-A version is as hard as its harder hand, which mostly is the right one with the tune. So for **A little easier** `core/src/freer.rs` makes a second left hand that only has to be as easy as the whole version, and takes from it the passages of four bars that keep the rhythm of the song, as long as the passage gets no more quick leaps by that. Players feel those as hardest. Songs that an earlier version stored do without it, so that they open as they did. **Easy** does without it, because there fewer notes matter more than the rhythm.
+A version is as hard as its harder hand, which mostly is the right one with the tune. So for the older one `core/src/freer.rs` makes a second left hand that only has to be as easy as the whole version, and takes from it the passages of four bars that keep the rhythm of the song, as long as the passage gets no more quick leaps by that. Players feel those as hardest. Songs from before there was a composed Original do without it, so that they open as they did. **Easy** does without it, because there fewer notes matter more than the rhythm.
 
 What is too fast in the tune itself is left alone. Only a slower tempo helps there.
 
