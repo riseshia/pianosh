@@ -9,11 +9,11 @@ const UNDER: i32 = 74;
 /// Strokes of the band that are no further apart are one figure.
 const TOGETHER: i32 = 2 * TICKS;
 
-/// A bar, or two in a fast song, which pass as quickly as one.
+/// A bar and how full it may be.
 struct Block {
     start: i32,
     end: i32,
-    /// The share of blocks that are quieter.
+    /// The share of bars that are quieter.
     energy: f64,
     section: usize,
 }
@@ -77,12 +77,10 @@ fn sections<'a, T>(song: &crate::session::Song, lead: &'a crate::lead::Lead<T>, 
 }
 
 fn blocks(song: &crate::session::Song, sections: &[Section<'_>], loudness: &[f64]) -> Vec<Block> {
-    let is_fast = song.seconds_per_beat < crate::compose::FAST;
-    let bars = if is_fast { 2 } else { 1 };
     let mut found = vec![];
     for (section, (bars_of, _)) in sections.iter().enumerate() {
-        for own in song.bars[bars_of.clone()].chunks(bars) {
-            let (start, end) = (own[0].start, crate::restyle::bar_end(own[own.len() - 1]));
+        for own in &song.bars[bars_of.clone()] {
+            let (start, end) = (own.start, crate::restyle::bar_end(*own));
             found.push(Block {
                 start,
                 end,
