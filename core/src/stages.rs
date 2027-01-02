@@ -140,7 +140,13 @@ pub fn stages(
     // **Easy** is measured by this one, whatever **A little easier** is.
     let effort = maker.effort(&evenly);
     let own = [&maker.tune[..], &low(plain)].concat();
-    let little = maker.with_own_left(&evenly, &own);
+    // Songs that are stored already open as they did. Where no Original could be composed, there is nothing to come from.
+    let is_in_place = song.heard.is_some() && song.easy_left.is_some() && !song.harmony.is_empty();
+    let little = if is_in_place {
+        crate::in_place::hands(song, full)
+    } else {
+        maker.with_own_left(&evenly, &own)
+    };
     let own = own.iter().map(crate::note::place).collect();
     let made = crate::threads::at_once(STAGES, |stage| match stage {
         former if crate::restyle::FORMER.contains(&former) => (vec![], vec![]),
@@ -162,7 +168,8 @@ pub fn stages(
         .into_iter()
         .enumerate()
         .map(|(stage, hands)| {
-            if stage == 0 {
+            // What follows is for hands that were made of something else than the Original.
+            if stage == 0 || stage == crate::restyle::EASED && is_in_place {
                 return hands;
             }
             if [crate::restyle::EASED, crate::restyle::EASY].contains(&stage) {

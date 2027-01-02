@@ -15,13 +15,13 @@ const LEVELS: [(&str, usize); 3] = [
 
 const MARKS: &str = "
 new, original: 8562a5370ce887a6 Hx6BM3bBXx6BaqSa4x6BM3Sf
-new, a little easier: 7466a109e7e04852 2NQRONQQM9lrIllrONQR2NQj
+new, a little easier: 03aa38830691814f vDrsxwAKSDGsfm3R2Drsxw3o
 new, easy: c28a48c531a6229e 2wI72wI72wI77wI72wI72wI7
 short, original: 5189423ebb9d70ae zGHqJkpRtHidRNTxVtp0RNTzzmtqdNQBzGHL
 short, a little easier: 9a774f2fef4f1349 4ki1ORaL27EHjy8Fi5zhjy8PWNx1MRZr4kig
 short, easy: 419a018b090a1668 pxUX1BpjN45NPj8FD2DGPj8xLsEXVEwjpxU9
 three beats, original: 5b213a48b60bf6e5 akGWtypDkaAzuXF2QbStgkWkR2VFdjMj
-three beats, a little easier: 63a0115dd763d663 3Oupt7aMV45lWDF6VDklllPkUSA1mlSF
+three beats, a little easier: d7d0daa1e5f0e511 BkHbIyl0oaPvOoqiSnuuPyrwxViFPj3x
 three beats, easy: 8d3563b1c468e404 sgXlk3T8s4al93o8svXlk3T8s4al93o8
 stored, original: 8562a5370ce887a6 Hx6BM3bBXx6BaqSa4x6BM3Sf
 stored, a little easier: 7466a109e7e04852 2NQRONQQM9lrIllrONQR2NQj

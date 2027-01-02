@@ -154,8 +154,8 @@ pub fn judge(lead: &crate::score::Lead, song: &scoregen_core::session::Song, wit
     let heard = scoregen_core::restyle::full_hands(heard, song.tune.as_ref());
     for (i, (name, stage)) in crate::arranged::VERSIONS.into_iter().enumerate() {
         let hands = crate::arranged::version(&session, stage);
-        // The easier versions are made of what was heard.
-        let before = if (1..crate::arranged::FAITHFUL).contains(&i) {
+        // Easy is made of what was heard.
+        let before = if stage == scoregen_core::restyle::EASY {
             &heard
         } else {
             &original

@@ -15,6 +15,7 @@ pub mod free;
 pub mod freer;
 pub mod hand;
 pub mod heard;
+pub mod in_place;
 pub mod key;
 pub mod layout;
 pub mod lead;
