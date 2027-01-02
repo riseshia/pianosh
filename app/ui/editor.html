@@ -9,6 +9,7 @@
   <h1 id="name" data-text="editor.opening"></h1>
   <select id="arrangement"></select>
   <button id="save" class="main" data-text="common.save" disabled></button>
+  <button id="view" popovertarget="shown" data-title="view.button" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M12 5C6 5 2.500 12 2.500 12S6 19 12 19s9.500-7 9.500-7S18 5 12 5zm0 11.200a4.200 4.200 0 1 1 0-8.400 4.200 4.200 0 0 1 0 8.400zM12 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"/></svg><span data-text="view.button"></span></button>
   <button id="undo" class="icon" data-title="editor.undo" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4v4h5a6 6 0 0 1 0 12H8v-2.4h6a3.6 3.6 0 0 0 0-7.2H9v4L3 9.200z"/></svg></button>
   <button id="redo" class="icon" data-title="editor.redo" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4v4h-5a6 6 0 0 0 0 12h6v-2.4h-6a3.6 3.6 0 0 1 0-7.2h5v4l6-5.200z"/></svg></button>
   <button id="more" class="icon" data-title="editor.more" popovertarget="menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10h4v4H4zM10 10h4v4h-4zM16 10h4v4h-4z"/></svg></button>
@@ -28,6 +29,14 @@
     <button id="apply" class="main"></button>
   </footer>
 </aside>
+<div id="shown" popover role="group" aria-labelledby="shown-title">
+  <h2 id="shown-title" data-text="view.title"></h2>
+  <label><input data-extra="chord_names" type="checkbox"><span><b data-text="chords.title"></b><small data-text="chords.about"></small></span><i aria-hidden="true">Am</i></label>
+  <button id="chords-anew" data-text="anew.write" hidden></button>
+  <label><input data-extra="finger_numbers" type="checkbox"><span><b data-text="fingers.title"></b><small data-text="fingers.about"></small></span><i class="small" aria-hidden="true">3</i></label>
+  <label><input data-extra="section_letters" type="checkbox"><span><b data-text="letters.title"></b><small data-text="letters.about"></small></span><i class="box" aria-hidden="true">A</i></label>
+  <p data-text="view.about"></p>
+</div>
 <div id="menu" popover>
   <button id="save-new" data-text="version.save-new"></button>
   <button id="rename" data-text="version.rename"></button>

@@ -204,6 +204,37 @@ function mark() {
   }
 }
 
+// What the score shows besides the notes
+let extras, saving = Promise.resolve()
+const extraOf = box => box.dataset.extra
+async function showExtra(box) {
+  const extra = extraOf(box), shown = box.checked
+  if (shown === extras[extra]) return
+  try {
+    await invoke('show_extra', { extra, shown })
+    extras[extra] = shown
+  } catch (e) {
+    box.checked = extras[extra]
+    throw e
+  }
+  while (busy) await busy
+  await drawScore()
+}
+document.querySelectorAll('[data-extra]').forEach(box => {
+  // One after the other, so that the last click is what is saved.
+  box.onchange = () => { saving = saving.then(() => showExtra(box)).catch(fail) }
+})
+$('shown').addEventListener('beforetoggle', e => {
+  if (e.newState !== 'open') return
+  document.querySelectorAll('[data-extra]').forEach(box => {
+    const why = state.lacking[extraOf(box)], about = box.parentNode.querySelector('small')
+    box.disabled = !!why
+    box.checked = extras[extraOf(box)] && !why
+    about.textContent = t(why ?? about.dataset.text)
+  })
+  $('chords-anew').hidden = state.lacking.chord_names !== 'chords.anew'
+})
+
 // Sound
 /** `playing.at` is the second to go on from. */
 let playing = null, paused = false, preparing = false, shownLine = null
@@ -419,13 +450,13 @@ addEventListener('keydown', e => {
     if (!asking) saveVersion().catch(fail)
   }
   if (asking) return
-  if (e.key === 'Escape' && trial != null) tryOut(currentStage())
+  if (e.key === 'Escape' && trial != null && !document.querySelector(':popover-open')) tryOut(currentStage())
   if (command && (key === 'z' || key === 'y')) {
     e.preventDefault()
     if (key === 'y' || e.shiftKey) redo()
     else undo()
   }
-  if (e.key === ' ' && !e.target.closest('button, select, .hit, .together')) {
+  if (e.key === ' ' && !e.target.closest('button, select, .hit, .together, #shown')) {
     e.preventDefault()
     $('play').click()
   }
@@ -641,12 +672,11 @@ async function isWritten() {
     if (now.state !== 'working') return now.state === 'ready'
   }
 }
-$('write').onclick = () => writeAnew().catch(fail)
+$('write').onclick = $('chords-anew').onclick = () => writeAnew().catch(fail)
 $('decline').onclick = async () => {
   try {
     await invoke('decline_offer', { id: open.id })
-    state.offer = null
-    drawOffer()
+    await store('state')
   } catch (e) { fail(e) }
 }
 /** The field for the name of a version. The automatic name shows through while it is empty. */
@@ -684,8 +714,10 @@ $('pdf').onclick = () => save('pdf', async path => {
 
 follow()
 ;(async () => {
-  const [found, songs] = await Promise.all([call('state'), invoke('songs'), engraver])
+  const [found, songs, shown] = await Promise.all([call('state'), invoke('songs'), invoke('extras'), engraver])
   state = found
+  extras = shown
+  $('view').disabled = false
   song = songs.find(s => s.id === open.id)
   $('name').textContent = song.title
   listArrangements()

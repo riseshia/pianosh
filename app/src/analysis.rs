@@ -87,6 +87,16 @@ pub fn is_heard(song: &std::path::Path, kind: Option<&str>) -> bool {
     needed.iter().all(|file| song.join(file).exists())
 }
 
+/// Whether chords were heard in a song, which a new score of it then has.
+pub fn has_chords(song: &std::path::Path) -> bool {
+    #[derive(serde::Deserialize)]
+    struct Heard {
+        chords: Vec<serde::de::IgnoredAny>,
+    }
+    let text = std::fs::read_to_string(song.join(HEARD_SONG)).unwrap_or_default();
+    serde_json::from_str::<Heard>(&text).is_ok_and(|heard| !heard.chords.is_empty())
+}
+
 /// What was heard is kept, because hearing takes minutes and arranging it another way does not.
 fn once<T: serde::Serialize + serde::de::DeserializeOwned>(
     store: &std::path::Path,

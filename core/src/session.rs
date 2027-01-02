@@ -1028,6 +1028,16 @@ impl Session {
         (score.to_musicxml(), gaps.collect())
     }
 
+    /// Whether there are chords to print.
+    pub fn has_heard_chords(&self) -> bool {
+        !self.heard_chords.is_empty()
+    }
+
+    /// Whether the sections are those of the music, which have letters in the score.
+    pub fn has_heard_sections(&self) -> bool {
+        self.knows_sections
+    }
+
     pub fn sounding(&self, excerpt: &crate::session::Excerpt) -> Vec<crate::sound::Sounding> {
         let clock = crate::sound::Clock::new(&excerpt.tempos, self.song.seconds_per_beat, self.song.swing);
         let notes = [excerpt.right.as_slice(), &excerpt.left].concat();

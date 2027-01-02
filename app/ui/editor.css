@@ -13,6 +13,15 @@
   h1 { font-size:15px; font-weight:600; margin:0 8px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1; min-width:0 }
   #arrangement { width:290px; flex:0 1 auto }
   #menu { position:fixed; inset:50px 10px auto auto; margin:0; padding:6px; border:1px solid var(--line); border-radius:8px; box-shadow:0 6px 20px #0003; color:inherit } #menu button { display:block; width:100%; text-align:left; padding:8px 14px }
+  #view { display:flex; align-items:center; gap:6px; height:36px; padding:0 12px 0 9px; flex:none; margin-left:4px } #view svg { width:19px; height:19px; fill:currentColor } body:has(#shown:popover-open) #view { background:var(--pickbg); color:var(--pick) }
+  #shown { position:fixed; inset:50px 10px auto auto; margin:0; width:316px; max-height:calc(100vh - 60px); overflow:auto; padding:8px; border:1px solid var(--line); border-radius:10px; box-shadow:0 6px 20px #0003; color:inherit; background:var(--card) }
+  #shown h2 { font-size:13px; font-weight:600; color:var(--soft); margin:6px 10px 4px }
+  #shown label { display:grid; grid-template-columns:auto minmax(0,1fr) 46px; column-gap:11px; align-items:center; padding:9px 10px; border-radius:7px; cursor:pointer } #shown label:hover { background:var(--hover) }
+  #shown input { width:17px; height:17px; margin:0; accent-color:var(--pick) } #shown b { display:block; font-weight:600; line-height:1.35 } #shown small { display:block; font-size:13px; line-height:1.4; color:var(--soft) } :lang(ko) #shown { word-break:keep-all }
+  #shown i { justify-self:center; font:600 17px/1 "Times New Roman",serif } #shown .small { font-size:15px; font-style:italic } #shown .box { border:1.5px solid; padding:3px 6px; font-size:14px }
+  #shown label:has(:disabled) { cursor:default; background:none } #shown :disabled ~ span b, #shown :disabled ~ i { opacity:.4 }
+  #chords-anew { margin:-2px 0 6px 28px; padding:4px 10px; color:var(--pick); font-weight:600 }
+  #shown p { margin:6px 10px 5px; padding-top:9px; border-top:1px solid var(--line); font-size:13px; color:var(--soft) }
 
   #top { grid-column:1/-1; min-width:0 }
   #offer { display:flex; flex-wrap:wrap; gap:4px 8px; align-items:center; padding:5px 10px 5px 18px; background:var(--card); border-top:1px solid var(--line); font-size:13px; color:var(--soft) } #offer[hidden] { display:none } #offer button { padding:4px 10px } #write { color:var(--pick); font-weight:600 }
@@ -48,7 +57,8 @@
 
   #toast { position:fixed; bottom:20px; left:calc((100% - 336px) / 2); transform:translateX(-50%); display:flex; align-items:center; gap:6px; background:var(--ink); color:#fff; padding:6px 8px 6px 16px; min-height:46px; border-radius:8px; max-width:min(70vw,640px); overflow-wrap:anywhere; opacity:0; visibility:hidden; transition:opacity .2s; z-index:3 } #toast.show { opacity:1; visibility:visible }
   #toast span { padding-right:8px } #toast button { color:#9dbdff; font-weight:600 } #toast button:hover { background:#3a3a3c }
-  @media (max-width:900px) { body { grid-template:52px auto minmax(0,1fr) minmax(0,48vh) / minmax(0,1fr) } aside { border-left:0; border-top:1px solid var(--line) } #toast { left:50%; bottom:calc(48vh + 12px) } #arrangement { width:230px } }
+  @media (max-width:900px) { body { grid-template:52px auto minmax(0,1fr) minmax(0,48vh) / minmax(0,1fr) } aside { border-left:0; border-top:1px solid var(--line) } #toast { left:50%; bottom:calc(48vh + 12px) } body:has(#shown:popover-open) #toast { bottom:12px } #arrangement { width:230px } }
+  @media (max-width:800px) { #view { padding:0 9px } #view span { display:none } }
   :lang(ja) body { font-family:"Yu Gothic UI","Meiryo","Noto Sans JP",system-ui,sans-serif }
   dialog { width:420px; padding:20px 22px; border:1px solid var(--line); border-radius:10px; color:inherit } dialog::backdrop { background:#22252b66 } dialog h2 { font-size:16px; margin:0 0 14px } dialog .note { white-space:pre-line }
   .field { display:flex; gap:7px; align-items:center; margin:0 0 12px } .field input { flex:1 }

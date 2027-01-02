@@ -85,6 +85,14 @@ pub struct Opened {
     arrangements: scoregen_core::session::Arrangements,
     /// To write the song anew, if its score was written in an old way.
     offer: Option<Offer>,
+    lacking: Lacking,
+}
+
+/// Why this score cannot show some of the `Extras`, as the key of a text, or None for those that it can.
+#[derive(Debug, PartialEq, serde::Serialize)]
+struct Lacking {
+    chord_names: Option<&'static str>,
+    section_letters: Option<&'static str>,
 }
 
 #[derive(Debug, PartialEq, serde::Serialize)]
@@ -1111,8 +1119,31 @@ impl Library {
                 .any(|v| v.saved(&folder).is_some_and(|s| s.is_unsaved())),
             label: song.label(),
         });
+        // The song may have been of another kind when it had an earlier score, and a new one leaves that as it is.
+        let is_current = version.label.is_none();
+        let is_piano = is_current
+            && songs
+                .all
+                .get(id)
+                .is_some_and(|s| s.entry.kind.as_deref() == Some("piano"));
+        let why = |otherwise| Some(if is_piano { "view.piano" } else { otherwise });
+        let lacking = Lacking {
+            chord_names: if session.has_heard_chords() {
+                None
+            } else if is_current && offer.is_some() && crate::analysis::has_chords(&folder) {
+                why("chords.anew")
+            } else {
+                why("chords.none")
+            },
+            section_letters: if session.has_heard_sections() {
+                None
+            } else {
+                why("letters.none")
+            },
+        };
         Ok(Opened {
             offer,
+            lacking,
             state: session.state(),
             arrangements: session.arrangements(),
         })
@@ -1840,6 +1871,46 @@ mod tests {
             ..super::entry(&song).unwrap()
         };
         assert_eq!(offer(), None);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_score_says_why_it_has_no_chord_names_or_letters() {
+        let (folder, _held) = begin("lacking");
+        let library = open(&folder);
+        let (id, song) = old_song(&library, &folder);
+        let lacking = |name: &str| {
+            let opened = library.change(&id, &version(name), |_| Ok(())).unwrap();
+            (opened.lacking.chord_names, opened.lacking.section_letters)
+        };
+        let none = (Some("chords.none"), Some("letters.none"));
+        // A new score is offered, but it is not known that it will have chords.
+        assert_eq!(lacking("full"), none);
+        let heard = |chords: serde_json::Value| {
+            let heard = serde_json::json!({ "vocal": [], "chords": chords });
+            std::fs::write(song.join("heard-song.json"), heard.to_string()).unwrap();
+        };
+        heard(serde_json::json!([]));
+        assert_eq!(lacking("full"), none);
+        heard(serde_json::json!([{ "start": 0.0, "end": 2.0, "tones": [0, 4, 7], "bass": 0 }]));
+        for name in ["full", "short"] {
+            assert_eq!(lacking(name), (Some("chords.anew"), Some("letters.none")));
+        }
+        library.decline(&id).unwrap();
+        assert_eq!(lacking("full"), none);
+
+        write_anew(&library, &id, true);
+        super::lock(&library.songs).all.get_mut(&id).unwrap().entry.kind = Some("piano".into());
+        assert_eq!(lacking("full"), (Some("view.piano"), Some("view.piano")));
+        // That one was made when the song was of another kind.
+        assert_eq!(lacking("full-old"), none);
+
+        let mut whole: serde_json::Value = serde_json::from_str(&analysis(3)).unwrap();
+        whole["full"]["sections"] = serde_json::json!([{ "first": 0, "stop": 3 }]);
+        whole["full"]["harmony"] = serde_json::json!([{ "start": 0, "end": 96, "bass": 0, "chord": [0, 4, 7] }]);
+        std::fs::write(song.join("analysis.json"), whole.to_string()).unwrap();
+        library.forget(&id);
+        assert_eq!(lacking("full"), (None, None));
         std::fs::remove_dir_all(folder).unwrap();
     }
 
