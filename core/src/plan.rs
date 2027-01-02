@@ -192,6 +192,20 @@ fn cheapest<T: Clone, S: PartialEq>(
     ways.swap_remove(0).1.into_iter().cloned().collect()
 }
 
+/// The fewest notes a bar may have if it isn't to sound thin all at once between those around it that count.
+pub fn least(notes: &[usize], bar: usize, counts: impl Fn(usize) -> bool) -> usize {
+    const LEAST: f64 = 2.0 / 3.0;
+    let around = bar.saturating_sub(2)..(bar + 3).min(notes.len());
+    let around: Vec<f64> = around
+        .filter(|b| *b != bar && counts(*b))
+        .map(|b| notes[b] as f64)
+        .collect();
+    if around.len() < 2 {
+        return 0;
+    }
+    (LEAST * crate::quantize::median(around)).ceil() as usize
+}
+
 fn mean(values: impl Iterator<Item = f64> + Clone) -> f64 {
     crate::sum::sum(values.clone()) / values.count().max(1) as f64
 }
@@ -645,7 +659,6 @@ impl<'a> Planner<'a> {
     /// Gives more to bars that suddenly have far less than those around them that are as loud. Says whether there were
     /// any.
     fn level(&self, strokes: &mut [Stroke], keys: &[Vec<i32>], energies: &[Option<usize>]) -> bool {
-        const LEAST: f64 = 2.0 / 3.0;
         let mut struck = vec![0; energies.len()];
         for (stroke, grip) in strokes.iter().zip(keys) {
             let bar = self.song.bars.partition_point(|b| b.start <= stroke.at * EIGHTH);
@@ -653,14 +666,7 @@ impl<'a> Planner<'a> {
         }
         let mut is_changed = false;
         for (bar, energy) in energies.iter().enumerate().filter(|e| e.1.is_some()) {
-            let around = bar.saturating_sub(2)..(bar + 3).min(energies.len());
-            let around = around.filter(|b| *b != bar && energies[*b] == *energy);
-            let around: Vec<f64> = around.map(|b| struck[b] as f64).collect();
-            if around.len() < 2 {
-                continue;
-            }
-            let least = (LEAST * crate::quantize::median(around)).ceil() as usize;
-            let missing = least.saturating_sub(struck[bar]);
+            let missing = least(&struck, bar, |b| energies[b] == *energy).saturating_sub(struck[bar]);
             if missing == 0 {
                 continue;
             }

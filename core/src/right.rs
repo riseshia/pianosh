@@ -387,9 +387,19 @@ pub fn hand(
     let upbeats = layout.upbeats(lead, &beats);
     added.extend(&upbeats);
     between.extend(upbeats);
-    for ((block, mut offers), amount) in layout.blocks.iter().zip(layout.offers()).zip(layout.amounts()) {
+    let offers = layout.offers();
+    let places = offers.iter().map(Vec::len);
+    let room = layout
+        .blocks
+        .iter()
+        .zip(layout.amounts())
+        .map(|(b, amount)| amount.saturating_sub(count(&struck, b)));
+    let tones: Vec<usize> = places.zip(room).map(|(places, room)| places.min(room)).collect();
+    let has_places: Vec<bool> = offers.iter().map(|o| !o.is_empty()).collect();
+    for (bar, mut offers) in offers.into_iter().enumerate() {
         offers.sort_by_key(|o| o.rank);
-        offers.truncate(amount.saturating_sub(count(&struck, block)));
+        // A tune of many notes uses the room up, and would stand bare between bars with chords.
+        offers.truncate(tones[bar].max(crate::plan::least(&tones, bar, |b| has_places[b])));
         added.extend(offers.into_iter().map(|o| o.note));
     }
     crate::note::rest(&mut added, &song.stops);
@@ -504,6 +514,18 @@ mod tests {
         let quiet = [("chorus", 0.6), ("verse", 0.5), ("chorus", 0.1), ("outro", 0.1)];
         let notes = played(&lead(&beats(72, 64), &quiet), &every_bar(36, 16));
         assert!(notes.iter().all(|n| n.pitch <= 72));
+    }
+
+    #[test]
+    fn a_bar_is_not_bare_between_full_ones() {
+        let busy = (0..16).map(|i| note(96 * 4 + 6 * i, 6, 36));
+        let left = [every_bar(36, 8), busy.collect()].concat();
+        let notes = played(&lead(&beats(72, 32), &[("verse", 0.1), ("verse", 0.1)]), &left);
+        let tones = |bar: i32| {
+            let own = notes.iter().filter(|n| (96 * bar..96 * (bar + 1)).contains(&n.start));
+            own.count() - 4
+        };
+        assert!(tones(3) > 0 && tones(4) > 0 && 3 * tones(4) >= 2 * tones(3).min(tones(5)));
     }
 
     #[test]
