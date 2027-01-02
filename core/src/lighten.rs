@@ -295,51 +295,6 @@ fn right_layers(right: &[crate::note::Note], bars: &[crate::note::Bar], tune: &c
     layers
 }
 
-fn without_holes(
-    kept: &mut Vec<crate::note::Note>,
-    left: &[crate::note::Note],
-    bars: &[crate::note::Bar],
-    heard: &std::collections::BTreeSet<i32>,
-) {
-    let starts: std::collections::BTreeSet<_> = kept.iter().map(|n| n.start).collect();
-    let groups: std::collections::BTreeMap<_, _> = crate::note::group_by_start(left).into_iter().collect();
-    for &bar in bars {
-        let mut by_grid = [vec![], vec![], vec![], vec![]];
-        for (&s, g) in groups.range(bar.start + 1..crate::restyle::bar_end(bar)) {
-            by_grid[grid(s - bar.start, bar.beats).max(1)].push(g[0]);
-        }
-        for (grid, same) in by_grid.into_iter().enumerate() {
-            let missing: Vec<_> = same.iter().filter(|n| !starts.contains(&n.start)).copied().collect();
-            // A waltz has only two beats after the first, of which neither goes alone.
-            if same.len() > 2 * missing.len() || (grid == 1 && same.len() == 2 * missing.len()) {
-                // One alone is a hole even under the tune, several are a simpler figure.
-                if missing.len() > 1 && missing.iter().all(|n| heard.contains(&n.start)) {
-                    continue;
-                }
-                kept.extend(missing);
-            }
-        }
-    }
-}
-
-fn lengthen(kept: &mut [crate::note::Note], notes: &[crate::note::Note], harmonies: &[crate::restyle::Harmony]) {
-    let limits: std::collections::BTreeSet<_> = kept
-        .iter()
-        .map(|n| n.start)
-        .chain(harmonies.iter().flatten().map(|h| h.end))
-        .collect();
-    for n in kept {
-        let mut end = n.start + n.duration;
-        for m in notes {
-            if n.start <= m.start && m.start <= end {
-                end = end.max(m.start + m.duration);
-            }
-        }
-        let limit = limits.range(n.start + 1..).next().copied().unwrap_or(end);
-        n.duration = n.duration.max(end.min(limit) - n.start);
-    }
-}
-
 fn in_reach(
     left: &[crate::note::Note],
     right: &[crate::note::Note],
@@ -468,20 +423,9 @@ pub fn lighten(
         // A tune that has to stay busy leaves the left hand less to do.
         over = (effort(&played[i], hand) - limit).max(0.0);
     }
-    let notes = [right, left].concat();
-    let hits = accents(&notes, bars);
-    let struck: std::collections::BTreeSet<_> = played.iter().flatten().map(|n| n.start).collect();
-    for (s, g) in crate::note::group_by_start(&notes) {
-        if hits.contains(&s) && !struck.contains(&s) {
-            let missed = g.iter().min_by_key(|n| -n.velocity).unwrap();
-            played[usize::from(left.contains(missed))].push(*missed);
-        }
-    }
-    without_holes(&mut played[1], left, bars, &heard);
     let [mut right, mut kept] = played;
     right.sort_by_key(|n| (n.start, n.pitch));
     kept.sort_by_key(|n| (n.start, n.pitch));
-    lengthen(&mut kept, left, harmonies);
     if beside.is_some() {
         kept = in_reach(&kept, &right, sung);
     }
@@ -497,28 +441,6 @@ mod tests {
             pitch,
             velocity: 70,
             onset: 0.0,
-        }
-    }
-
-    #[test]
-    fn one_soft_beat_is_not_left_out() {
-        for beats in [3, 4] {
-            let left: Vec<_> = (0..beats)
-                .map(|i| crate::note::Note {
-                    velocity: if i == 1 { 30 } else { 100 },
-                    ..note(i * crate::note::TICKS, crate::note::TICKS, 55)
-                })
-                .collect();
-            let (_, played) = super::lighten(
-                (&[], &left),
-                &[crate::note::Bar { start: 0, beats }],
-                &[vec![]],
-                &[],
-                &[],
-                super::Reduction::new(0.45),
-                None,
-            );
-            assert_eq!(played, left);
         }
     }
 
