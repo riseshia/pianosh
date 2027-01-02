@@ -1,14 +1,11 @@
 //! Make a song easier for a hand and keep what it is known by: the tune, the rhythm, the harmony and the bass.
 //!
 //! Hard places are only where to look. What is changed is a figure, everywhere it is played, because one odd place in a
-//! repeated figure sounds like a mistake. Of the changes that help, the one that is heard least is made, and a note is
-//! left out only where nothing else helps.
+//! repeated figure sounds like a mistake. Of the changes that help, the one that helps most is made.
 
 const OCTAVE: i32 = 12;
 /// A change has to bring the effort above the aim down to this share. Less of a difference is not felt.
 const WORTH: f64 = 0.7;
-/// Where a change brings it down to this share, one that is heard more is not needed.
-const SOLVED: f64 = 0.15;
 const LOWEST: i32 = 33;
 /// Above this a bass does not carry a song any more.
 const HIGHEST_BASS: i32 = 55;
@@ -186,37 +183,24 @@ fn units(groups: &[Group], starts: &[i32]) -> Vec<Unit> {
         .collect()
 }
 
-/// Changes of attacks that follow each other, from what is hardly heard to what is missed.
+/// Changes of attacks that follow each other.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Edit {
     /// Without the upper end of an octave.
     Single,
     /// The outer tones on the beat and an inner one after it, instead of the same chord twice.
     Alternate,
-    /// The lower tones on the beat and the upper after it.
-    Rock,
-    /// The upper tones of a chord go under its lowest.
-    Fold,
-    Lower,
     /// The first attack rings on instead of the second.
     Hold,
 }
 
-const EDITS: [Edit; 6] = [
-    Edit::Single,
-    Edit::Alternate,
-    Edit::Rock,
-    Edit::Fold,
-    Edit::Lower,
-    Edit::Hold,
-];
+const EDITS: [Edit; 3] = [Edit::Single, Edit::Alternate, Edit::Hold];
 
 /// Two attacks of the left hand after the edit, or None where it is not possible. An empty one is left out.
 fn edited(
     pair: [&[crate::note::Note]; 2],
     edit: Edit,
-    // The lowest pitch of the bar, and all pitch classes of the chord.
-    bass: i32,
+    // All pitch classes of the chord.
     tones: &std::collections::BTreeSet<i32>,
 ) -> Option<[Vec<crate::note::Note>; 2]> {
     let [mut first, mut second] = pair.map(<[_]>::to_vec);
@@ -259,32 +243,6 @@ fn edited(
             weak[0].pitch = inner;
             strong.retain(|n| n.pitch != inner);
             if strong.is_empty() {
-                return None;
-            }
-        }
-        Edit::Rock => {
-            if first.len() < 2 || second.len() < 2 {
-                return None;
-            }
-            let (strong, weak) = if second_is_strong {
-                (&mut second, &mut first)
-            } else {
-                (&mut first, &mut second)
-            };
-            strong.truncate(strong.len() / 2);
-            weak.drain(..weak.len() / 2);
-        }
-        Edit::Fold => {
-            let mut top = second.pop().filter(|_| !second.is_empty())?;
-            top.pitch -= OCTAVE;
-            if top.pitch <= bass + 2 || second.iter().any(|n| n.pitch == top.pitch) {
-                return None;
-            }
-            second.insert(0, top);
-        }
-        Edit::Lower => {
-            second.iter_mut().for_each(|n| n.pitch -= OCTAVE);
-            if second[0].pitch <= bass + 2 {
                 return None;
             }
         }
@@ -354,13 +312,12 @@ fn change_figures(
                         continue;
                     }
                     let written = &groups[u.first..u.stop];
-                    let bass = written[..i].iter().map(|(_, g)| g[0].pitch).min()?;
                     let around = written.iter().take(i + 2).skip(i.saturating_sub(2));
                     let tones = around
                         .flat_map(|(_, g)| g)
                         .map(|n| n.pitch.rem_euclid(OCTAVE))
                         .collect();
-                    let Some([mut first, mut second]) = edited(pair, edit, bass, &tones) else {
+                    let Some([mut first, mut second]) = edited(pair, edit, &tones) else {
                         continue;
                     };
                     // The first note of a bar carries it.
@@ -403,9 +360,6 @@ fn change_figures(
                 }
                 if after.is_worth(before) && best.is_none_or(|(least, _)| after.over < least) {
                     best = Some((after.over, edit));
-                    if after.over < SOLVED * before.over {
-                        break;
-                    }
                 }
             }
             let Some((_, edit)) = best else { continue };
@@ -789,9 +743,9 @@ mod tests {
     }
 
     /// The pitches of two attacks an eighth apart after the edit, under a chord of E minor.
-    fn edited(from: i32, pair: [&[i32]; 2], edit: super::Edit, bass: i32) -> Option<[Vec<i32>; 2]> {
+    fn edited(from: i32, pair: [&[i32]; 2], edit: super::Edit) -> Option<[Vec<i32>; 2]> {
         let [first, second] = [struck(from, pair[0]), struck(from + 12, pair[1])];
-        let changed = super::edited([&first, &second], edit, bass, &[4, 7, 11].into())?;
+        let changed = super::edited([&first, &second], edit, &[4, 7, 11].into())?;
         Some(changed.map(|group| group.iter().map(|n| n.pitch).collect()))
     }
 
@@ -806,7 +760,7 @@ mod tests {
 
     #[test]
     fn of_an_octave_the_lower_note_stays() {
-        let single = |pair| edited(0, pair, super::Edit::Single, 36);
+        let single = |pair| edited(0, pair, super::Edit::Single);
         assert_eq!(single([&[36, 48], &[43]]), Some([vec![36], vec![43]]));
         assert_eq!(single([&[43], &[36, 48]]), Some([vec![43], vec![36]]));
         assert_eq!(single([&[36, 47], &[43]]), None);
@@ -814,34 +768,19 @@ mod tests {
 
     #[test]
     fn a_repeated_chord_keeps_its_outer_notes_on_the_beat() {
-        use super::Edit::{Alternate, Rock};
         let chord: &[i32] = &[40, 47, 52];
-        let [alternate, rock] = [Alternate, Rock].map(|edit| move |from, pair| edited(from, pair, edit, 40));
+        let alternate = |from, pair| edited(from, pair, super::Edit::Alternate);
         assert_eq!(alternate(0, [chord, chord]), Some([vec![40, 52], vec![47]]));
         assert_eq!(alternate(12, [chord, chord]), Some([vec![47], vec![40, 52]]));
         // An octave gets a tone of the chord from its middle.
         assert_eq!(alternate(0, [&[40, 52], &[40, 52]]), Some([vec![40, 52], vec![47]]));
-        assert_eq!(rock(0, [chord, chord]), Some([vec![40], vec![47, 52]]));
-        assert_eq!(rock(12, [chord, chord]), Some([vec![47, 52], vec![40]]));
         // A single note has nothing to give away.
-        assert_eq!(rock(0, [chord, &[40]]), None);
-    }
-
-    #[test]
-    fn what_moves_down_stays_above_the_bass() {
-        use super::Edit::{Fold, Lower};
-        let under = |edit, chord, bass| Some(edited(0, [&[bass], chord], edit, bass)?[1].clone());
-        assert_eq!(under(Fold, &[48, 52, 55], 36), Some(vec![43, 48, 52]));
-        assert_eq!(under(Fold, &[48, 52, 55], 41), None);
-        // It would be struck twice.
-        assert_eq!(under(Fold, &[43, 52, 55], 36), None);
-        assert_eq!(under(Lower, &[55, 59], 36), Some(vec![43, 47]));
-        assert_eq!(under(Lower, &[55, 59], 41), None);
+        assert_eq!(alternate(0, [chord, &[40]]), None);
     }
 
     #[test]
     fn only_a_stroke_between_the_beats_is_left_out() {
-        let held = |from| edited(from, [&[40], &[47]], super::Edit::Hold, 40);
+        let held = |from| edited(from, [&[40], &[47]], super::Edit::Hold);
         assert_eq!(held(0), Some([vec![40], vec![]]));
         assert_eq!(held(12), None);
     }

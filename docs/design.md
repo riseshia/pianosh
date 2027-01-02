@@ -229,13 +229,11 @@ What the band plays between the lines of the tune is hard to read for a hobby pl
 
 The model finds slow leaps easy, because there is time for them. But a player who wants something easy has to look for the keys after each of them. So the left hand of **Easy** first gets one place for each bar, from a key to its octave, and that of **A little easier** one for each chord, without a way back within the bar. Of all places it takes the one where the least is lost: the bass keeps its name and rarely goes up an octave, the other notes come down to it and stay above it, and a third that would be muddy down there loses one of its notes. Repeating a key quickly, where the original has another octave, and leaping over more than an octave to a neighbouring stroke count as losses too, a leap the more the quicker and the wider it is. Bars that stay in one place already are not touched.
 
-Of the changes that then help enough, it takes the one that is heard least:
+Of the changes that then help enough, it takes the one that helps most:
 
-1. Play an octave as a single note.
-2. Play the outer tones of a repeated chord on the beat and an inner tone after it. The rhythm and the harmony stay, and each finger gets twice the time.
-3. Split a repeated chord into its lower and upper tones.
-4. Move tones by an octave.
-5. Let the last chord ring instead of striking it again.
+- Play an octave as a single note.
+- Play the outer tones of a repeated chord on the beat and an inner tone after it. The rhythm and the harmony stay, and each finger gets twice the time.
+- Let the last chord ring instead of striking it again.
 
 The search for a place sees one kind of bar at a time, and the leaps that it leaves are mostly those into the next bar. So at the end the weaker end of each leap over more than an octave within half a second is left out (`without_fast_leaps` in `core/src/stages.rs`), in bars that are the same alike. Nothing of the tune goes by that, nor what begins a bar or a chord.
 
