@@ -5,6 +5,13 @@ description: Publish a new version of pianosh. Use when the user has asked for a
 
 Release only on the user's word. Before it, the rules have had their tidying round (skill `tidy-rules`).
 
+Before it, the code has had its round of upkeep too, also when nobody asks for it. The notes stay the same. Measure, compare with the last release, and repair what got worse or what is worth it:
+
+- Speed and memory of the analysis: seconds and peak memory of each step, on a graphics card and on the processor, for a band song and a piano recording, with nothing else running.
+- CI: minutes of a push and of a release, and what is built although it hasn't changed.
+- Tests: faults that no test would notice, first those that lose a user's work or a sung note. Tests that say the same thing twice or break without a change of behaviour go.
+- Code of `app`, `listen` and `core`: what is no longer used, and files that do several things.
+
 1. On a branch `release-X`: version in `Cargo.toml` and `app/tauri.conf.json`, `cargo check`, commit. Pictures and guide agree with the app. `mise run check` passes, and the baseline of `mise run songs` is accepted with reasons.
 2. Look for titles of songs, names, local paths and personal data in `git diff main...release-X` and in the commit messages.
 3. Songs that are stored open as before: open copies, never the library itself.
