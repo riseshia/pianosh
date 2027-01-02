@@ -212,7 +212,6 @@ pub(crate) fn fills(
 ) -> Vec<crate::note::Note> {
     /// Below, the left hand plays the chord already. Above, it is mostly bells and noise.
     const RANGE: std::ops::RangeInclusive<i32> = 58..=91;
-    const MOST: usize = 3;
     /// How much softer than the loudest beside it a single note is only a part of the sound. In recordings of pianists,
     /// one in fourteen of such notes is played, and half of the others.
     const SOFTER: i32 = 15;
@@ -238,22 +237,6 @@ pub(crate) fn fills(
         let loudest = near.map(|h| h.1).max().unwrap_or(0);
         group.len() > 1 || loudest - group[0].2 < SOFTER
     });
-    // The quietest go first.
-    let mut quietest: Vec<_> = groups.iter().map(|(start, g)| (g[0].2, *start)).collect();
-    quietest.sort_unstable();
-    for (_, start) in quietest {
-        let top = groups[&start][0].0;
-        let beside = [groups.range(..start).next_back(), groups.range(start + 1..).next()]
-            .map(|other| other.map(|(s, g)| ((s - start).abs(), (g[0].0 - top).abs())));
-        let is_alone = beside.iter().all(|other| other.is_none_or(|(ticks, _)| ticks > TICKS));
-        // Bells between the notes of a line would have the hand jump to and fro.
-        let is_bell = beside
-            .iter()
-            .all(|other| other.is_some_and(|(ticks, steps)| ticks < TICKS && steps > 12));
-        if is_bell || is_alone && groups[&start].len() == 1 {
-            groups.remove(&start);
-        }
-    }
     let starts: Vec<_> = groups.keys().copied().collect();
     let mut notes = vec![];
     for (start, group) in groups {
@@ -268,7 +251,6 @@ pub(crate) fn fills(
         let mut under: Vec<_> = group[1..].iter().map(|n| raised(n.0)).filter(|p| *p < top).collect();
         under.sort_unstable_by(|a, b| b.cmp(a));
         under.dedup();
-        under.truncate(MOST - 1);
         for (pitch, velocity) in std::iter::once((top, 84)).chain(under.into_iter().map(|p| (p, 74))) {
             notes.push(crate::note::Note {
                 start,
@@ -333,27 +315,6 @@ pub(crate) fn as_heard_best(
     }
     notes.sort_by_key(|n| (n.start, n.pitch));
     notes
-}
-
-/// Leaves out a fill from which the right hand does not reach the top of what it plays next.
-fn leave_in_time(notes: &mut Notes, fills: &[crate::note::Note], seconds: f64) {
-    for (start, group) in crate::note::group_by_start(fills) {
-        let top = |start: i32| {
-            notes
-                .range((start, MIDDLE)..=(start, i32::MAX))
-                .next_back()
-                .map(|n| n.0.1)
-        };
-        let next = notes.range((start + 1, 0)..).map(|n| n.0).find(|k| k.1 >= MIDDLE);
-        let is_late = next.is_some_and(|&(next, _)| {
-            let time = f64::from(next - start) * seconds / f64::from(TICKS);
-            let leap = top(start).zip(top(next)).map_or(0, |(a, b)| (a - b).abs());
-            f64::from(leap) > crate::playability::furthest(time)
-        });
-        if is_late {
-            notes.retain(|k, _| k.0 != start || group.iter().all(|n| n.pitch != k.1));
-        }
-    }
 }
 
 fn voicing(tones: impl Iterator<Item = i32>, low: i32) -> Vec<i32> {
@@ -1168,7 +1129,6 @@ pub fn compose<T: crate::lead::Loudness>(lead: &crate::lead::Lead<T>) -> Option<
             make_room(&mut notes, &held, begin);
         }
     }
-    leave_in_time(&mut notes, &between, tempo);
     let silent: Vec<_> = stops
         .iter()
         .map(|&(a, b, _)| (a, b))
@@ -1633,20 +1593,6 @@ mod tests {
         // Only the bass goes on.
         assert_eq!(ends(&over_b), [(76, 60), (72, 60), (67, 60)]);
         assert_eq!(ends(&far), [(76, 60), (72, 12), (67, 60)]);
-    }
-
-    #[test]
-    fn a_fill_leaves_time_to_reach_the_tune() {
-        let at = |start, pitch| crate::note::Note { pitch, ..sung(start) };
-        let left = |fills: &[crate::note::Note]| -> Vec<(i32, i32)> {
-            let all = [fills, &[at(96, 85), at(96, 76)]].concat();
-            let mut notes = all.into_iter().map(|n| ((n.start, n.pitch), n)).collect();
-            super::leave_in_time(&mut notes, fills, 0.3);
-            notes.into_keys().filter(|k| k.0 < 96).collect()
-        };
-        assert_eq!(left(&[at(72, 61), at(90, 61)]), [(72, 61)]);
-        // The top is near.
-        assert_eq!(left(&[at(90, 61), at(90, 78)]), [(90, 61), (90, 78)]);
     }
 
     #[test]
