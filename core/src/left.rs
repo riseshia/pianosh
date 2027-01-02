@@ -168,6 +168,14 @@ fn lowered(pitch: i32, lowest: i32) -> i32 {
     lowest + (pitch - lowest).rem_euclid(12)
 }
 
+/// How far apart the strokes of a bar are if they come evenly. Such a hand is learnt sooner than one with fewer strokes in
+/// the rhythm of the song, which the next harder version keeps.
+fn spacing(bar: &Bar, density: Density, seconds: f64) -> Option<i32> {
+    let halves = bar.energy == 0 || seconds < crate::compose::FAST;
+    // Halves do not fill a bar of three beats.
+    (density == Density::Easy && bar.bar.beats % 2 == 0).then_some(if halves { 2 * TICKS } else { TICKS })
+}
+
 fn thinned(rhythm: &[(i32, f64)], bar: &Bar, density: Density, seconds: f64) -> Vec<i32> {
     /// In a second.
     const MOST: [f64; 3] = [4.0, 4.5, 4.7];
@@ -295,11 +303,16 @@ fn bar(bar: &Bar, figure: &Figure, next: Option<i32>, density: Density, seconds:
     let part = bar.part;
     // The band leaves the place free.
     let low: Rhythm = self::rhythm(bar, false);
+    let spacing = spacing(bar, density, seconds);
     let drums = part.kicks.len() + part.snares.len();
     let is_break = figure.rhythm.len() >= 3 && part.bass.len() <= 1 && drums <= 1 && low.len() <= 1;
     let mut strokes = std::collections::BTreeMap::new();
     if !is_break {
-        for at in thinned(&figure.rhythm, bar, density, seconds) {
+        let places = spacing.map_or_else(
+            || thinned(&figure.rhythm, bar, density, seconds),
+            |spacing| (0..length).step_by(spacing as usize).collect(),
+        );
+        for at in places {
             let stroke = if bar.energy > 0 && figure.answers.contains(&at) {
                 Stroke::Chord
             } else {
@@ -316,8 +329,9 @@ fn bar(bar: &Bar, figure: &Figure, next: Option<i32>, density: Density, seconds:
         let heard = bar.bass(at).filter(|p| is_tone(c, *p));
         strokes.insert(at, Stroke::Bass(heard.unwrap_or(c.bass)));
     }
-    // The bass comes back in the middle of the bar if there is no answer to it.
+    // The bass comes back in the middle of the bar if there is no answer to it. Of two strokes one has to be the chord.
     if bar.energy > 0
+        && spacing != Some(2 * TICKS)
         && bar.bar.beats == 4
         && let Some(Stroke::Step(_)) = strokes.get(&(2 * TICKS))
         && let Some((_, _, c)) = bar.chord(2 * TICKS)
@@ -620,7 +634,7 @@ mod tests {
     }
 
     #[test]
-    fn each_density_has_less_of_the_same_figure() {
+    fn a_little_easier_has_less_of_the_same_figure_and_easy_lies_within_an_octave() {
         let drums = part(&PULSE, &[0, 48], &[24, 72]);
         let all = [super::Density::Full, super::Density::Eased, super::Density::Easy];
         let bars = all.map(|density| played([&drums; 4], 1, density)[0].clone());
@@ -628,29 +642,85 @@ mod tests {
             .each_ref()
             .map(|b| b.iter().map(|g| g.0).collect::<std::collections::BTreeSet<_>>());
         assert!(
-            starts[2].is_subset(&starts[1]) && starts[1].is_subset(&starts[0]),
-            "{starts:?}"
-        );
-        assert!(
-            starts[2].len() < starts[1].len() && starts[1].len() < starts[0].len(),
+            starts[1].is_subset(&starts[0]) && starts[1].len() < starts[0].len(),
             "{starts:?}"
         );
         let widest = bars[2].iter().map(|g| g.1[g.1.len() - 1]).max().unwrap() - bars[2][0].1[0];
         assert!(widest <= 12, "{:?}", bars[2]);
     }
 
+    /// Where the left hand strikes in a bar that is like all others of its section.
+    fn starts(bass: &[i32], beats: i32, energy: usize, density: super::Density, seconds: f64) -> Vec<i32> {
+        let bass: Vec<_> = bass.iter().map(|at| (*at, 36)).collect();
+        let (part, chord) = (part(&bass, &[0, 48], &[]), chord());
+        let own = [super::Bar {
+            bar: crate::note::Bar { start: 0, beats },
+            part: &part,
+            section: 0,
+            energy,
+            chords: vec![(0, 384, &chord)],
+        }];
+        let notes = super::hands(&own, density, seconds).remove(0);
+        crate::note::group_by_start(&notes).iter().map(|g| g.0).collect()
+    }
+
     #[test]
-    fn the_easy_version_keeps_the_beat_and_not_the_stroke_that_leads_to_it() {
-        let starts = |bass: &[i32], density| -> Vec<i32> {
-            let bass: Vec<_> = bass.iter().map(|at| (*at, 36)).collect();
-            let bar = played([&part(&bass, &[0, 48], &[]); 4], 2, density).remove(0);
-            bar.into_iter().map(|g| g.0).collect()
+    fn the_easy_version_strikes_at_even_distances() {
+        let easy = |energy, seconds| starts(&[0, 24, 60, 72], 4, energy, super::Density::Easy, seconds);
+        assert_eq!(easy(2, 0.5), [0, 24, 48, 72]);
+        assert_eq!(easy(2, 0.3), [0, 48]);
+        // A quiet section.
+        assert_eq!(easy(0, 0.5), [0, 48]);
+        // The next harder one keeps the rhythm.
+        let eased = |seconds| starts(&[0, 24, 60, 72], 4, 2, super::Density::Eased, seconds);
+        assert_eq!((eased(0.5), eased(0.3)), (vec![0, 24, 60, 72], vec![0, 24, 60, 72]));
+    }
+
+    #[test]
+    fn of_two_strokes_in_a_bar_one_is_the_chord() {
+        let bass = part(&[(0, 36), (48, 36)], &[0, 48], &[]);
+        let chord = chord();
+        let own = [super::Bar {
+            bar: bars()[0],
+            part: &bass,
+            section: 0,
+            energy: 2,
+            chords: vec![(0, 384, &chord)],
+        }];
+        let notes = super::hands(&own, super::Density::Easy, 0.3).remove(0);
+        assert!(
+            notes.len() == 2 && (notes[1].pitch - notes[0].pitch) % 12 != 0,
+            "{notes:?}"
+        );
+    }
+
+    #[test]
+    fn a_chord_between_even_strokes_still_sounds() {
+        let (part, first) = (part(&[(0, 36), (72, 38)], &[0], &[]), chord());
+        let second = crate::lead::ChordSpan {
+            tones: vec![2, 6, 9],
+            bass: 2,
+            ..chord()
         };
-        let both = [0, 24, 60, 72];
-        assert_eq!(starts(&both, super::Density::Eased), both);
-        assert_eq!(starts(&both, super::Density::Easy), [0, 24, 72]);
+        let own = [super::Bar {
+            bar: bars()[0],
+            part: &part,
+            section: 0,
+            energy: 2,
+            chords: vec![(0, 72, &first), (72, 384, &second)],
+        }];
+        let notes = super::hands(&own, super::Density::Easy, 0.3).remove(0);
+        let groups = crate::note::group_by_start(&notes);
+        assert_eq!(groups.iter().map(|g| g.0).collect::<Vec<_>>(), [0, 48, 72]);
+        assert_eq!(groups[2].1[0].pitch % 12, 2);
+    }
+
+    #[test]
+    fn in_three_beats_the_easy_version_keeps_the_beat_and_not_the_stroke_that_leads_to_it() {
+        let easy = |bass: &[i32]| starts(bass, 3, 2, super::Density::Easy, 0.5);
+        assert_eq!(easy(&[0, 36, 48]), [0, 48]);
         // Without the beat after it, it is the rhythm itself.
-        assert_eq!(starts(&[0, 24, 60], super::Density::Easy), [0, 24, 60]);
+        assert_eq!(easy(&[0, 24, 36]), [0, 36]);
     }
 
     #[test]
