@@ -23,7 +23,7 @@ fn song(name: &str, score: crate::quantize::Quantized) -> crate::session::Song {
 /// writes other notes for the same recording: the app then offers to write older songs anew. What is made when a song
 /// is opened, such as the styles and the engraving, reaches them anyway. What `listen` hears does not, even then, because
 /// it is kept. Songs from before there were numbers have 0.
-pub const ARRANGING: u32 = 1;
+pub const ARRANGING: u32 = 2;
 pub const TRANSCRIBING: u32 = 0;
 
 pub fn from_transcription(name: &str, input: &crate::quantize::Transcription) -> Option<crate::session::Song> {
