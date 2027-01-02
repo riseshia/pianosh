@@ -30,3 +30,9 @@
 /target/
 /app/gen/
 /tools/site/node_modules/
+
+# What belongs to one computer
+/CLAUDE.local.md
+/.claude/settings.local.json
+/.claude/worktrees/
+/.claude/skills/local-*/
