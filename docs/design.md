@@ -103,7 +103,7 @@ Inference uses the GPU (DirectML on Windows, Metal through ONNX Runtime's WebGPU
 
 An accompaniment needs regularity, also where it is complex. So the left hand is planned before any of its upper tones is chosen, and changes only for a reason:
 
-- Each tune has one idea of one or two bars for each loudness, which its sections repeat: the places that the band strikes most there, with a little of what it does in the whole song, and whether the hand goes up or down to each of them. The motion is that of the band, but never three times in the same direction.
+- Each tune has one idea of one or two bars for each loudness, which its sections repeat: the places that the band strikes most there, with a little of what it does in the whole song, and whether the hand goes up or down to each of them. The motion is that of the band.
 - Places where the chord changes in a third of the bars belong to the idea and are low in every bar. No low place is alone for two beats.
 - Sections side by side with another tune never have the same rhythm. Of two that would, the later one gets one stroke more, one less or another one.
 - Each chord begins with its bass, in the octave in which the low notes make a line of small steps. If the next stroke of the idea is only an eighth later, the bass waits for it. The line goes down to a close and up into a louder phrase, and louder sections lie lower.

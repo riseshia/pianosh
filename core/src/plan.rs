@@ -454,20 +454,16 @@ impl<'a> Planner<'a> {
     fn rises(before: &[Place], height: Option<f64>) -> bool {
         /// Less is not heard as a movement.
         const STEP: f64 = 1.5;
-        let ways = before.iter().rev().map_while(|p| match p.role {
-            Role::Upper { rises } => Some(rises),
-            _ => None,
-        });
-        let ways: Vec<bool> = ways.collect();
-        let Some(&last) = ways.first() else { return true };
-        let step = height.zip(before[before.len() - 1].height).map_or(0.0, |(a, b)| a - b);
-        let rises = if step.abs() > STEP { step > 0.0 } else { !last };
-        // Three in a row lead too far away.
-        if ways.len() > 1 && ways[..2] == [rises; 2] {
-            !rises
-        } else {
-            rises
-        }
+        let Some(Place {
+            role: Role::Upper { rises: last },
+            height: before,
+            ..
+        }) = before.last()
+        else {
+            return true;
+        };
+        let step = height.zip(*before).map_or(0.0, |(a, b)| a - b);
+        if step.abs() > STEP { step > 0.0 } else { !last }
     }
 
     /// The bass of each chord, in the octave in which the notes make a line. It is found phrase by phrase, so that the
@@ -576,10 +572,6 @@ impl<'a> Planner<'a> {
                         .into_iter()
                         .map(|at| (at, (Role::Low, if fullest == 3 { 2 } else { 1 }, None))),
                 );
-                if breathes && upper.len() < 2 {
-                    let after = around.start + if self.is_fast { 4 } else { 2 };
-                    strokes.entry(after).or_insert((Role::Upper { rises: true }, 2, None));
-                }
                 let before = around.end - 2;
                 if closes
                     && !breathes
@@ -712,13 +704,6 @@ impl<'a> Planner<'a> {
             Role::Low => {
                 if stroke.tones > 1 && low + 12 <= roof && low <= 43 {
                     by_count.push(vec![vec![low, low + 12]]);
-                }
-                // A long one keeps a tone above it.
-                if next - at >= 6 || next - at >= 4 && stroke.tones > 1 {
-                    let over = clear
-                        .iter()
-                        .filter(|p| (7..=12).contains(&(*p - low)) && (**p >= OPEN || *p - low == 12));
-                    by_count.push(over.map(|p| vec![low, *p]).collect());
                 }
                 if stroke.is_bare {
                     let over = clear.iter().filter(|p| (7..12).contains(&(*p - low)));
@@ -866,9 +851,6 @@ impl<'a> Planner<'a> {
                     }
                 }
                 Role::Low => {
-                    if keys.len() > 1 && ![3, 4, 7].contains(&((keys[1] - keys[0]) % 12)) {
-                        cost += 0.4;
-                    }
                     if own.low > stroke.low {
                         cost += HIGHER;
                     }
@@ -952,7 +934,7 @@ pub fn hand(
     let notes = strokes.iter().zip(keys).flat_map(|(stroke, grip)| {
         let note = |pitch| crate::note::Note {
             start: stroke.at * EIGHTH,
-            duration: stroke.length().min(8) * EIGHTH,
+            duration: stroke.length() * EIGHTH,
             pitch,
             velocity: 74,
             onset: 0.0,
