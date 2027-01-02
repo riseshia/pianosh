@@ -63,7 +63,7 @@ The app has been tried on Windows 11 and on a Mac with an M1 and macOS 26. The p
 ## Release
 
 1. Set the new version in `Cargo.toml` and `app/tauri.conf.json`, run `cargo check` to update `Cargo.lock`, and commit. The version is three numbers, such as `0.2.0`. A test version has `-alpha`, `-beta` or `-rc` after them, with or without a number, such as `0.2.0-beta.1`. The workflow stops at any other.
-2. Push a tag with the same version:
+2. When CI has passed on that commit, push a tag with the same version. Otherwise no release is drafted:
 
    ```sh
    git tag v0.2.0

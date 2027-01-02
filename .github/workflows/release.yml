@@ -69,7 +69,14 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: write # To create the release
+      actions: read # To see whether CI has passed
     steps:
+      # A tag starts this workflow on any commit. If CI is not done yet, run this job again later.
+      - run: |
+          passed=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --commit "$GITHUB_SHA" --status success --json databaseId --jq length)
+          [ "$passed" -gt 0 ] || { echo "::error::CI has not passed on $GITHUB_SHA"; exit 1; }
+        env:
+          GH_TOKEN: ${{ github.token }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: dist
