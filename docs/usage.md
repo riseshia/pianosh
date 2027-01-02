@@ -69,7 +69,7 @@ To remove the app, close it and delete the **pianosh** folder. Your songs, setti
 
 ## Set your hand span
 
-Difficulty ratings and the **A little easier** and **Easy** arrangements depend on your hand span. The default is 20 cm.
+Difficulty ratings and the **Easy** arrangement depend on your hand span. The default is 20 cm.
 
 1. Spread one hand as wide as possible. Measure from the tip of the thumb to the tip of the little finger.
 2. On the song list, click **Settings**.
@@ -151,11 +151,13 @@ To switch versions, use the list at the top. To save the changes as another vers
 | Name | Right hand | Left hand |
 |---|---|---|
 | Original | Unchanged | Unchanged |
-| A little easier | Hard places simplified | Hard places simplified |
-| Easy | More places simplified | More places simplified |
+| A little easier | The same rhythm, mostly with at most two notes at once | The same rhythm, closer together and with at most two notes at once |
+| Easy | The melody alone. Where nobody sings, the line that the instruments play | Single notes at an even pace |
 | Held | Melody and some of the other notes | Sustained chords |
 | Oom-pah | Melody and some of the other notes | Alternating bass and chord |
 | Broken | Melody and some of the other notes | Broken chords |
+
+In piano recordings, and in scores made before version 0.1.4, these two simplify the hard places instead. To get the new ones for a song, [make a new score](#get-a-new-score-after-an-update). This does not change piano recordings.
 
 The number next to each arrangement is its estimated difficulty. It goes up to 20, and higher is harder. Use it to compare versions of the same song.
 

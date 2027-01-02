@@ -24,7 +24,7 @@
   "list.passed-over": "Left as they are: {n}. Songs without a finished score cannot be converted again.",
   "list.none-to-convert": "None of the selected songs has a finished score, so none can be converted again.",
   "hand.title": "Hand span",
-  "hand.about": "From the tip of the thumb to the tip of the little finger with the hand spread wide. With 20 cm, an octave is just within reach. The difficulty and the “A little easier” and “Easy” arrangements follow it.",
+  "hand.about": "From the tip of the thumb to the tip of the little finger with the hand spread wide. With 20 cm, an octave is just within reach. The difficulty and the “Easy” arrangement follow it.",
   "error.no-such-hand": "Enter a hand span between 14 and 28 cm.",
   "error.problem": "Something went wrong: {detail}",
   "error.no-such-arrangement": "There is no such arrangement.",
