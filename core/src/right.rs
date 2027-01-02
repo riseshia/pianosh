@@ -26,9 +26,10 @@ struct Octaves {
     above: bool,
 }
 
-/// A tone that may be added, with what it is worth.
+/// A tone that may be added. The first tones under all notes of a bar come before any second one, and those where the
+/// original has some before the others.
 struct Offer {
-    worth: f64,
+    rank: (usize, bool),
     note: crate::note::Note,
 }
 
@@ -234,21 +235,14 @@ impl Layout<'_> {
         below.into_iter().chain([top]).map(note).collect()
     }
 
-    /// Tones of the chord under each note of the tune that leaves time for them. Strong places come first, and each
-    /// tone lies near those before it.
+    /// Tones of the chord under each note of the tune that leaves time for them.
     fn offers(&self) -> Vec<Vec<Offer>> {
         let mut offers: Vec<Vec<Offer>> = self.blocks.iter().map(|_| vec![]).collect();
-        let mut before: Vec<i32> = vec![];
         for n in &self.tune {
             let Some(b) = self.blocks.iter().rposition(|b| b.start <= n.start) else {
                 continue;
             };
             let at = n.start - self.blocks[b].start;
-            let place = [(16, 3.0), (8, 2.6), (4, 2.0), (1, 1.2)];
-            let strength = place
-                .iter()
-                .find(|(slots, _)| at % (slots * self.slot) == 0)
-                .map_or(1.2, |p| p.1);
             if n.duration < 2 * self.slot && at % (8 * self.slot) != 0 {
                 continue;
             }
@@ -277,13 +271,9 @@ impl Layout<'_> {
                 .map(|o| o.pitch)
                 .collect();
             let cost = |p: i32| {
-                let way = before.iter().map(|q| (q - p).abs()).min().unwrap_or(0);
                 let own = if written.contains(&p) { 1.0 } else { 0.0 };
-                0.2 * f64::from(way) + 0.15 * f64::from((top - p - 5).abs()) - own
+                0.15 * f64::from((top - p - 5).abs()) - own
             };
-            let worth = strength
-                + if n.duration >= 4 * self.slot { 0.8 } else { 0.0 }
-                + if written.is_empty() { 0.0 } else { 0.5 };
             let mut chosen: Vec<i32> = vec![];
             for i in 0..if octave.is_some() { 1 } else { 2 } {
                 let free = pool.iter().filter(|p| chosen.iter().all(|c| (c - *p).abs() >= 3));
@@ -292,16 +282,13 @@ impl Layout<'_> {
                 };
                 chosen.push(pitch);
                 offers[b].push(Offer {
-                    worth: worth - 1.1 * f64::from(i),
+                    rank: (i, written.is_empty()),
                     note: crate::note::Note {
                         pitch,
                         velocity: UNDER,
                         ..*n
                     },
                 });
-            }
-            if !chosen.is_empty() {
-                before = chosen;
             }
         }
         offers
@@ -401,7 +388,7 @@ pub fn hand(
     added.extend(&upbeats);
     between.extend(upbeats);
     for ((block, mut offers), amount) in layout.blocks.iter().zip(layout.offers()).zip(layout.amounts()) {
-        offers.sort_by(|a, b| b.worth.total_cmp(&a.worth));
+        offers.sort_by_key(|o| o.rank);
         offers.truncate(amount.saturating_sub(count(&struck, block)));
         added.extend(offers.into_iter().map(|o| o.note));
     }
@@ -517,20 +504,6 @@ mod tests {
         let quiet = [("chorus", 0.6), ("verse", 0.5), ("chorus", 0.1), ("outro", 0.1)];
         let notes = played(&lead(&beats(72, 64), &quiet), &every_bar(36, 16));
         assert!(notes.iter().all(|n| n.pitch <= 72));
-    }
-
-    #[test]
-    fn strong_places_get_tones_before_weak_ones() {
-        let lead = lead(&beats(72, 16), &[("verse", 0.1)]);
-        let worth: Vec<f64> = with(&lead, &every_bar(36, 4), |layout| {
-            let offers = layout.offers();
-            let first = |beat: i32| offers[0].iter().find(|o| o.note.start == 24 * beat).unwrap().worth;
-            (0..4).map(first).collect()
-        });
-        assert!(
-            worth[0] > worth[2] && worth[2] > worth[1] && worth[2] > worth[3],
-            "{worth:?}"
-        );
     }
 
     #[test]
