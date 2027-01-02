@@ -398,6 +398,11 @@ fn played(
             time(at - starts[i - 1])
         });
         let is_tone = |p: &i32| c.tones.contains(&(p % 12));
+        // The easy hand has one key at a time. A step right after the bass finds the third.
+        let stroke = match stroke {
+            Stroke::Chord if density == Density::Easy => Stroke::Step(None),
+            other => other,
+        };
         let (pitches, velocity) = match stroke {
             Stroke::Bass(pitch) => {
                 let before = groups.last().filter(|(start, ..)| at - start < TICKS);
@@ -647,6 +652,15 @@ mod tests {
         );
         let widest = bars[2].iter().map(|g| g.1[g.1.len() - 1]).max().unwrap() - bars[2][0].1[0];
         assert!(widest <= 12, "{:?}", bars[2]);
+    }
+
+    #[test]
+    fn the_easy_version_answers_with_the_third_alone() {
+        // The bass plays the fifth where the snare answers.
+        let drums = part(&[(0, 36), (24, 43), (48, 36), (72, 43)], &[0, 48], &[24, 72]);
+        let easy = played([&drums; 4], 2, super::Density::Easy);
+        let bar = [(0, vec![48]), (24, vec![52]), (48, vec![48]), (72, vec![52])];
+        assert!(easy.iter().all(|b| *b == bar), "{easy:?}");
     }
 
     /// Where the left hand strikes in a bar that is like all others of its section.
