@@ -203,19 +203,16 @@ impl<'a> Planner<'a> {
         lead: &crate::lead::Lead<impl crate::lead::Loudness>,
         right: &'a [crate::note::Note],
     ) -> Option<Self> {
-        /// The bass carries the rhythm more than the many notes of the others.
-        const OTHERS: f64 = 0.42;
         const NEAR: std::ops::Range<i32> = 40..80;
         let beats = crate::lead::edges(&lead.beats)?;
         let end = crate::restyle::bar_end(*song.bars.last()?) / EIGHTH;
         let mut band = vec![0.0; end as usize];
         let mut heights = vec![vec![]; end as usize];
-        let bass = lead.band.bass.iter().map(|n| (n, 1.0));
-        for (n, share) in bass.chain(lead.band.others.iter().map(|n| (n, OTHERS))) {
+        for n in lead.band.bass.iter().chain(&lead.band.others) {
             // A note that comes a little early belongs to the eighth after it.
             let at = (crate::quantize::ticks(n.onset, &beats) / f64::from(EIGHTH) + 0.25).floor();
             if (0.0..f64::from(end)).contains(&at) {
-                band[at as usize] += share * f64::from(n.velocity) / 100.0;
+                band[at as usize] += f64::from(n.velocity) / 100.0;
                 heights[at as usize].extend(NEAR.contains(&n.pitch).then_some(f64::from(n.pitch)));
             }
         }
