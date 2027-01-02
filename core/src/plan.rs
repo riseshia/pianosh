@@ -160,6 +160,8 @@ struct Planner<'a> {
     heights: Vec<Option<f64>>,
     /// The seven tones that the chords have most.
     scale: Vec<i32>,
+    /// The key signature of each bar.
+    keys: Vec<i32>,
     right: &'a [crate::note::Note],
 }
 
@@ -243,6 +245,7 @@ impl<'a> Planner<'a> {
             band,
             heights: heights.iter().map(height).collect(),
             scale,
+            keys: crate::key::key_signatures(&song.notes, &song.bars),
             right,
         })
     }
@@ -253,6 +256,13 @@ impl<'a> Planner<'a> {
 
     fn seconds(&self, eighths: i32) -> f64 {
         f64::from(eighths) * self.song.seconds_per_beat / 2.0
+    }
+
+    /// Whether a tone belongs to the key or to the chord there.
+    fn fits(&self, pitch: i32, at: i32) -> bool {
+        let bar = self.song.bars.iter().rposition(|b| b.start <= at * EIGHTH).unwrap_or(0);
+        let chord = self.song.chord(at * EIGHTH);
+        crate::key::in_key(pitch, self.keys[bar]) || chord.is_some_and(|c| c.chord.contains(&pitch.rem_euclid(12)))
     }
 
     fn is_new(&self, at: i32) -> bool {
@@ -732,9 +742,12 @@ impl<'a> Planner<'a> {
             }
             Role::Walk(to) => {
                 let way = if to > stroke.low { 1 } else { -1 };
+                let is_usual = |p: i32| self.scale.contains(&p.rem_euclid(12));
+                // With a half-tone that does not belong there, the song has left its usual scale.
+                let has_left = is_usual(to - way) && !self.fits(to - way, at);
                 let steps = [to - way, to - 2 * way].into_iter().flat_map(|p| [p, p + 12]);
                 let steps = steps.filter(|p| {
-                    let is_in_scale = self.scale.contains(&p.rem_euclid(12));
+                    let is_in_scale = if has_left { self.fits(*p, at) } else { is_usual(*p) };
                     is_in_scale && *p < roof.min(53) && !rubs(*p)
                 });
                 by_count.push(
@@ -1194,6 +1207,30 @@ mod tests {
         let bars = played(&lead(&[0.5, 0.5], &[(4, C), (4, G)], &[0, 3, 5]));
         let (step, next) = (bars[7][&6][0], bars[8][&0][0]);
         assert!([1, 2].contains(&(step - next).abs()), "{bars:?}");
+    }
+
+    #[test]
+    fn the_step_to_the_next_bass_is_in_the_key_of_its_bar() {
+        let lead = lead(&[0.5], &[(4, C), (4, G), (4, A), (4, F)], &[0, 2, 4, 6]);
+        let song = crate::build::from_lead("", &lead, true).unwrap();
+        let right = tune(&song);
+        let mut planner = super::Planner::new(&song, &lead, &right).unwrap();
+        let mut steps = |sharps| {
+            planner.keys.fill(sharps);
+            let stroke = super::Stroke {
+                at: 30,
+                next: 32,
+                role: super::Role::Walk(48),
+                low: 41,
+                tones: 1,
+                around: None,
+                stays_low: false,
+                is_bare: false,
+            };
+            planner.grips(&stroke, 41, None)
+        };
+        assert_eq!(steps(0), [[47]]);
+        assert_eq!(steps(-1), [[46]]);
     }
 
     #[test]
