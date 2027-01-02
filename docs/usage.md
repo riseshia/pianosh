@@ -83,7 +83,7 @@ To see which fingers to use, tick **Show finger numbers in the score** in the se
 
 ### Chord names
 
-To see names such as C, Am or G/B above the score, tick **Show chord names above the score** in the settings. A name is written where the chord changes and holds until the next one. The app hears the chords in the song, so a few may be wrong. Piano recordings have no names, and neither have songs converted with a version that did not store the chords yet. For those songs, click **Convert again**, which deletes their saved versions. Files that you save have the names too.
+To see names such as C, Am or G/B above the score, tick **Show chord names above the score** in the settings. A name is written where the chord changes and holds until the next one. The app hears the chords in the song, so a few may be wrong. Piano recordings have no names, and neither have songs converted with a version that did not store the chords yet. For those songs, [make a new score](#get-a-new-score-after-an-update). Files that you save have the names too.
 
 ### Section letters
 
@@ -117,6 +117,8 @@ To create an accompaniment without the vocal melody, clear **Include the vocal m
 A new version of the app may make scores in a better way. Songs that you converted before keep their score, and a line above it says that a new one can be made. In the song list, they are marked with **a new score can be made**.
 
 Click **Make a new score** in the line and choose what happens to the existing score:
+
+![Choosing what happens to the existing score](images/new-score.png)
 
 - **Keep**: it stays in the list of versions beside the new one, as **Full-old** and **Short-old**. Scores made by version 0.1.3 or later have that number in place of **old**. To delete one, select it, click **···**, then **Delete**.
 - **Overwrite**: it is removed.
