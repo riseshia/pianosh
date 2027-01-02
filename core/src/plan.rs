@@ -150,7 +150,6 @@ struct Planner<'a> {
     end: i32,
     /// Eighths in most bars.
     meter: usize,
-    is_fast: bool,
     tune: Vec<crate::note::Note>,
     /// How loud the recording is in each bar.
     loudness: Vec<f64>,
@@ -231,7 +230,6 @@ impl<'a> Planner<'a> {
             song,
             end,
             meter: crate::quantize::median(song.bars.iter().map(|b| f64::from(b.beats)).collect()) as usize * 2,
-            is_fast: song.seconds_per_beat < crate::compose::FAST,
             tune: song
                 .notes
                 .iter()
@@ -351,7 +349,8 @@ impl<'a> Planner<'a> {
         const LEAN: f64 = 0.35;
         let meter = self.meter;
         let count = (usual + [-1.2, 0.0, 0.6][energy]).round().clamp(3.0, 6.0) as usize;
-        let between = if self.is_fast { 0.72 } else { 0.9 };
+        /// What a stroke between the beats counts.
+        const BETWEEN: f64 = 0.72;
         let own = || phrases.iter().filter(|p| p.tune == tune);
         let pairs = own().flat_map(|p| p.bars.clone().step_by(2).filter(|b| b + 1 < p.bars.end));
         let pairs: Vec<usize> = pairs.filter(|b| self.is_pair(*b)).collect();
@@ -359,7 +358,7 @@ impl<'a> Planner<'a> {
         let song = self.strength((0..self.song.bars.len()).filter(|b| self.is_pair(*b)));
         let strength = |i: usize| {
             let all = here[i] + LEAN * (song[i % meter] + song[i % meter + meter]) / 2.0;
-            if i % 2 == 0 { all } else { all * between }
+            if i % 2 == 0 { all } else { all * BETWEEN }
         };
         let bars = own().flat_map(|p| p.bars.clone()).map(|b| self.bar(b));
         let bars: Vec<_> = bars.filter(|b| b.len() == meter).collect();
