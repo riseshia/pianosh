@@ -189,7 +189,7 @@ impl Default for Extras {
     fn default() -> Self {
         Self {
             finger_numbers: false,
-            chord_names: false,
+            chord_names: true,
             section_letters: true,
         }
     }
