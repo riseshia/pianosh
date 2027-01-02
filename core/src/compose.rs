@@ -691,67 +691,6 @@ fn move_under_held_notes(notes: &mut Notes, line: &[crate::note::Note], song: &S
     }
 }
 
-/// Where the tune rests between two of its notes.
-struct Gap {
-    from: i32,
-    to: i32,
-    /// The pitch that the tune goes on with.
-    next: i32,
-    /// What the band plays there is a part of the song, and not only its sound.
-    is_answer: bool,
-}
-
-/// `fills` are those that were heard in each place.
-fn gaps(line: &[crate::note::Note], fills: &[crate::note::Note]) -> Vec<Gap> {
-    type Events = std::collections::BTreeSet<(i32, i32)>;
-    const BEFORE: i32 = 8 * TICKS;
-    /// A longer one is an interlude, and there the band has the tune.
-    const LONGEST: i32 = 8 * TICKS;
-    let events = |notes: &[crate::note::Note], at: i32| -> Events {
-        notes.iter().map(|n| (n.start - at, n.pitch.rem_euclid(12))).collect()
-    };
-    let is_like = |a: &Events, b: &Events| !a.is_empty() && 4 * a.intersection(b).count() >= a.len() + b.len();
-    let tops: Vec<_> = fills
-        .chunk_by(|a, b| a.start == b.start)
-        .filter_map(|g| g.iter().max_by_key(|n| n.pitch).copied())
-        .collect();
-    let heard: Vec<(Events, Events)> = line
-        .windows(2)
-        .map(|w| {
-            let at = w[0].start;
-            let inside = |from: i32, to: i32, notes: &[crate::note::Note]| {
-                let first = notes.partition_point(|n| n.start < from);
-                events(&notes[first..notes.partition_point(|n| n.start < to)], at)
-            };
-            (inside(at - BEFORE, at + 1, line), inside(at, w[1].start, &tops))
-        })
-        .collect();
-    let is_line = |own: &Events| {
-        let tones: std::collections::BTreeSet<i32> = own.iter().map(|e| e.1).collect();
-        own.len() > 2 && tones.len() > 1
-    };
-    let comes_back = |i: usize| {
-        let same: Vec<_> = heard
-            .iter()
-            .filter(|(before, own)| is_line(own) && is_like(before, &heard[i].0))
-            .collect();
-        (1..same.len()).any(|k| same[..k].iter().any(|other| is_like(&other.1, &same[k].1)))
-    };
-    line.windows(2)
-        .enumerate()
-        .map(|(i, w)| {
-            let from = w[0].start + w[0].duration;
-            Gap {
-                from,
-                to: w[1].start,
-                next: w[1].pitch,
-                is_answer: w[1].start - from > LONGEST || !heard[i].1.is_empty() && comes_back(i),
-            }
-        })
-        .filter(|g| g.to > g.from)
-        .collect()
-}
-
 /// Leaves out what makes a score full of notes without being missed: all but the top of what the band plays between the
 /// lines of the tune, and chords under its short notes.
 fn thin_sides(notes: &mut Notes, line: &[crate::note::Note], fills: &[crate::note::Note]) {
@@ -767,62 +706,71 @@ fn thin_sides(notes: &mut Notes, line: &[crate::note::Note], fills: &[crate::not
     });
 }
 
-/// Gives the right hand a held chord on the beat where the tune rests and the band only fills the time. An answer to
-/// the singer stays, as one line.
-fn plain_gaps(notes: &mut Notes, gaps: &[Gap], fills: &[crate::note::Note], song: &Song<'_>) {
-    for gap in gaps {
-        let filled: Vec<i32> = fills
-            .iter()
-            .map(|n| n.start)
-            .filter(|s| (gap.from..gap.to).contains(s))
-            .collect();
-        let inside: Vec<(i32, i32)> = notes.range((gap.from, 0)..(gap.to, 0)).map(|n| *n.0).collect();
-        let Some(&first) = filled.first() else {
-            // The upper one is what leads to the tune.
-            for (start, pitch) in inside {
-                if notes.contains_key(&(start, pitch + 1)) {
-                    notes.remove(&(start, pitch));
-                }
-            }
-            continue;
-        };
-        if gap.is_answer {
-            for key in inside.iter().filter(|k| k.0 > first && !filled.contains(&k.0)) {
-                notes.remove(key);
-            }
-            continue;
+/// The tune alone: what is sung, and the top of what the band plays where nobody sings. Any other note in its place would
+/// make the song hard to recognise.
+fn alone(band: &[crate::note::Note], sung: &[crate::note::Note], clock: &crate::sound::Clock) -> Notes {
+    /// From one sung note to the next. The singer only breathes in a shorter one.
+    const REST: i32 = 3 * TICKS;
+    let before = std::iter::once(None).chain(sung.iter().map(Some));
+    let after = sung.iter().map(Some).chain([None]);
+    let rests: Vec<_> = before
+        .zip(after)
+        .filter(|(a, b)| a.zip(*b).is_none_or(|(a, b)| b.start - a.start >= REST))
+        .map(|(a, b)| {
+            let from = a.map_or(i32::MIN, |n| n.start + n.duration);
+            // So far below the tune on both sides, it is the left hand's.
+            let lowest = a.zip(b).map_or(MIDDLE, |(a, b)| MIDDLE.max(a.pitch.min(b.pitch) - 12));
+            (from..b.map_or(i32::MAX, |n| n.start), lowest)
+        })
+        .collect();
+    let played = band.iter().filter_map(|n| {
+        let (rest, lowest) = rests.iter().find(|r| r.0.contains(&n.start))?;
+        // The bass with which the band returns after a stop is the left hand's, and so is its octave.
+        if n.pitch < *lowest && !crate::shorten::is_tune(n) {
+            return None;
         }
-        for key in &inside {
-            notes.remove(key);
+        let duration = n.duration.min(rest.end.saturating_sub(n.start));
+        Some(crate::note::Note { duration, ..*n })
+    });
+    let line = without_runs(&one_voice(&played.collect::<Vec<_>>()), clock);
+    let line = line.into_iter().chain(sung.iter().copied());
+    line.map(|n| ((n.start, n.pitch), n)).collect()
+}
+
+/// The top of these notes with one key at a time. What begins beside a held note is left out, unless the line goes on there.
+fn one_voice(notes: &[crate::note::Note]) -> Vec<crate::note::Note> {
+    let is_tune = crate::shorten::is_tune;
+    let mut line: Vec<crate::note::Note> = vec![];
+    for (start, group) in crate::note::group_by_start(notes) {
+        let top = group[group.len() - 1];
+        if let Some(held) = line.last_mut().filter(|n| n.start + n.duration > start) {
+            if (is_tune(&top), top.pitch) < (is_tune(held), held.pitch) {
+                continue;
+            }
+            held.duration = start - held.start;
         }
-        let begins = |at: &i32| song.bars.iter().any(|b| b.start == *at) || song.spans.iter().any(|s| s.0 == *at);
-        let on_beat = (gap.from + TICKS - 1).div_euclid(TICKS) * TICKS;
-        let times: Vec<i32> = (on_beat..=gap.to - HALF)
-            .step_by(TICKS as usize)
-            .filter(|at| (*at == on_beat || begins(at)) && !song.is_silent(*at))
-            .collect();
-        for (i, &at) in times.iter().enumerate() {
-            let Some(chord) = song.chord(at) else { continue };
-            let until = times.get(i + 1).copied().unwrap_or(gap.to).min(song.next_silence(at));
-            let is_in = |p: &i32| chord.tones.contains(&p.rem_euclid(12));
-            let mut pitches: Vec<i32> = vec![];
-            for p in (MIDDLE.max(gap.next - 12)..=gap.next).rev().filter(is_in) {
-                if pitches.len() < 2 && pitches.iter().all(|q| q - p > 1) {
-                    pitches.push(p);
-                }
+        line.push(top);
+    }
+    line
+}
+
+/// Of a run of an instrument that is too quick for a hand, the first key of each eighth stays. With fewer, the line no
+/// longer goes up and down where the song does.
+fn without_runs(line: &[crate::note::Note], clock: &crate::sound::Clock) -> Vec<crate::note::Note> {
+    let mut kept: Vec<crate::note::Note> = vec![];
+    for (i, n) in line.iter().enumerate() {
+        let is_quick = i.checked_sub(1).is_some_and(|i| {
+            let time = clock.seconds_at(n.start) - clock.seconds_at(line[i].start);
+            time < crate::heard::needed(f64::from((n.pitch - line[i].pitch).abs()))
+        });
+        match kept.last_mut() {
+            Some(last) if is_quick && last.start / HALF == n.start / HALF => {
+                last.duration = n.start + n.duration - last.start;
             }
-            for pitch in pitches {
-                let note = crate::note::Note {
-                    start: at,
-                    duration: until - at,
-                    pitch,
-                    velocity: 74,
-                    onset: 0.0,
-                };
-                notes.insert((at, pitch), note);
-            }
+            _ => kept.push(*n),
         }
     }
+    kept
 }
 
 /// Plays the accompaniment as far below the tune as the band is below the singer.
@@ -1134,8 +1082,6 @@ pub fn compose<T: crate::lead::Loudness>(lead: &crate::lead::Lead<T>) -> Option<
         .map(|&(a, b, _)| (a, b))
         .chain([(ending, i32::MAX)])
         .collect();
-    // Copies of the same notes in bars that are alike would all seem to come back.
-    let gaps = gaps(&line, &played);
     let right: std::collections::BTreeSet<_> = line.iter().chain(&between).map(|n| (n.start, n.pitch)).collect();
     let low = full.iter().flatten().map(|n| (n.start, n.pitch));
     let mut low: std::collections::BTreeSet<_> = low.filter(|k| !right.contains(k)).collect();
@@ -1170,16 +1116,23 @@ pub fn compose<T: crate::lead::Loudness>(lead: &crate::lead::Lead<T>) -> Option<
         balance(&mut notes, lead, &bars, &line, &between, last_chord);
         notes
     };
+    let clock = crate::sound::Clock::new(&slowing, tempo, crate::swing::STRAIGHT);
+    let voice: std::collections::BTreeSet<i32> = lead.vocal.iter().map(|n| rounded(n.0, &beats, SIXTEENTH)).collect();
+    let sung: Vec<_> = line.iter().filter(|n| voice.contains(&n.start)).copied().collect();
+    let mut right_of_easy = crate::note::Places::new();
     let easier = [crate::left::Density::Eased, crate::left::Density::Easy].map(|density| {
-        let mut notes: Notes = notes
-            .iter()
-            .filter(|n| !low.contains(n.0))
-            .map(|n| (*n.0, *n.1))
-            .collect();
-        thin_sides(&mut notes, &line, &between);
-        if density == crate::left::Density::Easy {
-            plain_gaps(&mut notes, &gaps, &between, &song);
-        }
+        let mut notes = if density == crate::left::Density::Easy {
+            let mut band: Vec<_> = line.iter().chain(&between).copied().collect();
+            band.sort_by_key(crate::note::place);
+            let alone = alone(&band, &sung, &clock);
+            right_of_easy = alone.keys().copied().collect();
+            alone
+        } else {
+            let mut notes = notes.clone();
+            notes.retain(|place, _| !low.contains(place));
+            thin_sides(&mut notes, &line, &between);
+            notes
+        };
         for (played, &bar) in hands(density).into_iter().zip(&bars) {
             for n in with_stops(played, bar, &[], &stops)
                 .into_iter()
@@ -1191,8 +1144,10 @@ pub fn compose<T: crate::lead::Loudness>(lead: &crate::lead::Lead<T>) -> Option<
         crate::heard::join_bars(&mut notes, &right, &bars, tempo);
         balanced(notes)
     });
+    let easy_left = easier[1].iter().map(crate::note::place);
     Some(crate::quantize::Quantized {
         notes: balanced(notes),
+        easy_left: Some(easy_left.filter(|p| !right_of_easy.contains(p)).collect()),
         easier: Some(easier),
         stops: silent,
         slowing,
@@ -1453,23 +1408,6 @@ mod tests {
     }
 
     #[test]
-    fn what_the_band_plays_is_an_answer_if_it_comes_back() {
-        let phrase = |from: i32, pitches: [i32; 3]| {
-            let fills = [(36, pitches[0]), (48, pitches[1]), (60, pitches[2])];
-            fills.map(|(at, pitch)| struck(from + at, pitch))
-        };
-        let line = [0, 24, 192, 216, 384].map(|at| struck(at, if at % 48 == 24 { 74 } else { 72 }));
-        let answers = |second: [i32; 3]| -> Vec<bool> {
-            let fills = [phrase(24, [76, 79, 77]), phrase(216, second)].concat();
-            let gaps = super::gaps(&line, &fills);
-            let long = gaps.iter().filter(|g| g.to - g.from > super::TICKS);
-            long.map(|g| g.is_answer).collect()
-        };
-        assert_eq!(answers([76, 79, 77]), [true, true]);
-        assert_eq!(answers([70, 82, 71]), [false, false]);
-    }
-
-    #[test]
     fn an_easier_version_has_less_beside_the_tune() {
         let line = [struck(0, 72), sung(24)];
         let fills = [struck(60, 64), struck(60, 69)];
@@ -1482,27 +1420,99 @@ mod tests {
     }
 
     #[test]
-    fn a_held_chord_takes_the_place_of_what_is_no_answer() {
-        let fills = [struck(18, 64), struck(30, 62), struck(54, 76)];
-        let plain = |is_answer: bool, others: &[crate::note::Note]| -> Vec<(i32, i32, i32)> {
-            let gap = super::Gap {
-                from: 12,
-                to: 66,
-                next: 72,
-                is_answer,
-            };
-            let all = [&fills[..if others.is_empty() { 3 } else { 0 }], others].concat();
-            let mut notes = all.iter().map(|n| ((n.start, n.pitch), *n)).collect();
-            with_song(&all[..0], |song| {
-                let fills = if others.is_empty() { &fills[..] } else { &[] };
-                super::plain_gaps(&mut notes, &[gap], fills, song);
-            });
-            notes.values().map(|n| (n.start, n.duration, n.pitch)).collect()
+    fn an_instrument_has_the_tune_only_where_nobody_sings() {
+        let notes = [
+            (0, 72),
+            (0, 67),
+            (18, 79),
+            (48, 76),
+            (60, 74),
+            (60, 69),
+            (120, 77),
+            (150, 72),
+            (150, 64),
+        ];
+        let notes = notes.map(|(at, pitch)| struck(at, pitch));
+        let sung = [struck(0, 72), struck(48, 76), struck(150, 72)];
+        let clock = crate::sound::Clock::new(&[], 0.5, crate::swing::STRAIGHT);
+        let alone: Vec<_> = super::alone(&notes, &sung, &clock).into_keys().collect();
+        assert_eq!(alone, [(0, 72), (48, 76), (60, 74), (120, 77), (150, 72)]);
+    }
+
+    #[test]
+    fn an_easy_right_hand_has_one_key_at_a_time() {
+        let note = |start, duration, pitch, is_tune| crate::note::Note {
+            duration,
+            velocity: if is_tune { 96 } else { 60 },
+            ..struck(start, pitch)
         };
-        assert_eq!(plain(false, &[]), [(24, 42, 67), (24, 42, 72)]);
-        assert_eq!(plain(true, &[]).len(), 3);
-        // Tones a semitone apart rub.
-        assert_eq!(plain(false, &[struck(24, 71), struck(24, 72)]), [(24, 12, 72)]);
+        let line = |notes: &[crate::note::Note]| -> Vec<(i32, i32, i32)> {
+            let line = super::one_voice(notes);
+            line.iter().map(|n| (n.start, n.duration, n.pitch)).collect()
+        };
+        // The held note is the line, whatever begins beside it.
+        let beside = [note(0, 96, 84, true), note(24, 24, 77, false), note(48, 24, 88, false)];
+        assert_eq!(line(&beside), [(0, 96, 84)]);
+        assert_eq!(line(&[note(0, 96, 84, false), note(24, 24, 77, false)]), [(0, 96, 84)]);
+        // The line goes on below a held tone of the band, and above one of its own kind.
+        assert_eq!(
+            line(&[note(0, 96, 84, false), note(24, 24, 77, true)]),
+            [(0, 24, 84), (24, 24, 77)]
+        );
+        assert_eq!(
+            line(&[note(0, 96, 72, false), note(24, 24, 77, false)]),
+            [(0, 24, 72), (24, 24, 77)]
+        );
+    }
+
+    #[test]
+    fn a_held_note_of_an_instrument_ends_where_the_singer_begins() {
+        let held = crate::note::Note {
+            duration: 96,
+            ..struck(96, 79)
+        };
+        let clock = crate::sound::Clock::new(&[], 0.5, crate::swing::STRAIGHT);
+        let alone = super::alone(&[held], &[struck(0, 72), struck(150, 72)], &clock);
+        assert_eq!(alone[&(96, 79)].duration, 54);
+        let bass = crate::note::Note {
+            velocity: 84,
+            ..struck(96, 49)
+        };
+        let alone = super::alone(&[bass], &[struck(0, 72)], &clock);
+        assert_eq!(alone.len(), 1);
+    }
+
+    #[test]
+    fn what_lies_far_below_the_tune_around_it_is_not_in_the_right_hand() {
+        let clock = crate::sound::Clock::new(&[], 0.5, crate::swing::STRAIGHT);
+        let band = [(36, 62), (48, 63)].map(|(at, pitch)| crate::note::Note {
+            velocity: 60,
+            ..struck(at, pitch)
+        });
+        let last = |pitch: i32| -> Vec<i32> {
+            let notes = super::alone(&band, &[struck(0, 79), struck(96, pitch)], &clock);
+            notes.into_keys().map(|k| k.1).collect()
+        };
+        assert_eq!(last(79), [79, 79]);
+        // The tune comes down to it.
+        assert_eq!(last(75), [79, 63, 75]);
+    }
+
+    #[test]
+    fn a_quick_run_of_an_instrument_goes_in_eighths() {
+        let run = (4..10).map(|i| crate::note::Note {
+            duration: super::SIXTEENTH,
+            ..struck(i * super::SIXTEENTH, 72 + i)
+        });
+        let line: Vec<_> = std::iter::once(struck(0, 72)).chain(run).collect();
+        let kept = |seconds: f64| -> Vec<(i32, i32)> {
+            let clock = crate::sound::Clock::new(&[], seconds, crate::swing::STRAIGHT);
+            let notes = super::without_runs(&line, &clock);
+            notes.iter().map(|n| (n.start, n.duration)).collect()
+        };
+        assert_eq!(kept(0.4), [(0, 12), (24, 12), (36, 12), (48, 12)]);
+        // There is time for them in a slower song.
+        assert_eq!(kept(0.8).len(), 7);
     }
 
     #[test]

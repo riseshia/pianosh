@@ -60,6 +60,11 @@ pub fn rest(notes: &mut Vec<crate::note::Note>, silences: &[(i32, i32)]) {
     }
 }
 
+/// The right hand and the left one, which has these places.
+pub(crate) fn parted(notes: &[crate::note::Note], left: &crate::note::Places) -> crate::arrange::HandPair {
+    notes.iter().partition(|n| !left.contains(&crate::note::place(n)))
+}
+
 /// Where both hands rest for a beat or more between two notes.
 pub fn silences(right: &[crate::note::Note], left: &[crate::note::Note]) -> Vec<(i32, i32)> {
     let mut notes: Vec<_> = right

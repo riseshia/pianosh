@@ -19,6 +19,9 @@ pub struct Song {
     /// Which of the `notes` the left hand plays, if that is known. Otherwise it has to be guessed from what is in reach.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub left: Option<crate::note::Places>,
+    /// The same for the notes of **Easy**. The tune is all that its right hand plays then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub easy_left: Option<crate::note::Places>,
     pub bars: Vec<crate::note::Bar>,
     pub seconds_per_beat: f64,
     /// Seconds from the first beat to the last.
@@ -51,8 +54,7 @@ impl Song {
         let Some(places) = &self.left else {
             return crate::restyle::full_hands(&self.notes, self.tune.as_ref());
         };
-        let is_right = |n: &crate::note::Note| !places.contains(&crate::note::place(n));
-        self.notes.iter().copied().partition(is_right)
+        crate::note::parted(&self.notes, places)
     }
 
     /// The chord that was heard at a position, or the next one before the first.
@@ -1107,6 +1109,7 @@ mod tests {
             name: String::new(),
             notes: notes.clone(),
             easier: Some([notes.clone(), notes]),
+            easy_left: None,
             heard: None,
             left: None,
             bars,

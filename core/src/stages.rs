@@ -23,9 +23,11 @@ impl Maker<'_> {
 
     /// The `i`th easier version that came with the song, or all of it if there is none, with less in its chords.
     fn thinner(&self, i: usize, how: crate::voicing::Thinner) -> crate::arrange::HandPair {
-        let (right, left) = match &self.song.easier {
-            Some(versions) => crate::restyle::full_hands(&versions[i], self.song.tune.as_ref()),
-            None => self.full.clone(),
+        let places = self.song.easy_left.as_ref().filter(|_| i == 1);
+        let (right, left) = match (&self.song.easier, places) {
+            (Some(versions), Some(places)) => crate::note::parted(&versions[i], places),
+            (Some(versions), None) => crate::restyle::full_hands(&versions[i], self.song.tune.as_ref()),
+            _ => self.full.clone(),
         };
         crate::voicing::thinner(&right, &left, &self.song.bars, self.sung, how)
     }
@@ -43,7 +45,10 @@ impl Maker<'_> {
         } else {
             vec![]
         };
-        let tune = [&self.tune[..], &helped].concat();
+        // A run that is held as one key is no note of the original.
+        let is_alone = self.song.easy_left.is_some() && place == crate::ease::Place::Bar;
+        let own = if is_alone { &hands.0[..] } else { &[] };
+        let tune = [&self.tune[..], &helped, own].concat();
         crate::ease::ease(&player, &hands.0, &hands.1, &self.song.bars, &tune, &self.song.harmony)
     }
 
@@ -164,6 +169,12 @@ pub fn stages(
                     without_fast_leaps(song, plain, &mut left, &own);
                 }
                 let cut = |hand| cut_at_stops(&song.stops, notes, hand);
+                let right = match (&song.easier, &song.easy_left) {
+                    (Some([_, easy]), Some(_)) if stage == crate::restyle::EASY => {
+                        one_key(&right, &easy.iter().map(crate::note::place).collect(), &places)
+                    }
+                    _ => right,
+                };
                 return (cut(right), cut(left));
             }
             let (right, left) = changed_alike(full, &hands, &song.bars, &places);
@@ -177,6 +188,33 @@ pub fn stages(
         stages[former] = stages[crate::restyle::EASY].clone();
     }
     stages
+}
+
+/// One key at a time for the right hand of **Easy**. Bars that are alike get the same notes, but what is held into or over
+/// them is not alike. What was `written` at its place begins there, and another note only if nothing sounds.
+fn one_key(
+    right: &[crate::note::Note],
+    written: &crate::note::Places,
+    sung: &crate::note::Places,
+) -> Vec<crate::note::Note> {
+    let is_in = |places: &crate::note::Places, n: &crate::note::Note| places.contains(&crate::note::place(n));
+    let mut line: Vec<crate::note::Note> = vec![];
+    for (start, group) in crate::note::group_by_start(right) {
+        let Some(first) = group
+            .into_iter()
+            .max_by_key(|n| (is_in(sung, n), is_in(written, n), n.pitch))
+        else {
+            continue;
+        };
+        if let Some(held) = line.last_mut().filter(|n| n.start + n.duration > start) {
+            if !is_in(written, &first) {
+                continue;
+            }
+            held.duration = start - held.start;
+        }
+        line.push(first);
+    }
+    line
 }
 
 /// What a left hand plays of the tune, and the top of what it plays above the middle.
@@ -385,6 +423,7 @@ mod tests {
             name: String::new(),
             notes: vec![note(0, 12, 72)],
             easier: None,
+            easy_left: None,
             heard: None,
             left: None,
             bars: vec![crate::note::Bar { start: 0, beats: 4 }],
@@ -433,6 +472,69 @@ mod tests {
         };
         let hand = [note(0, 47), note(24, 54), note(48, 54), note(48, 63), note(48, 66)];
         assert_eq!(super::line(&hand), [note(48, 66)]);
+    }
+
+    #[test]
+    fn what_a_bar_has_from_one_alike_is_no_second_voice() {
+        let right = [
+            note(0, 120, 77),
+            note(72, 24, 72),
+            note(96, 24, 74),
+            note(96, 24, 79),
+            note(132, 12, 72),
+        ];
+        let places = |notes: &[usize]| notes.iter().map(|i| crate::note::place(&right[*i])).collect();
+        let line = |written: &[usize], sung: &[usize]| -> Vec<(i32, i32, i32)> {
+            let line = super::one_key(&right, &places(written), &places(sung));
+            line.iter().map(|n| (n.start, n.duration, n.pitch)).collect()
+        };
+        // The upbeat is from another bar, and the long note was shorter here. The singer goes before a higher key.
+        let expected = [(0, 96, 77), (96, 24, 74), (132, 12, 72)];
+        assert_eq!(line(&[0, 2, 3], &[2]), expected);
+        assert_eq!(line(&[0], &[]), [(0, 120, 77), (132, 12, 72)]);
+    }
+
+    #[test]
+    fn a_low_line_stays_in_the_right_hand_of_easy() {
+        let line = |from: i32| [(0, 24), (36, 12), (48, 12)].map(|(at, length)| (from + at, length));
+        let (mut heard, mut easy, mut left) = (vec![], vec![], crate::note::Places::new());
+        for bar in (0..4).map(|i| i * 96) {
+            let tune = |(start, length)| crate::note::Note {
+                velocity: 96,
+                ..note(start, length, 59)
+            };
+            // What was a run is one key in the easy version.
+            heard.extend([(bar, 6), (bar + 6, 6), (bar + 12, 12)].map(tune));
+            heard.extend(line(bar)[1..].iter().copied().map(tune));
+            easy.extend(line(bar).map(tune));
+            for notes in [&mut heard, &mut easy] {
+                notes.push(note(bar, 36, 47));
+            }
+            left.insert((bar, 47));
+        }
+        let easy_hands = |easy_left: Option<crate::note::Places>| {
+            let song = crate::session::Song {
+                notes: heard.clone(),
+                easier: Some([heard.clone(), easy.clone()]),
+                easy_left,
+                bars: (0..4)
+                    .map(|i| crate::note::Bar {
+                        start: i * 96,
+                        beats: 4,
+                    })
+                    .collect(),
+                duration: 8.0,
+                ..song()
+            };
+            let full = song.hands();
+            let melody = crate::arrange::melody_of(&full.0, None);
+            let stages = super::stages(&song, &full, &melody, crate::hand::Size::default());
+            let hands = stages[crate::restyle::EASY].clone();
+            [hands.0, hands.1].map(|h| h.iter().map(crate::note::place).collect::<crate::note::Places>())
+        };
+        let all: crate::note::Places = (0..4).flat_map(|i| line(i * 96)).map(|n| (n.0, 59)).collect();
+        assert_eq!(easy_hands(Some(left.clone())), [all.clone(), left]);
+        assert_ne!(easy_hands(None)[0], all);
     }
 
     #[test]

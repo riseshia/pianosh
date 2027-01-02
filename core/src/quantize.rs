@@ -29,6 +29,9 @@ pub struct Quantized {
     pub easier: Option<[Vec<crate::note::Note>; 2]>,
     /// As in `Song`.
     #[serde(skip)]
+    pub easy_left: Option<crate::note::Places>,
+    /// As in `Song`.
+    #[serde(skip)]
     pub stops: Vec<(i32, i32)>,
     /// As in `Song`, but measured from the usual tempo.
     #[serde(skip)]
@@ -280,6 +283,7 @@ pub fn quantize(input: &Transcription) -> Option<Quantized> {
     }
     Some(Quantized {
         easier: None,
+        easy_left: None,
         stops: vec![],
         slowing: vec![],
         notes: result.into_values().collect(),

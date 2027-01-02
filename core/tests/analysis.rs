@@ -39,6 +39,7 @@ fn shared(song: impl serde::Serialize, arranged: bool) -> serde_json::Value {
         fields.remove("swing");
         fields.remove("paces");
         fields.remove("easier");
+        fields.remove("easy_left");
         fields.remove("heard");
         fields.remove("stops");
         fields.remove("harmony");

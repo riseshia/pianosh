@@ -177,7 +177,11 @@ pub fn judge(lead: &crate::score::Lead, song: &scoregen_core::session::Song, wit
         if i < crate::arranged::FAITHFUL {
             faults.extend(crate::arranged::blurred(&score, &session, shown, &played));
             if i > 0 {
-                faults.extend(crate::arranged::lost_line(&score, before));
+                let clock = scoregen_core::sound::Clock::new(&song.slowing, song.seconds_per_beat, song.swing);
+                let seconds = |at: i32| clock.seconds_at(at);
+                let is_easy = stage == scoregen_core::restyle::EASY;
+                let easy = is_easy.then_some((&hands.0[..], &seconds as &dyn Fn(i32) -> f64));
+                faults.extend(crate::arranged::lost_line(&score, before, easy));
                 faults.extend(crate::arranged::lost_rhythm(&score, before, &hands));
                 let share = crate::arranged::rhythm_kept(&score, before, &hands);
                 let name = format!("attacks of the left hand kept in {name}");

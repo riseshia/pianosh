@@ -5,6 +5,7 @@ fn song(name: &str, score: crate::quantize::Quantized) -> crate::session::Song {
         easier: score.easier,
         heard: None,
         left: None,
+        easy_left: score.easy_left,
         stops: score.stops,
         bars: score.bars,
         seconds_per_beat: crate::quantize::interval(&score.beats),
@@ -300,6 +301,14 @@ pub fn short_version(
             .left
             .as_ref()
             .map(|_| carried(&full.hands().1).iter().map(crate::note::place).collect()),
+        easy_left: full
+            .easy_left
+            .as_ref()
+            .zip(full.easier.as_ref())
+            .map(|(places, [_, easy])| {
+                let (_, left) = crate::note::parted(easy, places);
+                carried(&left).iter().map(crate::note::place).collect()
+            }),
         stops,
         notes: carried(&full.notes),
         seconds_per_beat: crate::quantize::interval(&cut.beats),
@@ -336,6 +345,7 @@ mod tests {
             super::paces(&crate::quantize::Quantized {
                 notes: vec![],
                 easier: None,
+                easy_left: None,
                 slowing: vec![],
                 stops: vec![],
                 bars,

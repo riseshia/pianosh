@@ -2,6 +2,9 @@
 
 type Hands = scoregen_core::arrange::HandPair;
 
+/// A right hand that may hold one key instead of a run, and the second in which a tick sounds.
+type Runs<'a> = (&'a [scoregen_core::note::Note], &'a dyn Fn(i32) -> f64);
+
 pub const SIZE: scoregen_core::hand::Size = scoregen_core::hand::Size { span: 20.0 };
 /// What a player is offered, with the names in the app.
 pub const VERSIONS: [(&str, usize); 6] = [
@@ -54,12 +57,36 @@ pub fn lost_tune(score: &crate::score::Score<'_>, original: &Hands) -> Vec<crate
         .collect()
 }
 
-/// Notes of the tune of the instruments that this version has in another octave or not at all.
-pub fn lost_line(score: &crate::score::Score<'_>, original: &Hands) -> Vec<crate::score::Fault> {
+/// Notes of the tune of the instruments that this version has in another octave or not at all. An easy one holds the first
+/// note in an eighth with its right hand instead of a run.
+pub fn lost_line(
+    score: &crate::score::Score<'_>,
+    original: &Hands,
+    easy: Option<Runs<'_>>,
+) -> Vec<crate::score::Fault> {
     let played: std::collections::BTreeSet<_> = score.notes.iter().map(|n| (n.start, n.pitch)).collect();
     let mut bars = std::collections::BTreeMap::<usize, (f64, usize)>::new();
     let line = original.0.iter().chain(&original.1).filter(|n| n.velocity == 96);
-    for n in line.filter(|n| !score.is_tune(n) && !played.contains(&(n.start, n.pitch))) {
+    let mut line: Vec<_> = line.filter(|n| !score.is_tune(n)).collect();
+    line.sort_by_key(|n| n.start);
+    let is_held = |i: usize| {
+        let Some((right, at)) = easy else { return false };
+        let eighth = |n: &scoregen_core::note::Note| n.start / (scoregen_core::note::TICKS / 2);
+        let is_quick = |w: &[&scoregen_core::note::Note]| {
+            let needed = scoregen_core::heard::needed(f64::from((w[1].pitch - w[0].pitch).abs()));
+            eighth(w[0]) == eighth(line[i]) && at(w[1].start) - at(w[0].start) < needed
+        };
+        let run = line[..=i].windows(2).rev().take_while(|w| is_quick(w)).count();
+        let first = line[i - run];
+        let is_first = |n: &&scoregen_core::note::Note| (n.start, n.pitch) == (first.start, first.pitch);
+        let mut kept = right.iter().filter(is_first);
+        run > 0 && kept.any(|n| n.start + n.duration > line[i].start)
+    };
+    for (_, n) in line
+        .iter()
+        .enumerate()
+        .filter(|&(i, n)| !played.contains(&(n.start, n.pitch)) && !is_held(i))
+    {
         let at = beat(n.start);
         bars.entry(score.bar(at)).or_insert((at, 0)).1 += 1;
     }

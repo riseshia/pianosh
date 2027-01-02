@@ -205,30 +205,11 @@ fn figures_of_the_band_are_played_where_nobody_sings() {
     }
     let (lead, song) = converted(lead);
     let judgement = crate::judged::judge(&lead, &song, &crate::judged::Witnesses::default());
-    // Heard only once, the answer is no part of the song that an easy version has to keep.
-    let missing = ["easy: figure of the band missing in bar 10, 0 of 2 played"];
-    assert_eq!(
-        faults(&judgement, &["figure of the band missing", "empty bar"]),
-        missing
-    );
+    assert_none(&judgement, &["figure of the band missing", "empty bar"]);
     let session = crate::arranged::session(&song);
-    let held = between(
-        &crate::arranged::version(&session, scoregen_core::restyle::EASY),
-        10,
-        0.0,
-        4.0,
-    );
-    assert!(
-        held.iter()
-            .any(|n| n.pitch >= 58 && n.start % 24 == 0 && n.duration >= 24)
-    );
     for (name, stage) in &crate::arranged::VERSIONS[..crate::arranged::FAITHFUL] {
         let hands = crate::arranged::version(&session, *stage);
-        let is_kept = |bar: usize| bar == 2 || *stage != scoregen_core::restyle::EASY;
         for (bar, beat, pitch) in [(2, 0.0, 76), (2, 2.0, 84), (10, 2.0, 77), (10, 2.5, 81)] {
-            if !is_kept(bar) {
-                continue;
-            }
             let there = between(&hands, bar, beat, beat + 0.1);
             assert!(there.iter().any(|n| n.pitch == pitch), "{name}: {pitch} in bar {bar}");
         }
@@ -1194,6 +1175,12 @@ fn a_short_version_closes_with_the_last_chord_and_without_the_run_over_it() {
         assert!(chord.iter().any(|n| n.pitch < 58));
         assert!(chord.iter().any(|n| (n.pitch, n.velocity) == (72, 96)));
     }
+    // The hands of its easy version are known as well.
+    let places = short.easy_left.as_ref().expect("the left hand of Easy");
+    let easy = &short.easier.as_ref().expect("easier versions")[1];
+    let left = easy.iter().filter(|n| places.contains(&(n.start, n.pitch)));
+    assert!(left.clone().count() == places.len() && left.clone().all(|n| n.velocity < 96));
+    assert!(places.len() > short.bars.len() && places.len() < easy.len());
     // What goes before is that of the song.
     let from = 83 * 96;
     let before = |song: &Song, from: i32| -> Vec<_> {
@@ -1839,6 +1826,45 @@ mod the_judge {
         assert_eq!(slight[0].version, "easy");
         // Below this there is nothing left to do.
         assert!(crate::arranged::not_easier(&names, &[0.6, 0.6, 0.6], &of(&original)).is_empty());
+    }
+
+    #[test]
+    fn a_run_may_be_held_in_an_easy_version_and_nothing_else() {
+        let (lead, song) = super::converted(super::song());
+        let tune = |beat: f64, length: f64, pitch: i32| scoregen_core::note::Note {
+            velocity: 96,
+            ..note(3, beat, length, pitch)
+        };
+        // A slow line in the first two beats and a run in the third.
+        let slow = [tune(0.0, 0.5, 90), tune(0.5, 0.5, 91)];
+        let run = (0..4).map(|i| tune(2.0 + f64::from(i) / 4.0, 0.25, 90 + i));
+        let original = (slow.into_iter().chain(run).collect::<Vec<_>>(), vec![]);
+        let lost_by = |hands: scoregen_core::arrange::HandPair, is_easy: bool| -> Vec<String> {
+            let score = crate::score::Score::new("", &lead, &song, &hands);
+            let seconds = |at: i32| f64::from(at) * 0.4 / 24.0;
+            let easy = is_easy.then_some((&hands.0[..], &seconds as &dyn Fn(i32) -> f64));
+            let faults = crate::arranged::lost_line(&score, &original, easy);
+            faults.iter().map(|f| f.detail.clone()).collect()
+        };
+        let lost = |right, is_easy| lost_by((right, vec![]), is_easy);
+        let held = [slow[0], slow[1], tune(2.0, 0.5, 90), tune(2.5, 0.5, 92)];
+        assert_eq!(lost(held.into(), true), [""; 0]);
+        assert_eq!(lost(held.into(), false), ["2 notes"]);
+        // One key a beat is too little of it.
+        assert_eq!(lost(vec![slow[0], slow[1], tune(2.0, 1.0, 90)], true), ["2 notes"]);
+        // It has to be held, and from the first note on.
+        assert_eq!(
+            lost(vec![slow[0], slow[1], tune(2.0, 0.25, 90), held[3]], true),
+            ["1 notes"]
+        );
+        assert_eq!(
+            lost(vec![slow[0], slow[1], tune(2.0, 0.5, 84), held[3]], true),
+            ["2 notes"]
+        );
+        // The same keys in the left hand are accompaniment.
+        assert_eq!(lost_by((slow.into(), vec![held[2], held[3]]), true), ["2 notes"]);
+        // There was time for this one.
+        assert_eq!(lost(vec![tune(0.0, 1.0, 90), held[2], held[3]], true), ["1 notes"]);
     }
 
     #[test]
