@@ -1116,7 +1116,8 @@ pub fn compose<T: crate::lead::Loudness>(lead: &crate::lead::Lead<T>) -> Option<
         balance(&mut notes, lead, &bars, &line, &between, last_chord);
         notes
     };
-    let clock = crate::sound::Clock::new(&slowing, tempo, crate::swing::STRAIGHT);
+    let swing = crate::swing::swing(&beats, &lead.bass_onsets);
+    let clock = crate::sound::Clock::new(&slowing, tempo, swing);
     let voice: std::collections::BTreeSet<i32> = lead.vocal.iter().map(|n| rounded(n.0, &beats, SIXTEENTH)).collect();
     let sung: Vec<_> = line.iter().filter(|n| voice.contains(&n.start)).copied().collect();
     let mut right_of_easy = crate::note::Places::new();
