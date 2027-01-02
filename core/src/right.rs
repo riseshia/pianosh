@@ -148,8 +148,8 @@ impl Layout<'_> {
             .collect()
     }
 
-    /// A fill is one line in one register or a held chord. Strokes that hop, turn to and fro or beat one tone were
-    /// strummed, and a piano only makes noise of that.
+    /// A fill is one line in one register or a held chord. Strokes that hop or beat one tone were strummed, and a piano
+    /// only makes noise of that.
     fn between(&self, fills: &[crate::note::Note]) -> Vec<crate::note::Note> {
         /// A step within this time has to lie under the hand.
         const QUICK: i32 = 3 * TICKS / 2;
@@ -159,24 +159,14 @@ impl Layout<'_> {
         let mut notes = vec![];
         for figure in groups.chunk_by(|a, b| b.0 - a.0 <= TOGETHER && next_sung(a.0) > b.0) {
             let tops: Vec<crate::note::Note> = figure.iter().map(|(_, g)| g[g.len() - 1]).collect();
-            if tops.len() < 2 {
-                continue;
-            }
             let steps: Vec<(i32, i32)> = tops
                 .windows(2)
                 .map(|w| (w[1].pitch - w[0].pitch, w[1].start - w[0].start))
                 .collect();
-            let moves: Vec<i32> = steps.iter().map(|s| s.0).filter(|s| *s != 0).collect();
-            let turns = moves
-                .windows(2)
-                .filter(|w| w[0] * w[1] < 0 && w[0].abs() > 2 && w[1].abs() > 2);
-            let leaps = steps.iter().filter(|(step, time)| step.abs() > STEP && *time <= QUICK);
-            let leaps: Vec<i32> = leaps.map(|(step, _)| step.abs()).collect();
-            let is_line = !moves.is_empty()
-                && turns.count() <= 1
-                && 2 * (steps.len() - moves.len()) <= steps.len()
-                // One that leads into the tune often leaps once.
-                && (leaps.is_empty() || leaps.len() == 1 && leaps[0] <= 12 && tops.len() > 3);
+            let repeated = steps.iter().filter(|s| s.0 == 0).count();
+            let is_line = !steps.is_empty()
+                && 2 * repeated <= steps.len()
+                && steps.iter().all(|(step, time)| step.abs() <= STEP || *time > QUICK);
             if is_line {
                 notes.extend(&figure[0].1[..figure[0].1.len() - 1]);
                 notes.extend(tops);
@@ -191,7 +181,7 @@ impl Layout<'_> {
         notes
     }
 
-    /// The last notes before a line that an instrument takes over from the singer, as far as the original has them.
+    /// The last notes before a line that an instrument takes over from the singer.
     fn upbeats(&self, lead: &crate::lead::Lead<impl crate::lead::Loudness>, beats: &[f64]) -> Vec<crate::note::Note> {
         const MOST: usize = 2;
         let line = lead.instrumental.iter();
@@ -215,10 +205,7 @@ impl Layout<'_> {
                 next = start;
             }
         }
-        let is_same = |o: &crate::note::Note, n: &crate::note::Note| {
-            (o.start - n.start).abs() < TICKS / 4 && (o.pitch - n.pitch) % 12 == 0
-        };
-        notes.retain(|n| self.original.0.iter().any(|o| is_same(o, n)) && !self.meets_left(n.pitch, n.start));
+        notes.retain(|n| !self.meets_left(n.pitch, n.start));
         notes
     }
 
@@ -228,8 +215,7 @@ impl Layout<'_> {
         let tops: Vec<i32> = strokes.iter().map(|(_, g)| g[g.len() - 1].pitch).collect();
         let fits = |p: i32| self.is_chord_tone(p, strokes[0].0);
         let count = |p: i32| tops.iter().filter(|top| **top == p).count();
-        // A tone beside the chord that the band insists on is part of the song.
-        let top = tops.iter().copied().filter(|p| fits(*p) || 2 * count(*p) > tops.len());
+        let top = tops.iter().copied().filter(|p| fits(*p));
         let top = top.max_by_key(|p| (count(*p), -(p - tops[0]).abs())).unwrap_or(tops[0]);
         let has_top = |g: &[crate::note::Note]| g.iter().any(|n| (n.pitch - top) % 12 == 0);
         let start = strokes.iter().find(|(_, g)| has_top(g)).map_or(strokes[0].0, |s| s.0);
@@ -667,8 +653,7 @@ mod tests {
         let upbeat = |pitch: i32| {
             let mut lead = lead(&[(0.0, 2.9, 72)], &[("verse", 0.1)]);
             lead.instrumental = vec![(3.0, 3.5, pitch), (3.5, 4.0, 76), (4.0, 6.0, 79)];
-            let mut song = heard(&lead);
-            song.notes.extend([note(72, 12, pitch), note(84, 12, 76)]);
+            let song = heard(&lead);
             let beats = crate::lead::edges(&lead.beats).unwrap();
             let layout = crate::right::Layout::new(&song, &lead, &beats, &[]);
             let notes = layout.upbeats(&lead, &beats);
@@ -679,25 +664,12 @@ mod tests {
     }
 
     #[test]
-    fn a_fill_may_leap_once_on_its_way_into_the_tune() {
-        let run = [(0, [65, 69]), (12, [74, 78]), (24, [71, 74]), (36, [69, 73])];
-        let found = held(&run, &[(0.0, 16.0, [0, 4, 7])]);
-        assert_eq!(found, [(0, 65), (0, 69), (12, 78), (24, 74), (36, 73)]);
-    }
-
-    #[test]
     fn a_held_chord_is_struck_again_where_the_chord_changes() {
         let strokes = [0, 12, 24, 36].map(|at| (at, [72, 76])).to_vec();
         let later = [96, 108].map(|at| (at, [69, 77]));
         let strokes = [strokes, vec![(48, [72, 76]), (72, [72, 76])], later.to_vec()].concat();
         let found = held(&strokes, &[(0.0, 4.0, [0, 4, 7]), (4.0, 16.0, [5, 9, 0])]);
         assert_eq!(found, [(0, 72), (0, 76), (96, 69), (96, 77)]);
-    }
-
-    #[test]
-    fn a_tone_beside_the_chord_that_the_band_insists_on_stays_on_top() {
-        let strokes = [(0, [72, 76]), (12, [76, 81]), (24, [76, 81]), (36, [76, 81])];
-        assert_eq!(held(&strokes, &[(0.0, 16.0, [0, 4, 7])]), [(12, 76), (12, 81)]);
     }
 
     #[test]
