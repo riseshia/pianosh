@@ -277,12 +277,15 @@ fn pieces(groups: &[(i32, Vec<crate::note::Note>)], end_of_piece: i32) -> Vec<Pi
 }
 
 /// The fewest symbols that add up to this many ticks. Off the beat the short ones come first, up to the beat.
-fn values(start: i32, ticks: i32) -> Vec<Value> {
+fn values(start: i32, ticks: i32, beats: i32, rest: bool) -> Vec<Value> {
+    // In printed scores, rests show the beats: one longer than a beat has a dot only where beats are counted in threes.
+    let hides_beats =
+        |v: &Value| rest && v.dots > 0 && v.ticks > TICKS && (beats % 3 != 0 || v.ticks % (3 * TICKS) != 0);
     let mut fewest: Vec<Option<Vec<Value>>> = vec![Some(vec![])];
     for sum in 1..=ticks as usize {
         let best = VALUES
             .iter()
-            .filter(|v| v.ticks as usize <= sum)
+            .filter(|v| v.ticks as usize <= sum && !hides_beats(v))
             .filter_map(|v| {
                 let mut chosen = fewest[sum - v.ticks as usize].clone()?;
                 chosen.push(*v);
@@ -326,7 +329,7 @@ fn symbols(
             .flat_map(|w| crate::layout::written_segments(w[0], w[1], bar.beats, piece.notes.is_empty()));
         for (from, to) in segments {
             let mut at = from;
-            for value in values(from, to - from) {
+            for value in values(from, to - from, bar.beats, piece.notes.is_empty()) {
                 let tied_before = !piece.notes.is_empty() && piece.start < bar.start + at;
                 let sounding = piece.notes.iter().filter(|n| piece.end_of(n.pitch) > bar.start + at);
                 let notes = sounding.map(|n| Printed {

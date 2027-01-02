@@ -96,9 +96,10 @@ fn places_where_notes_are_gone_are_marked() {
 
 #[test]
 fn note_over_the_bar_line_is_tied() {
-    let symbols = written(&[note(72, 48, 72), note(120, 72, 74)], 2);
-    assert!(symbols[1].contains("<tie type=\"start\"/>") && !symbols[1].contains("<tie type=\"stop\"/>"));
-    assert!(symbols[2].contains("<tie type=\"stop\"/>") && !symbols[2].contains("<tie type=\"start\"/>"));
+    let mut symbols = written(&[note(72, 48, 72), note(120, 72, 74)], 2);
+    symbols.retain(|s| !s.contains("<rest/>"));
+    assert!(symbols[0].contains("<tie type=\"start\"/>") && !symbols[0].contains("<tie type=\"stop\"/>"));
+    assert!(symbols[1].contains("<tie type=\"stop\"/>") && !symbols[1].contains("<tie type=\"start\"/>"));
     assert_eq!(count(&symbols, "<tie "), 2);
 }
 
@@ -122,6 +123,53 @@ fn no_dotted_quarter_hides_the_middle_of_the_bar() {
         assert_eq!(symbols_of(start, duration, 4), [duration]);
     }
     assert_eq!(symbols_of(24, 60, 4), [48, 12]);
+}
+
+#[test]
+fn rests_longer_than_a_beat_have_no_dot() {
+    let rests = |start: i32, end: i32| {
+        let notes = [note(0, start, 72), note(end, 96 - end, 74)];
+        let symbols = written(if start == 0 { &notes[1..] } else { &notes }, 1);
+        let rests = symbols.iter().filter(|s| s.contains("<rest/>"));
+        rests
+            .map(|s| {
+                assert!(!s.contains("<dot/>"));
+                let (_, rest) = s.split_once("<duration>").unwrap();
+                rest.split_once('<').unwrap().0.parse().unwrap()
+            })
+            .collect::<Vec<i32>>()
+    };
+    assert_eq!(rests(0, 36), [24, 12]);
+    assert_eq!(rests(24, 60), [24, 12]);
+    assert_eq!(rests(48, 84), [24, 12]);
+    assert_eq!(rests(0, 72), [48, 24]);
+    // Notes keep theirs.
+    assert_eq!(count(&written(&[note(0, 36, 72), note(36, 60, 74)], 1), "<dot/>"), 1);
+}
+
+#[test]
+fn a_silent_bar_of_three_beats_has_one_rest() {
+    let bars = [scoregen_core::note::Bar { start: 0, beats: 3 }];
+    let xml = scoregen_core::score::Score {
+        title: "",
+        right: &[note(0, 72, 72)],
+        left: &[],
+        bars: &bars,
+        signatures: &[0],
+        seconds_per_beat: 0.5,
+        shown: 0..1,
+        slowing: &[],
+        paces: &[],
+        pedal: &[],
+        swings: false,
+        against: None,
+        fingers_for: None,
+        harmony: &[],
+        chords: &[],
+        sections: &[],
+    }
+    .to_musicxml();
+    assert_eq!(xml.matches("<rest/><duration>72</duration>").count(), 1);
 }
 
 #[test]
