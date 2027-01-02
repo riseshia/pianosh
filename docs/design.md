@@ -203,6 +203,10 @@ To see the hands play in 3D, run the following command and open the page that it
 cargo run --release -p scoregen-core --example hand
 ```
 
+### What the player can show or hide
+
+The **View** button of the editor shows or hides chord names, finger numbers and section letters. The choice holds for all songs and for the files that are saved. Each of the three is stored only once the player has changed it, so that what is shown at first can still change for everybody else. A score that lacks the chords or the sections for one of them says why (`Lacking` in `app/src/library.rs`). A new score is only suggested if one is on offer and chords were heard in the recording.
+
 ### Finger numbers
 
 If the player wants them, `core/src/finger_numbers.rs` prints the fingers of this model for the hand span in the settings. It follows printed music, where a number says where the hand goes and the rest follows from it. The first note, and the first after a rest of a beat, get one. After that, a note gets one only if another finger lies over its key than readers would expect from the notes before: where the thumb passes under, where the hand moves or opens, or where a key is struck again with another finger. A chord gets none if it is no wider than a fifth, or if the thumb and the little finger take its outer keys. A move that was there in the last four bars gets none either.

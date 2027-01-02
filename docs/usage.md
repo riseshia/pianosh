@@ -77,18 +77,6 @@ Difficulty ratings and the **A little easier** and **Easy** arrangements depend 
 
 ![Settings screen](images/settings.png)
 
-### Finger numbers (experimental)
-
-To see which fingers to use, tick **Show finger numbers in the score** in the settings. Only places where the hand moves, or where the fingers do not simply run on, get a number. The app guesses the fingers for your hand span, so use others where they feel wrong. Files that you save have the numbers too.
-
-### Chord names
-
-To see names such as C, Am or G/B above the score, tick **Show chord names above the score** in the settings. A name is written where the chord changes and holds until the next one. The app hears the chords in the song, so a few may be wrong. Piano recordings have no names, and neither have songs converted with a version that did not store the chords yet. For those songs, [make a new score](#get-a-new-score-after-an-update). Files that you save have the names too.
-
-### Section letters
-
-A letter in a box marks where a section begins in the score, as in the bar at the top of the window. Sections with the same letter have the same melody. Where it fits, a new line begins with the section. Piano recordings have no such letters. To leave them out of the score and the files that you save, clear **Show section letters in the score** in the settings.
-
 ## Add a song
 
 1. Drop an audio file on the song list, or click the drop area and choose a file.
@@ -180,6 +168,18 @@ The number next to each arrangement is its estimated difficulty. It goes up to 2
 ![A section selected together with its repeat](images/section.png)
 
 Sections also have **Other styles**, which are alternative accompaniments. Click **Show more styles** to generate three more.
+
+## Choose what the score shows
+
+Click **View** at the top right, the button with the eye, and tick what you want to see. In a narrow window the button has only the eye. The choice applies to all songs, and to the PDF and MusicXML files that you save.
+
+| Name | What you see |
+|---|---|
+| Chord names | Names such as C, Am or G/B above the score, where the chord changes. Each holds until the next one. The app hears the chords in the song, so a few may be wrong |
+| Finger numbers | Which fingers to use, only where the hand moves or the fingers do not simply run on. The app guesses them for your [hand span](#set-your-hand-span), so use others where they feel wrong |
+| Section letters | A letter in a box where a section begins, as in the bar at the top of the window. Where it fits, a new line begins there too |
+
+Chord names and section letters are on at first. Piano recordings have neither. If a score cannot show one of them, the line under its name says why.
 
 ## Export the score
 
