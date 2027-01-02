@@ -93,8 +93,9 @@ impl Maker<'_> {
         }
     }
 
-    fn easy(&self, little: &crate::arrange::HandPair) -> crate::arrange::HandPair {
-        let enough = self.effort(little) - crate::ease::STEP;
+    /// Clearly easier than a version that takes this `effort`.
+    fn easy(&self, effort: f64) -> crate::arrange::HandPair {
+        let enough = effort - crate::ease::STEP;
         let hands = self.thinner(1, crate::voicing::Thinner::Spare);
         let eased = |aim| self.eased(&hands, aim, crate::ease::Place::Bar);
         crate::ease::CLEARLY_BELOW
@@ -136,13 +137,15 @@ pub fn stages(
         tune: [sung, tune].concat(),
     };
     let evenly = maker.a_little_easier();
+    // **Easy** is measured by this one, whatever **A little easier** is.
+    let effort = maker.effort(&evenly);
     let own = [&maker.tune[..], &low(plain)].concat();
     let little = maker.with_own_left(&evenly, &own);
     let own = own.iter().map(crate::note::place).collect();
     let made = crate::threads::at_once(STAGES, |stage| match stage {
         former if crate::restyle::FORMER.contains(&former) => (vec![], vec![]),
         crate::restyle::EASED => little.clone(),
-        crate::restyle::EASY => maker.easy(&evenly),
+        crate::restyle::EASY => maker.easy(effort),
         _ => crate::restyle::restyle(
             (&full.0, &full.1),
             &song.bars,
