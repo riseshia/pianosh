@@ -117,6 +117,8 @@ struct Stroke {
     around: Option<f64>,
     /// Whether the low note may not be taken an octave higher.
     stays_low: bool,
+    /// Whether it only follows low notes in a half of a bar that has nothing above them.
+    is_bare: bool,
 }
 
 #[derive(Clone, PartialEq)]
@@ -582,6 +584,12 @@ impl<'a> Planner<'a> {
         let middle = mean(heights.clone());
         let spread = mean(heights.map(|h| (h - middle).powi(2))).sqrt().max(1e-6);
         let ends: Vec<i32> = strokes.keys().skip(1).copied().chain([self.end]).collect();
+        let is_bare = |bar: &usize| {
+            let (from, half) = (self.bar(*bar).start, self.bar(*bar).len() as i32 / 2);
+            let is_upper = |s: &(Role, usize, Option<f64>)| matches!(s.0, Role::Upper { .. });
+            !strokes.range(from..from + half).any(|s| is_upper(s.1))
+        };
+        let bare: std::collections::BTreeSet<usize> = (0..self.song.bars.len()).filter(is_bare).collect();
         let mut found = vec![];
         for ((at, (role, tones, height)), next) in strokes.into_iter().zip(ends) {
             let Some((_, &low)) = lows.range(..=at).next_back() else {
@@ -591,6 +599,13 @@ impl<'a> Planner<'a> {
             let around = height.map(|h| PLACE + 5.0 * ((h - middle) / spread).clamp(-1.5, 1.5));
             let bar = self.song.bars.partition_point(|b| b.start <= at * EIGHTH) - 1;
             let in_bar = at - self.bar(bar).start;
+            let is_bare = bare.contains(&bar) && in_bar > 0 && 2 * in_bar < self.bar(bar).len() as i32;
+            // The same chord again has what lies above its low note instead.
+            let (role, tones) = if is_bare && role == Role::Again {
+                (Role::Upper { rises: true }, 2)
+            } else {
+                (role, tones)
+            };
             let is_strong = in_bar == 0 || in_bar == 4 && self.bar(bar).len() == 8 && self.is_new(at);
             let has_time = found.last().is_none_or(|before: &Stroke| {
                 let speed = (PLACE - f64::from(low)) / self.seconds(at - before.at);
@@ -604,6 +619,7 @@ impl<'a> Planner<'a> {
                 tones,
                 around,
                 stays_low: role == Role::Low && energies[bar] == Some(2) && is_strong && has_time,
+                is_bare,
             });
         }
         (found, energies)
@@ -694,6 +710,19 @@ impl<'a> Planner<'a> {
                         .filter(|p| (7..=12).contains(&(*p - low)) && (**p >= OPEN || *p - low == 12));
                     by_count.push(over.map(|p| vec![low, *p]).collect());
                 }
+                if stroke.is_bare {
+                    let over = clear.iter().filter(|p| (7..12).contains(&(*p - low)));
+                    by_count.push(over.map(|p| vec![low, *p]).collect());
+                }
+            }
+            Role::Upper { .. } if stroke.is_bare => {
+                // As near as it goes without being muddy.
+                let near = clear.iter().filter(|p| (7..=16).contains(&(*p - low)));
+                let single: Vec<Vec<i32>> = near.map(|p| vec![*p]).collect();
+                let pairs = single.iter().flat_map(|a| single.iter().map(move |b| vec![a[0], b[0]]));
+                let is_clear = |g: &Vec<i32>| (if g[0] < OPEN { 7 } else { 3 }..=9).contains(&(g[1] - g[0]));
+                let pairs = pairs.filter(is_clear).collect();
+                by_count.extend([single, pairs]);
             }
             Role::Again => {
                 let near = clear
@@ -1302,6 +1331,25 @@ mod tests {
             is_higher |= low > stroke.low;
         }
         assert!(is_higher, "no low note was taken higher");
+    }
+
+    #[test]
+    fn a_second_low_stroke_has_something_above_it() {
+        // Chords of two bars, and then of one beat each, so that the second beat is always a low one.
+        let mut lead = lead(&[0.5; 4], &[(1, D), (1, A), (1, F), (1, G)], &[0, 2, 4, 5, 6]);
+        for c in lead.chords.iter_mut().filter(|c| (8.0..16.0).contains(&c.start)) {
+            (c.tones, c.bass) = (D.to_vec(), D[0]);
+        }
+        let found = found(&lead);
+        let second = |bar: i32| &found.iter().find(|f| f.0.at == 8 * bar + 2).unwrap().2;
+        // The same chord goes on above its low note.
+        let low = found.iter().find(|f| f.0.at == 24).unwrap().2[0];
+        assert!(second(3).iter().all(|p| p - low >= 7), "{:?} over {low}", second(3));
+        assert_eq!(second(3).len(), 2);
+        // A new one has its own.
+        let keys = second(5);
+        assert_eq!((keys.len(), keys[0] % 12), (2, A[0]));
+        assert!((7..12).contains(&(keys[1] - keys[0])), "{keys:?}");
     }
 
     #[test]
