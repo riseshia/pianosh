@@ -32,7 +32,7 @@ A desktop app (Rust, Tauri) that turns a recording into piano sheet music and ar
 
 - The app arranges by rules. It calls no language model and contains no Python.
 - A rule must be general and short. A rule that acts in one or two songs isn't worth its lines.
-- Fix the limits that a trial has to meet before measuring. Say how many settings were tried.
+- Design an experiment before measuring, limits included: [docs/experiments.md](docs/experiments.md). Say how many settings were tried.
 - Confirm a rule on songs it was not made with.
 - Performances by people have slips, and the hearing adds its own. Trust only what several of them share, and never copy one.
 - Work in this order: add or remove, then tidy, then release.
