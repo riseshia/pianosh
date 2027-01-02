@@ -5,7 +5,7 @@ description: Publish a new version of pianosh. Use when the user has asked for a
 
 Release only on the user's word. Before it, the rules have had their tidying round (skill `tidy-rules`).
 
-Before it, the code has had its round of upkeep too, also when nobody asks for it. The notes stay the same. Measure, compare with the last release, and repair what got worse or what is worth it:
+The code gets its upkeep between releases, not when a release is asked for, or nobody could say when it will be out. A round of an area is due when enough has changed since its last one, and comes before the next new feature. At the release only look whether one is due: a small one is done, a large one is named to the user, who decides whether the release waits. The notes stay the same. Measure, compare with the last round, and repair what got worse or what is worth it:
 
 - Speed and memory of the analysis: seconds and peak memory of each step, on a graphics card and on the processor, for a band song and a piano recording, with nothing else running.
 - CI: minutes of a push and of a release, and what is built although it hasn't changed.
