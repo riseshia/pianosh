@@ -101,6 +101,28 @@ fn note_over_the_bar_line_is_tied() {
     assert_eq!(count(&symbols, "<tie "), 2);
 }
 
+/// How long the symbols are that show one note, in a bar of so many beats.
+fn symbols_of(start: i32, duration: i32, beats: i32) -> Vec<i32> {
+    let segments = scoregen_core::layout::written_segments(start, start + duration, beats, false);
+    segments.iter().map(|(from, to)| to - from).collect()
+}
+
+#[test]
+fn no_dotted_quarter_hides_the_middle_of_the_bar() {
+    assert_eq!(symbols_of(24, 36, 4), [24, 12]);
+    assert_eq!(symbols_of(24, 42, 4), [24, 18]);
+    assert_eq!(symbols_of(48, 36, 6), [24, 12]);
+    // Here it hides nothing.
+    for (start, beats) in [(0, 4), (12, 4), (48, 4), (60, 4), (24, 3)] {
+        assert_eq!(symbols_of(start, 36, beats), [36], "{start} of {beats}");
+    }
+    // These are read at a glance, and longer ones show their last beat.
+    for (start, duration) in [(0, 72), (0, 96), (24, 48), (24, 72)] {
+        assert_eq!(symbols_of(start, duration, 4), [duration]);
+    }
+    assert_eq!(symbols_of(24, 60, 4), [48, 12]);
+}
+
 #[test]
 fn short_notes_are_beamed_by_the_beat() {
     let symbols = written(&(0..8).map(|i| note(i * 12, 12, 72 + i)).collect::<Vec<_>>(), 1);

@@ -86,7 +86,8 @@ pub fn high_runs(right: &[crate::note::Note]) -> Vec<(i32, i32)> {
 
 /// Cut a note or rest where one symbol would hide the beat it runs across.
 ///
-/// Positions count from the bar. A tie across the middle of the bar takes more ink but shows where the beat is.
+/// Positions count from the bar. A tie across the middle of the bar takes more ink but shows where the beat is. Notes of
+/// whole beats need none there, as in quarter, half, quarter.
 pub fn written_segments(start: i32, end: i32, beats: i32, rest: bool) -> Vec<(i32, i32)> {
     const TICKS: i32 = crate::note::TICKS;
     let middle = (beats % 2 == 0 && beats >= 4)
@@ -102,8 +103,9 @@ pub fn written_segments(start: i32, end: i32, beats: i32, rest: bool) -> Vec<(i3
     } else if rest && start != 0 {
         cuts.extend(middle);
     }
-    if start % TICKS == 0 && end % TICKS != 0 && end - start > 2 * TICKS {
-        cuts.insert(end / TICKS * TICKS);
+    let last_beat = end / TICKS * TICKS;
+    if start % TICKS == 0 && end % TICKS != 0 && (end - start > 2 * TICKS || middle == Some(last_beat)) {
+        cuts.insert(last_beat);
     }
     let edges: Vec<i32> = std::iter::once(start).chain(cuts).chain([end]).collect();
     edges.windows(2).map(|pair| (pair[0], pair[1])).collect()
