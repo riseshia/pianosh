@@ -191,6 +191,37 @@ impl Layout<'_> {
         notes
     }
 
+    /// The last notes before a line that an instrument takes over from the singer, as far as the original has them.
+    fn upbeats(&self, lead: &crate::lead::Lead<impl crate::lead::Loudness>, beats: &[f64]) -> Vec<crate::note::Note> {
+        const MOST: usize = 2;
+        let line = lead.instrumental.iter();
+        let line = line.map(|n| (crate::compose::rounded(n.0, beats, TICKS / 4), n.2));
+        let line: std::collections::BTreeMap<i32, i32> = line.collect();
+        let mut notes = vec![];
+        for w in self.tune.windows(2) {
+            let (mut next, Some(heard)) = (w[1].start, line.get(&w[1].start)) else {
+                continue;
+            };
+            let from = (w[0].start + w[0].duration).max(next - TICKS).min(next);
+            let before = line.range(from..next).rev().take(MOST);
+            for (&start, pitch) in before.take_while(|(_, pitch)| (*pitch - heard).abs() <= 12) {
+                notes.push(crate::note::Note {
+                    start,
+                    duration: next - start,
+                    pitch: pitch + w[1].pitch - heard,
+                    velocity: 84,
+                    onset: 0.0,
+                });
+                next = start;
+            }
+        }
+        let is_same = |o: &crate::note::Note, n: &crate::note::Note| {
+            (o.start - n.start).abs() < TICKS / 4 && (o.pitch - n.pitch) % 12 == 0
+        };
+        notes.retain(|n| self.original.0.iter().any(|o| is_same(o, n)) && !self.meets_left(n.pitch, n.start));
+        notes
+    }
+
     /// Strokes over one chord as a single one, with the tone on top that most of them have there.
     fn held(&self, strokes: &[(i32, Vec<crate::note::Note>)], next_sung: i32) -> Vec<crate::note::Note> {
         const LONGEST: i32 = 4 * TICKS;
@@ -379,9 +410,12 @@ pub fn hand(
     let fills = crate::compose::fills(lead, &beats, &layout.tune);
     let spans = crate::compose::spans(lead, &beats);
     let fills = crate::compose::as_heard_best(&fills, &song.bars, &layout.tune, &spans);
-    let between = layout.between(&fills);
+    let mut between = layout.between(&fills);
     let mut added = [between.clone(), layout.doubled()].concat();
     let struck = [left, &layout.tune, &added].concat();
+    let upbeats = layout.upbeats(lead, &beats);
+    added.extend(&upbeats);
+    between.extend(upbeats);
     for ((block, mut offers), amount) in layout.blocks.iter().zip(layout.offers()).zip(layout.amounts()) {
         offers.sort_by(|a, b| b.worth.total_cmp(&a.worth));
         offers.truncate(amount.saturating_sub(count(&struck, block)));
@@ -626,6 +660,22 @@ mod tests {
         with(&lead, &every_bar(36, 4), |layout| {
             layout.between(&notes).iter().map(|n| (n.start, n.pitch)).collect()
         })
+    }
+
+    #[test]
+    fn an_instrument_keeps_the_upbeat_to_its_line() {
+        let upbeat = |pitch: i32| {
+            let mut lead = lead(&[(0.0, 2.9, 72)], &[("verse", 0.1)]);
+            lead.instrumental = vec![(3.0, 3.5, pitch), (3.5, 4.0, 76), (4.0, 6.0, 79)];
+            let mut song = heard(&lead);
+            song.notes.extend([note(72, 12, pitch), note(84, 12, 76)]);
+            let beats = crate::lead::edges(&lead.beats).unwrap();
+            let layout = crate::right::Layout::new(&song, &lead, &beats, &[]);
+            let notes = layout.upbeats(&lead, &beats);
+            notes.iter().map(|n| (n.start, n.duration, n.pitch)).collect::<Vec<_>>()
+        };
+        assert_eq!(upbeat(74), [(84, 12, 76), (72, 12, 74)]);
+        assert_eq!(upbeat(60), [(84, 12, 76)]);
     }
 
     #[test]
