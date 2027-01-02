@@ -71,6 +71,8 @@ pub struct Score<'a> {
     pub against: Option<&'a crate::arrange::HandPair>,
     /// The hand to print finger numbers for, if they are wanted.
     pub fingers_for: Option<crate::hand::Size>,
+    /// The chords that were heard, for the spelling of notes outside the key.
+    pub harmony: &'a [crate::restyle::Change],
     /// The chords to write above the staff.
     pub chords: &'a [crate::restyle::Change],
     /// Bars to mark as the start of a section, with what stands in the box.
@@ -542,7 +544,7 @@ impl Score<'_> {
         );
         let end = self.bars.last().map_or(0, |b| b.start + b.beats * TICKS);
         let every = [self.right, self.left].concat();
-        let names = crate::spelling::spell(&every, self.bars, self.signatures);
+        let names = crate::spelling::spell(&every, self.bars, self.signatures, self.harmony);
         let mut voices = voices(self.right, self.left, end);
         if let Some((right, left)) = self.against {
             let before = crate::score::voices(right, left, end);

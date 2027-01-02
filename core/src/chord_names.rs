@@ -34,19 +34,34 @@ fn kind(intervals: &[i32]) -> Option<Kind> {
     })
 }
 
-/// None for tones that have no usual name.
-///
 /// A root outside the key gets the letter with which all tones of the chord lie closest to the key: in C the same key of
 /// the piano is the root of Ab and of G#dim.
+fn root_fifths(root: i32, tones: &[i32], sharps: i32) -> i32 {
+    let middle = f64::from(tones.iter().sum::<i32>()) / tones.len() as f64;
+    crate::spelling::fifths_in(root, crate::spelling::center(sharps) - middle)
+}
+
+/// Where a tone of a chord lies on the line of fifths. None if the chord does not tell.
+///
+/// Diminished and augmented chords do not: their tones are equally far apart, so each could be the root. In six flats,
+/// A7 stands for a chord on B double flat, and its tones are spelled so, to fit the others that are in the key.
+pub(crate) fn fifths_in_chord(pitch: i32, chord: &[i32], sharps: i32) -> Option<i32> {
+    let &root = chord.first()?;
+    let intervals: Vec<i32> = chord.iter().map(|p| (p - root).rem_euclid(12)).collect();
+    let tone = intervals.iter().position(|i| *i == (pitch - root).rem_euclid(12))?;
+    let (_, _, tones) = kind(&intervals)?;
+    if matches!(tones, [0, -3, -6] | [0, -3, -6, -9] | [0, 4, 8]) {
+        return None;
+    }
+    Some(root_fifths(root, tones, sharps) + tones[tone])
+}
+
+/// None for tones that have no usual name.
 pub fn chord_name(chord: &[i32], bass: i32, sharps: i32) -> Option<ChordName> {
     let &root = chord.first()?;
     let intervals: Vec<i32> = chord.iter().map(|p| (p - root).rem_euclid(12)).collect();
     let (kind, musicxml_kind, tones) = kind(&intervals)?;
-    let middle = f64::from(tones.iter().sum::<i32>()) / tones.len() as f64;
-    let root_fifths = crate::spelling::with_one_sign(crate::spelling::fifths_in(
-        root,
-        crate::spelling::center(sharps) - middle,
-    ));
+    let root_fifths = crate::spelling::with_one_sign(root_fifths(root, tones, sharps));
     let over_root = (bass - root).rem_euclid(12);
     let bass_fifths = match intervals.iter().position(|i| *i == over_root) {
         Some(tone) => root_fifths + tones[tone],
@@ -101,6 +116,21 @@ mod tests {
         assert_eq!(name(&[1, 4, 7], 1, 0), "C#dim");
         assert_eq!(name(&[1, 5, 8], 1, 0), "Db");
         assert_eq!(name(&[4, 8, 11], 8, 0), "E/G#");
+    }
+
+    #[test]
+    fn tones_are_spelled_around_the_root() {
+        let spelled = |pitch: i32, chord: &[i32], sharps: i32| {
+            let name = crate::spelling::name(pitch, super::fifths_in_chord(pitch, chord, sharps)?);
+            Some((name.step, name.alter))
+        };
+        assert_eq!(spelled(8, &[4, 8, 11], 0), Some(('G', 1)));
+        assert_eq!(spelled(8, &[5, 8, 0], 0), Some(('A', -1)));
+        assert_eq!(spelled(2, &[10, 2, 5, 8], -6), Some(('D', 0)));
+        // The name has A, but D flat and A flat are in the key.
+        assert_eq!(spelled(9, &[9, 1, 4, 8], -6), Some(('B', -2)));
+        assert_eq!(spelled(8, &[8, 0, 4], 0), None);
+        assert_eq!(spelled(7, &[4, 8, 11], 0), None);
     }
 
     #[test]

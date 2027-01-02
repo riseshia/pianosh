@@ -273,7 +273,8 @@ pub struct Session {
     stages: Vec<crate::arrange::HandPair>,
     stage_difficulties: Vec<Vec<f64>>,
     signatures: Vec<i32>,
-    /// Those that the song has no chords for are guessed from the notes, which is not good enough to print them.
+    /// Those that the song has no chords for are guessed from the notes, which is not good enough to print them or to
+    /// spell notes by them.
     heard_chords: crate::restyle::Harmony,
     /// Otherwise they are eight bars each, wherever the music begins anew.
     knows_sections: bool,
@@ -1020,6 +1021,7 @@ impl Session {
             pedal: &crate::pedal::pedal_changes(&right, &left, bars, &self.song.harmony),
             // Easier hands may have no sixteenths left to swing.
             against: against.as_ref(),
+            harmony: &self.heard_chords,
             chords: if extras.chord_names { &self.heard_chords } else { &[] },
             fingers_for: extras.finger_numbers.then_some(self.size),
             swings: self.song.swing > crate::swing::STRAIGHT

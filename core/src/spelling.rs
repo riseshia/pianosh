@@ -63,8 +63,14 @@ pub(crate) fn name(pitch: i32, fifths: i32) -> crate::spelling::Name {
 /// Name every note, by its start and pitch.
 ///
 /// Notes of the scale follow the key. For the others the key cannot decide: in C, the same key is G sharp in an E chord
-/// and A flat in an F minor chord, so the notes around it do.
-pub fn spell(notes: &[crate::note::Note], bars: &[crate::note::Bar], signatures: &[i32]) -> crate::spelling::Names {
+/// and A flat in an F minor chord. So they are named as in the first chord they belong to while they sound, which is the
+/// next one for a note struck before the beat, and otherwise by the notes around.
+pub fn spell(
+    notes: &[crate::note::Note],
+    bars: &[crate::note::Bar],
+    signatures: &[i32],
+    harmony: &[crate::restyle::Change],
+) -> crate::spelling::Names {
     const TICKS: i32 = crate::note::TICKS;
     let mut ordered = notes.to_vec();
     ordered.sort_by_key(|n| n.start);
@@ -76,15 +82,23 @@ pub fn spell(notes: &[crate::note::Note], bars: &[crate::note::Bar], signatures:
         for n in &ordered[first_from(bar.start)..first_from(bar.start + bar.beats * TICKS)] {
             let mut fifths = fifths_in(n.pitch, center);
             if !scale.contains(&fifths) {
-                let near = &ordered[first_from(n.start - TICKS)..first_from(n.start + TICKS + 1)];
-                let around: Vec<i32> = near
+                let mut sounding = harmony
                     .iter()
-                    .map(|m| fifths_in(m.pitch, center))
-                    .filter(|f| scale.contains(f))
-                    .collect();
-                if !around.is_empty() {
-                    fifths = fifths_in(n.pitch, f64::from(around.iter().sum::<i32>()) / around.len() as f64);
-                }
+                    .filter(|c| c.start < n.start + n.duration && n.start < c.end);
+                let in_chord =
+                    |c: &crate::restyle::Change| crate::chord_names::fifths_in_chord(n.pitch, &c.chord, sharps);
+                fifths = sounding.find_map(in_chord).unwrap_or_else(|| {
+                    let near = &ordered[first_from(n.start - TICKS)..first_from(n.start + TICKS + 1)];
+                    let around: Vec<i32> = near
+                        .iter()
+                        .map(|m| fifths_in(m.pitch, center))
+                        .filter(|f| scale.contains(f))
+                        .collect();
+                    if around.is_empty() {
+                        return fifths;
+                    }
+                    fifths_in(n.pitch, f64::from(around.iter().sum::<i32>()) / around.len() as f64)
+                });
             }
             names.insert((n.start, n.pitch), name(n.pitch, fifths));
         }

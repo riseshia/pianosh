@@ -192,7 +192,7 @@ mod tests {
                 beats: 4,
             })
             .collect();
-        let names = crate::spelling::spell(notes, &bars, &[0; 16]);
+        let names = crate::spelling::spell(notes, &bars, &[0; 16], &[]);
         let size = crate::hand::Size { span: 20.0 };
         let found = crate::finger_numbers::finger_numbers(notes, hand, size, 0.5, &bars, &names);
         found.into_iter().map(|((start, pitch), f)| (start, pitch, f)).collect()

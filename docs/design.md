@@ -211,6 +211,8 @@ If the player wants them, `core/src/finger_numbers.rs` prints the fingers of thi
 
 `core/src/chord_names.rs` names the chords that the chord model heard, in the key of the bar. At nine in ten chord changes the lowest note of pianists who play the song is the root or the bass of the name. Without heard chords, as in piano recordings, the app guesses chords from the notes for its accompaniment. That guess is not printed: made from one pianist's notes, it fits the lowest note of another at only 73% of its changes, and it has the root of the heard chord at only two thirds.
 
+Notes outside the key take their letters from the heard chord they belong to (`core/src/spelling.rs`): G sharp in E, A flat in F minor. Diminished and augmented chords don't decide, as any of their tones could be the root. Other notes, and all in piano recordings, are named by the notes around them. In 233 printed piano scores, 45% of the letters that guessed chords changed became wrong.
+
 ### Section letters
 
 Where the section model found sections, the score has the letters of the map in the editor. `app/ui/lines.js` then chooses the lines so that as many sections as possible begin with one, without lines of one or two bars and with at most a tenth more lines than Verovio makes. On 13 songs, 99 of 112 sections after the first begin with a line instead of 28, with 5% more lines. A line for each phrase is not tried, since musicians misread more with it (see `core/src/layout.rs`). Piano recordings have no sections: the map shows eight bars each, which are only for choosing.

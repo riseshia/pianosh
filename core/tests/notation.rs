@@ -53,6 +53,7 @@ fn compared(
         swings: false,
         against,
         fingers_for: None,
+        harmony: &[],
         chords: &[],
         sections: &[],
     }
@@ -155,6 +156,38 @@ fn accidental_holds_until_the_end_of_the_bar() {
     let symbols = written(&notes, 3);
     let shown: Vec<_> = symbols.iter().map(|s| s.contains("<accidental>")).collect();
     assert_eq!(shown, [true, false, true, true, false, false]);
+}
+
+/// What the first note is called in a bar without signs, with the others after it in the same beat.
+fn first_is_called(pitches: &[i32], chords: &[(i32, i32, &[i32])]) -> (char, i32) {
+    let notes: Vec<_> = (0..).zip(pitches).map(|(i, p)| note(18 + i, 12, *p)).collect();
+    let harmony: Vec<_> = chords
+        .iter()
+        .map(|&(start, end, chord)| scoregen_core::restyle::Change {
+            start,
+            end,
+            bass: chord[0],
+            chord: chord.to_vec(),
+        })
+        .collect();
+    let bars = [scoregen_core::note::Bar { start: 0, beats: 4 }];
+    let name = scoregen_core::spelling::spell(&notes, &bars, &[0], &harmony)[&(18, pitches[0])];
+    (name.step, name.alter)
+}
+
+#[test]
+fn notes_outside_the_key_are_called_as_in_their_chord() {
+    let (e, f_minor, d_minor): (&[i32], &[i32], &[i32]) = (&[4, 8, 11], &[5, 8, 0], &[2, 5, 9]);
+    let notes = [68, 64, 71, 65, 72, 77, 60];
+    assert_eq!(first_is_called(&notes, &[(0, 96, e)]), ('G', 1));
+    assert_eq!(first_is_called(&notes, &[(0, 96, f_minor)]), ('A', -1));
+    // Struck before the beat on which its chord begins.
+    assert_eq!(first_is_called(&notes, &[(0, 24, d_minor), (24, 96, e)]), ('G', 1));
+    // Without its chord, the notes around it decide.
+    for chords in [&[][..], &[(0, 96, d_minor)]] {
+        assert_eq!(first_is_called(&notes, chords), ('A', -1));
+        assert_eq!(first_is_called(&[68, 64, 71], chords), ('G', 1));
+    }
 }
 
 #[test]
@@ -316,6 +349,7 @@ fn finger_numbers_add_nothing_else() {
             swings: false,
             against: None,
             fingers_for,
+            harmony: &[],
             chords: &[],
             sections: &[],
         };
@@ -366,6 +400,7 @@ fn an_upbeat_has_the_meter_of_the_song_and_is_not_counted() {
             swings: false,
             against: None,
             fingers_for: None,
+            harmony: &[],
             chords: &[],
             sections: &[],
         }
