@@ -213,6 +213,8 @@ If the player wants them, `core/src/finger_numbers.rs` prints the fingers of thi
 
 Notes outside the key take their letters from the heard chord they belong to (`core/src/spelling.rs`): G sharp in E, A flat in F minor. Diminished and augmented chords don't decide, as any of their tones could be the root. Other notes, and all in piano recordings, are named by the notes around them. In 233 printed piano scores, 45% of the letters that guessed chords changed became wrong.
 
+A line of the staff gets a reminder where it last had another sign outside the key, in the bar before and at most two beats ago, or in a note tied into the bar (`core/src/score.rs`), because more than half of such places have one in the same printed scores; later, in another octave or in the other staff most have none.
+
 ### Section letters
 
 Where the section model found sections, the score has the letters of the map in the editor. `app/ui/lines.js` then chooses the lines so that as many sections as possible begin with one, without lines of one or two bars and with at most a tenth more lines than Verovio makes. On 13 songs, 99 of 112 sections after the first begin with a line instead of 28, with 5% more lines. A line for each phrase is not tried, since musicians misread more with it (see `core/src/layout.rs`). Piano recordings have no sections: the map shows eight bars each, which are only for choosing.

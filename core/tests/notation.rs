@@ -176,6 +176,37 @@ fn first_is_called(pitches: &[i32], chords: &[(i32, i32, &[i32])]) -> (char, i32
 }
 
 #[test]
+fn a_reminder_follows_a_sign_in_the_bar_before() {
+    // Of each note: n for a sign that is needed, r for a reminder.
+    let signs = |notes: &[(i32, i32, i32)], signatures: &[i32]| -> String {
+        let notes: Vec<_> = notes.iter().map(|n| note(n.0, n.1, n.2)).collect();
+        let xml = musicxml(&notes, signatures, 0..signatures.len());
+        let symbols = xml.split("<note").skip(1).filter(|n| n.contains("<pitch>"));
+        let sign = |n: &str| match (
+            n.contains("<accidental>"),
+            n.contains("<accidental cautionary=\"yes\">"),
+        ) {
+            (true, _) => 'n',
+            (_, true) => 'r',
+            _ => '-',
+        };
+        symbols.map(sign).collect()
+    };
+    // More than a beat apart, or the notes around would change how they are spelled.
+    let c = &[0, 0];
+    assert_eq!(signs(&[(60, 36, 78), (96, 48, 77), (144, 48, 77)], c), "nr-");
+    assert_eq!(signs(&[(60, 36, 78), (96, 96, 78)], c), "nn");
+    // More than two beats later, in another octave, or after the bar has taken the sign back.
+    assert_eq!(signs(&[(60, 36, 78), (96, 24, 72), (120, 72, 77)], c), "n--");
+    assert_eq!(signs(&[(60, 36, 78), (96, 96, 65)], c), "n-");
+    assert_eq!(signs(&[(24, 24, 78), (60, 36, 77), (96, 96, 77)], c), "nn-");
+    // It sounds on over the bar line.
+    assert_eq!(signs(&[(72, 96, 78), (168, 24, 77)], c), "n-r");
+    // The new signature tells.
+    assert_eq!(signs(&[(60, 36, 77), (96, 96, 78)], &[0, 1]), "--");
+}
+
+#[test]
 fn notes_outside_the_key_are_called_as_in_their_chord() {
     let (e, f_minor, d_minor): (&[i32], &[i32], &[i32]) = (&[4, 8, 11], &[5, 8, 0], &[2, 5, 9]);
     let notes = [68, 64, 71, 65, 72, 77, 60];
