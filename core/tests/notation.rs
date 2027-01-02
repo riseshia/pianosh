@@ -202,8 +202,10 @@ fn a_reminder_follows_a_sign_in_the_bar_before() {
     assert_eq!(signs(&[(24, 24, 78), (60, 36, 77), (96, 96, 77)], c), "nn-");
     // It sounds on over the bar line.
     assert_eq!(signs(&[(72, 96, 78), (168, 24, 77)], c), "n-r");
-    // The new signature tells.
+    // The new signature tells, but not of a note that still sounds.
     assert_eq!(signs(&[(60, 36, 77), (96, 96, 78)], &[0, 1]), "--");
+    assert_eq!(signs(&[(60, 36, 78), (96, 96, 77)], &[1, 0]), "--");
+    assert_eq!(signs(&[(72, 48, 78), (120, 72, 77)], &[1, 0]), "--r");
 }
 
 #[test]

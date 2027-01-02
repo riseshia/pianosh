@@ -439,9 +439,9 @@ fn mark_accidentals(voices: &mut [Vec<Symbol>], sharps: i32, mut remembered: Rem
             let doubtful = !in_force.contains_key(&(step, octave)) && elsewhere.get(&step).is_some_and(|a| *a != alter);
             // The tie that would carry the accidental over is not seen when the bar before is left out.
             if symbol.tied_before && !after_cut {
-                if let Some((_, until)) = remembered.get_mut(&(step, octave)) {
-                    // It sounds on in this bar.
-                    *until = i32::MAX;
+                // It sounds on in this bar, also after a change of key.
+                if alter != usual {
+                    remembered.insert((step, octave), (alter, i32::MAX));
                 }
                 continue;
             }
