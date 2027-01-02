@@ -66,6 +66,17 @@ fn fixtures() -> serde_json::Value {
     serde_json::from_str(include_str!("golden/analysis.json")).expect("generated analysis")
 }
 
+/// One of them that is long enough to have several sections.
+pub fn piano_recording() -> scoregen_core::session::Song {
+    let data = fixtures();
+    let cases = data["piano"].as_array().expect("transcriptions").iter();
+    let song = |case: &serde_json::Value| {
+        let input = serde_json::from_value(case["source"].clone()).expect("transcription");
+        scoregen_core::build::from_transcription("piano", &input).expect("song")
+    };
+    cases.map(song).max_by_key(|song| song.notes.len()).expect("songs")
+}
+
 #[test]
 fn piano() {
     let data = fixtures();

@@ -19,7 +19,7 @@ const LINE: [(f64, f64, i32); 6] = [
 ];
 
 /// Quiet, loud, quiet, with eight bars each: a singer over C, A minor, F and G, and a bass that plays quarters.
-fn song() -> crate::score::Lead {
+pub fn song() -> crate::score::Lead {
     let beats: Vec<f64> = (0..4 * BARS).map(|i| i as f64 * BEAT).collect();
     let end = beats.len() as f64 * BEAT;
     let bar = 4.0 * BEAT;
@@ -400,7 +400,7 @@ fn song_of(parts: &[(&str, &[Phrase])]) -> crate::score::Lead {
 }
 
 /// Everything comes twice in a row, the second time with another end.
-fn repeating_song() -> crate::score::Lead {
+pub fn repeating_song() -> crate::score::Lead {
     let [a, b, c] = VERSE;
     let [d, e, f] = CHORUS;
     let [i, o] = BAND;
@@ -1406,7 +1406,7 @@ fn the_accompaniment_does_not_cover_the_singer() {
 }
 
 /// A loud passage with chords in every eighth, which is hard to play.
-fn hurried() -> crate::score::Lead {
+pub fn hurried() -> crate::score::Lead {
     let beats = (0..4 * BARS).map(|i| i as f64 * 0.3).collect();
     let mut lead = at_beats(song(), beats);
     lead.bass_onsets = (0..8 * BARS).map(|i| i as f64 * 0.15).collect();

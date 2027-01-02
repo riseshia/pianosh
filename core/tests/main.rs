@@ -24,6 +24,7 @@ mod analysis;
 mod complaints;
 mod ease;
 mod golden;
+mod levels;
 mod notation;
 mod proposals;
 mod session;
