@@ -171,6 +171,10 @@ fn lowered(pitch: i32, lowest: i32) -> i32 {
 fn thinned(rhythm: &[(i32, f64)], bar: &Bar, density: Density, seconds: f64) -> Vec<i32> {
     /// In a second.
     const MOST: [f64; 3] = [4.0, 4.5, 4.7];
+    /// A place in so many bars is usual.
+    const USUAL: f64 = 0.6;
+    /// What makes the rhythm what it is comes before a usual beat.
+    const PUSH: f64 = 0.6;
     let beats = bar.bar.beats;
     let mut slots: std::collections::BTreeMap<i32, f64> =
         rhythm.iter().copied().filter(|s| s.0 < beats * TICKS).collect();
@@ -193,8 +197,11 @@ fn thinned(rhythm: &[(i32, f64)], bar: &Bar, density: Density, seconds: f64) -> 
         }
     }
     // The place off the beat that makes the rhythm what it is.
-    let push = slots.iter().filter(|(at, often)| *at % TICKS != 0 && **often >= 0.6);
+    let push = slots.iter().filter(|(at, often)| *at % TICKS != 0 && **often >= USUAL);
     let push = push.max_by(|a, b| a.1.total_cmp(b.1)).map(|(at, _)| *at);
+    // Right before a beat that is usual too, it only leads to the beat.
+    let is_upbeat = |at: i32| slots.get(&(at + HALF)).is_some_and(|often| *often >= USUAL);
+    let upbeat = push.filter(|at| is_upbeat(*at));
     let worth = |at: i32, often: f64| {
         let place = if at == 0 {
             9.0
@@ -205,7 +212,7 @@ fn thinned(rhythm: &[(i32, f64)], bar: &Bar, density: Density, seconds: f64) -> 
         } else {
             0.0
         };
-        place + often + if Some(at) == push { 0.6 } else { 0.0 }
+        place + often + if Some(at) == push { PUSH } else { 0.0 }
     };
     let mut order: Vec<(i32, f64)> = slots.into_iter().map(|(at, often)| (at, worth(at, often))).collect();
     order.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
@@ -219,6 +226,14 @@ fn thinned(rhythm: &[(i32, f64)], bar: &Bar, density: Density, seconds: f64) -> 
     let end = beats * TICKS;
     // Each has only what the fuller one has.
     for (own, most) in most {
+        // With so few strokes, one just before a beat that is left out sounds like an ornament.
+        if own == Density::Easy
+            && let Some(upbeat) = upbeat
+            && order.iter().any(|s| s.0 == upbeat + HALF)
+        {
+            order.iter_mut().filter(|s| s.0 == upbeat).for_each(|s| s.1 -= PUSH);
+            order.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+        }
         let rest = order.split_off((most.round() as usize).max(1).min(order.len()));
         // For three beats, no note of a piano carries a song.
         for (at, worth) in rest {
@@ -622,6 +637,20 @@ mod tests {
         );
         let widest = bars[2].iter().map(|g| g.1[g.1.len() - 1]).max().unwrap() - bars[2][0].1[0];
         assert!(widest <= 12, "{:?}", bars[2]);
+    }
+
+    #[test]
+    fn the_easy_version_keeps_the_beat_and_not_the_stroke_that_leads_to_it() {
+        let starts = |bass: &[i32], density| -> Vec<i32> {
+            let bass: Vec<_> = bass.iter().map(|at| (*at, 36)).collect();
+            let bar = played([&part(&bass, &[0, 48], &[]); 4], 2, density).remove(0);
+            bar.into_iter().map(|g| g.0).collect()
+        };
+        let both = [0, 24, 60, 72];
+        assert_eq!(starts(&both, super::Density::Eased), both);
+        assert_eq!(starts(&both, super::Density::Easy), [0, 24, 72]);
+        // Without the beat after it, it is the rhythm itself.
+        assert_eq!(starts(&[0, 24, 60], super::Density::Easy), [0, 24, 60]);
     }
 
     #[test]
