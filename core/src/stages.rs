@@ -315,8 +315,7 @@ fn changed_alike(
     (right, left)
 }
 
-/// Without what a figure made for a whole bar plays while the band is silent. What it held comes back with the band, or
-/// else the last stroke that was lost, if its chord goes on.
+/// Without what a figure made for a whole bar plays while the band is silent. What it held comes back with the band.
 pub(crate) fn with_stops(song: &crate::session::Song, left: Vec<crate::note::Note>) -> Vec<crate::note::Note> {
     let sung: crate::note::Places = song
         .tune
@@ -340,30 +339,8 @@ pub(crate) fn with_stops(song: &crate::session::Song, left: Vec<crate::note::Not
                 ..*n
             })
             .collect();
-        let lost: Vec<_> = played
-            .iter()
-            .filter(|n| (from..to).contains(&n.start))
-            .copied()
-            .collect();
         crate::note::rest(&mut played, &[(from, to)]);
-        if played.iter().any(|n| n.start == to) {
-            continue;
-        }
-        // Songs that are stored already open as they did.
-        if returns.is_empty() && song.heard.is_some() {
-            let last = lost.iter().map(|n| n.start).max();
-            let last = last.filter(|t| song.chord(*t).map(|c| c.start) == song.chord(to).map(|c| c.start));
-            let next = played.iter().map(|n| n.start).filter(|t| *t > to).min();
-            let again = lost
-                .iter()
-                .filter(|n| Some(n.start) == last)
-                .map(|n| crate::note::Note {
-                    start: to,
-                    duration: n.duration.min(next.unwrap_or(i32::MAX) - to),
-                    ..*n
-                });
-            played.extend(again);
-        } else {
+        if played.iter().all(|n| n.start != to) {
             played.extend(returns);
         }
     }
@@ -443,35 +420,6 @@ mod tests {
         assert_eq!(left_out(&original(72), &[].into()), [84, 180, 276]);
         assert_eq!(left_out(&original(74), &[].into()), [84, 180]);
         assert_eq!(left_out(&original(72), &[(84, 50)].into()), [0; 0]);
-    }
-
-    #[test]
-    fn a_stroke_lost_in_a_silence_comes_back_with_the_band() {
-        let stored = crate::session::Song {
-            stops: vec![(18, 36)],
-            ..song()
-        };
-        let left = vec![note(0, 12, 36), note(24, 12, 43), note(48, 12, 48)];
-        let [first, lost, last] = [left[0], left[1], left[2]];
-        assert_eq!(super::with_stops(&stored, left.clone()), [first, last]);
-        let new = crate::session::Song {
-            heard: Some(stored.notes.clone()),
-            ..stored
-        };
-        let back = crate::note::Note { start: 36, ..lost };
-        assert_eq!(super::with_stops(&new, left.clone()), [first, back, last]);
-
-        let chord = |start, end, bass| crate::restyle::Change {
-            start,
-            end,
-            bass,
-            chord: vec![bass],
-        };
-        let changing = crate::session::Song {
-            harmony: vec![chord(0, 36, 7), chord(36, 96, 0)],
-            ..new
-        };
-        assert_eq!(super::with_stops(&changing, left), [first, last]);
     }
 
     #[test]
