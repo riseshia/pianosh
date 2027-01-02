@@ -36,8 +36,8 @@ pub struct Bar<'a> {
 /// Where the left hand strikes in the bars of a section.
 #[derive(Default)]
 struct Figure {
-    /// For one bar or for two that take turns, positions and the share of bars that have them.
-    rhythm: Vec<Vec<(i32, f64)>>,
+    /// Positions and the share of bars that have them.
+    rhythm: Vec<(i32, f64)>,
     /// Where the drums answer the bass.
     answers: Vec<i32>,
     /// Positions and intervals above the bass of the chord that the bass keeps coming back to.
@@ -68,41 +68,25 @@ fn likeness(a: &Rhythm, b: &Rhythm) -> f64 {
     2.0 * a.intersection(b).count() as f64 / (a.len() + b.len()).max(1) as f64
 }
 
-/// `turns` has the place of each bar in its section.
-fn figure(bars: &[&Bar], turns: &[usize]) -> Figure {
+fn figure(bars: &[&Bar]) -> Figure {
     /// Fewer strokes in a bar are no rhythm.
     const FEWEST: usize = 2;
     const RARE: f64 = 0.4;
     const OFTEN: f64 = 0.5;
-    /// How much more alike bars have to be if they take turns.
-    const BETTER: f64 = 0.1;
     let has_bass = 2 * bars.iter().filter(|b| b.part.bass.len() >= FEWEST).count() >= bars.len();
     let own: Vec<Rhythm> = bars.iter().map(|b| rhythm(b, has_bass)).collect();
     // One that somebody has played. A vote on each position would give the same rhythm to all songs.
-    let typical = |group: &[&Rhythm]| -> (Vec<(i32, f64)>, f64) {
-        let agreement = |r: &&Rhythm| group.iter().map(|other| likeness(r, other)).sum::<f64>();
-        let mut best = (Rhythm::new(), 0.0);
-        for r in group.iter().filter(|r| r.len() >= FEWEST) {
-            let all = agreement(r);
-            if all > best.1 {
-                best = ((*r).clone(), all);
-            }
+    let agreement = |r: &Rhythm| own.iter().map(|other| likeness(r, other)).sum::<f64>();
+    let mut best = (Rhythm::new(), 0.0);
+    for r in own.iter().filter(|r| r.len() >= FEWEST) {
+        let all = agreement(r);
+        if all > best.1 {
+            best = (r.clone(), all);
         }
-        let often = |at: i32| group.iter().filter(|r| r.contains(&at)).count() as f64 / group.len() as f64;
-        let kept = best.0.into_iter().map(|at| (at, often(at))).filter(|s| s.1 >= RARE);
-        (kept.collect(), best.1 / group.len() as f64)
-    };
-    let all: Vec<&Rhythm> = own.iter().collect();
-    let turns = [0, 1].map(|turn| {
-        let own = all.iter().zip(turns).filter(|(_, place)| **place % 2 == turn);
-        typical(&own.map(|(r, _)| *r).collect::<Vec<_>>())
-    });
-    let one = typical(&all);
-    let rhythm = if bars.len() >= 8 && turns.iter().all(|t| t.1 > one.1 + BETTER) {
-        turns.map(|t| t.0).to_vec()
-    } else {
-        vec![one.0]
-    };
+    }
+    let often = |at: i32| own.iter().filter(|r| r.contains(&at)).count() as f64 / own.len() as f64;
+    let kept = best.0.into_iter().map(|at| (at, often(at)));
+    let rhythm = kept.filter(|s| s.1 >= RARE).collect();
     let beats = bars[0].bar.beats;
     let answers = (1..beats).map(|b| b * TICKS);
     let mut answers: Vec<i32> = answers
@@ -282,43 +266,25 @@ pub fn hands(bars: &[Bar], density: Density, seconds: f64) -> Vec<Vec<crate::not
     let mut result: Vec<Vec<crate::note::Note>> = vec![vec![]; bars.len()];
     for members in sections.values() {
         let own: Vec<&Bar> = members.iter().map(|i| &bars[*i]).collect();
-        // Each section begins anew, also after one with an odd number of bars.
-        let mut counts = std::collections::BTreeMap::<usize, usize>::new();
-        let turns: Vec<usize> = own
-            .iter()
-            .map(|b| {
-                let next = counts.entry(b.section).or_default();
-                *next += 1;
-                *next - 1
-            })
-            .collect();
-        let figure = figure(&own, &turns);
-        for (&i, turn) in members.iter().zip(turns) {
-            let rhythm = &figure.rhythm[turn % figure.rhythm.len()];
+        let figure = figure(&own);
+        for &i in members {
             let next = bars.get(i + 1).and_then(|b| b.bass(0));
-            result[i] = bar(&bars[i], rhythm, &figure, next, density, seconds);
+            result[i] = bar(&bars[i], &figure, next, density, seconds);
         }
     }
     result
 }
 
-fn bar(
-    bar: &Bar,
-    rhythm: &[(i32, f64)],
-    figure: &Figure,
-    next: Option<i32>,
-    density: Density,
-    seconds: f64,
-) -> Vec<crate::note::Note> {
+fn bar(bar: &Bar, figure: &Figure, next: Option<i32>, density: Density, seconds: f64) -> Vec<crate::note::Note> {
     let length = bar.bar.beats * TICKS;
     let part = bar.part;
     // The band leaves the place free.
     let low: Rhythm = self::rhythm(bar, false);
     let drums = part.kicks.len() + part.snares.len();
-    let is_break = rhythm.len() >= 3 && part.bass.len() <= 1 && drums <= 1 && low.len() <= 1;
+    let is_break = figure.rhythm.len() >= 3 && part.bass.len() <= 1 && drums <= 1 && low.len() <= 1;
     let mut strokes = std::collections::BTreeMap::new();
     if !is_break {
-        for at in thinned(rhythm, bar, density, seconds) {
+        for at in thinned(&figure.rhythm, bar, density, seconds) {
             let stroke = if bar.energy > 0 && figure.answers.contains(&at) {
                 Stroke::Chord
             } else {
@@ -406,13 +372,7 @@ fn played(
         let (pitches, velocity) = match stroke {
             Stroke::Bass(pitch) => {
                 let before = groups.last().filter(|(start, ..)| at - start < TICKS);
-                bass = match before {
-                    // A line stays in its register.
-                    Some((_, pitches, _)) if last.is_none() && pitches.len() == 1 => {
-                        crate::heard::near(pitch, pitches[0])
-                    }
-                    _ => lowered(pitch, lowest),
-                };
+                bass = lowered(pitch, lowest);
                 if bass < LOWEST {
                     bass += 12;
                 }
@@ -445,15 +405,8 @@ fn played(
                 if pitches.len() > count {
                     pitches.retain(|p| (p - bass) % 12 != 0);
                 }
-                let upper = &pitches[pitches.len().saturating_sub(count)..];
-                let is_near = upper.is_empty() || room >= crate::heard::needed(center(upper) - f64::from(bass));
-                if density == Density::Full && is_near {
-                    let gone = pitches.len().saturating_sub(count);
-                    pitches.drain(..gone);
-                } else {
-                    // Close to the bass, so that the hand does not leap.
-                    pitches.truncate(count);
-                }
+                // Close to the bass, so that the hand does not leap.
+                pitches.truncate(count);
                 last = pitches.last().copied();
                 (pitches, 72)
             }
@@ -697,32 +650,6 @@ mod tests {
             ..Default::default()
         };
         assert!(played([&alone; 4], 1, super::Density::Full)[0].len() >= 4);
-    }
-
-    #[test]
-    fn bars_that_take_turns_do_so_in_each_section() {
-        let first = part(&[(0, 36), (24, 36), (48, 36), (72, 36)], &[0, 48], &[]);
-        let second = part(&[(0, 36), (36, 36), (60, 36), (84, 36)], &[0, 48], &[]);
-        let chord = chord();
-        // Five bars, and the same again.
-        let own: Vec<super::Bar> = (0..10)
-            .map(|i| super::Bar {
-                bar: crate::note::Bar {
-                    start: i * 96,
-                    beats: 4,
-                },
-                part: if i % 5 % 2 == 0 { &first } else { &second },
-                section: i as usize / 5,
-                energy: 1,
-                chords: vec![(0, 960, &chord)],
-            })
-            .collect();
-        let rows = super::hands(&own, super::Density::Full, 0.8);
-        for (bar, notes) in own.iter().zip(rows) {
-            let is_struck = |at: i32| notes.iter().any(|n| n.start == bar.bar.start + at);
-            let is_second = std::ptr::eq(bar.part, &second);
-            assert_eq!((is_struck(36), is_struck(84)), (is_second, is_second), "{:?}", bar.bar);
-        }
     }
 
     #[test]
